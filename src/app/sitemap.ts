@@ -3,6 +3,7 @@ import { getPublishedEventSitemapEntries, getVenueSitemapEntries } from "@/lib/q
 import { getPublicVenueGroupPrimaryId } from "@/lib/data/venues";
 import { SITE_URL } from "@/lib/siteUrl";
 import { indexableGenrePagePaths } from "@/lib/taxonomy";
+import { THIS_WEEKEND_PATH } from "@/lib/thisWeekendPage";
 
 // Forced request-time (build-time DB dependency audit, 2026-09-07): without
 // this, Next.js prerenders this route at BUILD time by default, so the
@@ -29,6 +30,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // INDEXABLE_GENRE_PAGES — Techno only); a genre never gets a sitemap
     // entry, or a page, without being approved there.
     ...indexableGenrePagePaths().map((path) => ({ url: `${SITE_URL}${path}`, lastModified: now, changeFrequency: "daily" as const, priority: 0.7 })),
+    // One fixed URL all year (2026-11-29) — never per-date or per-week URLs.
+    { url: `${SITE_URL}${THIS_WEEKEND_PATH}`, lastModified: now, changeFrequency: "daily", priority: 0.8 },
     { url: `${SITE_URL}/venues`, lastModified: now, changeFrequency: "weekly", priority: 0.6 },
     { url: `${SITE_URL}/festivals`, lastModified: now, changeFrequency: "monthly", priority: 0.5 },
     { url: `${SITE_URL}/about`, lastModified: now, changeFrequency: "monthly", priority: 0.3 },

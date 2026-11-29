@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatFullDateRangeLabel, formatRowDateRangeLabel, formatTimeRangeLabel } from "./format";
+import { formatFullDateRangeLabel, formatRowDateRangeLabel, formatTimeRangeLabel, formatWeekendRangeLabel } from "./format";
 
 describe("formatTimeRangeLabel — overnight display (frontend polish, Round 7)", () => {
   it("shows a plain start–end range with no '+1' annotation when the event crosses midnight", () => {
@@ -211,5 +211,22 @@ describe("formatFullDateRangeLabel — overnight vs. true multi-day event date d
       endDatetime: "2026-10-25T07:00:00.000Z",
     });
     expect(label).toBe("Friday 23 October 2026 – Sunday 25 October 2026");
+  });
+});
+
+describe("formatWeekendRangeLabel (/this-weekend)", () => {
+  it("writes the month and year once within one month, and both months/years across a boundary", () => {
+    expect(formatWeekendRangeLabel({ friday: { year: 2026, month: 12, day: 4 }, sunday: { year: 2026, month: 12, day: 6 } })).toBe(
+      "Friday 4 – Sunday 6 December 2026",
+    );
+    expect(formatWeekendRangeLabel({ friday: { year: 2026, month: 11, day: 27 }, sunday: { year: 2026, month: 11, day: 29 } })).toBe(
+      "Friday 27 – Sunday 29 November 2026",
+    );
+    expect(formatWeekendRangeLabel({ friday: { year: 2027, month: 4, day: 30 }, sunday: { year: 2027, month: 5, day: 2 } })).toBe(
+      "Friday 30 April – Sunday 2 May 2027",
+    );
+    expect(formatWeekendRangeLabel({ friday: { year: 2027, month: 12, day: 31 }, sunday: { year: 2028, month: 1, day: 2 } })).toBe(
+      "Friday 31 December 2027 – Sunday 2 January 2028",
+    );
   });
 });

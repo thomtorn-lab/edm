@@ -117,6 +117,14 @@ describe("sitemap — build-time DB dependency removal (2026-09-07)", () => {
     }
   });
 
+  it("lists /this-weekend exactly once, on the www origin, and no per-date or per-week variant", async () => {
+    vi.mocked(getPublishedEventSitemapEntries).mockResolvedValue([]);
+    vi.mocked(getVenueSitemapEntries).mockResolvedValue([]);
+    const { default: sitemap } = await import("./sitemap");
+    const urls = (await sitemap()).map((r) => r.url);
+    expect(urls.filter((u) => u.includes("weekend"))).toEqual(["https://www.electroniccph.com/this-weekend"]);
+  });
+
   it("includes the approved genre landing pages (Techno, House, Trance) exactly once each, on the www origin — and no other genre", async () => {
     vi.mocked(getPublishedEventSitemapEntries).mockResolvedValue([]);
     vi.mocked(getVenueSitemapEntries).mockResolvedValue([]);

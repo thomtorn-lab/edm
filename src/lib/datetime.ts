@@ -124,7 +124,7 @@ export function copenhagenWallClockToUtc(key: DateKey, hour: number, minute: num
   return guess;
 }
 
-interface WeekendRange {
+export interface WeekendRange {
   friday: DateKey;
   sunday: DateKey;
 }
@@ -235,6 +235,18 @@ export function isEventInProgress(event: NightlifeEvent, now: Date): boolean {
   const start = new Date(event.startDatetime).getTime();
   const end = effectiveEndInstant(event).getTime();
   return start <= now.getTime() && now.getTime() < end;
+}
+
+/**
+ * The events the "This weekend" view lists at `now` (/this-weekend landing
+ * page, 2026-11-29): not yet over (isPastEvent) and on this weekend's
+ * nightlife days (isThisWeekend), in start order. This is exactly what the
+ * homepage's This weekend filter shows — EventExplorer drops past events
+ * into `upcoming` and then applies isThisWeekend — so both read the same
+ * Europe/Copenhagen date bounds and the same 06:00 nightlife cutoff.
+ */
+export function selectThisWeekendEvents<T extends NightlifeEvent>(events: T[], now: Date): T[] {
+  return sortByStart(events.filter((e) => !isPastEvent(e, now) && isThisWeekend(e, now)));
 }
 
 /** Sorts events chronologically by real start instant (never by nightlife day alone). */
