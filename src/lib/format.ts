@@ -1,4 +1,4 @@
-import { copenhagenWallClockToUtc, getCopenhagenParts, isMultiDayEvent, type NightlifeEvent } from "./datetime";
+import { copenhagenWallClockToUtc, getCopenhagenParts, isMultiDayEvent, type DateKey, type NightlifeEvent } from "./datetime";
 
 const WEEKDAY_ABBR = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 const WEEKDAY_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -88,6 +88,21 @@ export function formatFullDateRangeLabel(event: NightlifeEvent): string {
   if (!isMultiDayEvent(event)) return start;
   const end = formatFullDateLabel(event.endDatetime as string);
   return `${start} – ${end}`;
+}
+
+/**
+ * A weekend's Friday–Sunday dates, e.g. "Friday 4 – Sunday 6 December 2026",
+ * "Friday 27 November – Sunday 29 November 2026" across a month boundary, or
+ * both years written out across a year boundary.
+ */
+export function formatWeekendRangeLabel(range: { friday: DateKey; sunday: DateKey }): string {
+  const { friday, sunday } = range;
+  const month = (m: number) => formatMonthFull(m)[0] + formatMonthFull(m).slice(1).toLowerCase();
+  const fri = `Friday ${friday.day}`;
+  const sun = `Sunday ${sunday.day} ${month(sunday.month)} ${sunday.year}`;
+  if (friday.year !== sunday.year) return `${fri} ${month(friday.month)} ${friday.year} – ${sun}`;
+  if (friday.month !== sunday.month) return `${fri} ${month(friday.month)} – ${sun}`;
+  return `${fri} – ${sun}`;
 }
 
 /** Coarse relative time for admin/source-health UI, e.g. "2h ago", "3d ago". */

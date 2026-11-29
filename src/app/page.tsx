@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { THIS_WEEKEND_CONTENT, THIS_WEEKEND_PATH } from "@/lib/thisWeekendPage";
 import { buildShareMetadata, SITE_DEFAULT_DESCRIPTION, SITE_DEFAULT_TITLE } from "@/lib/shareMetadata";
 import {
   getPreviewAvailabilityForEvents,
@@ -64,6 +66,13 @@ export default async function HomePage() {
         <p className="mt-1.5 max-w-xl text-sm text-text-secondary">
           Techno, house, trance, drum &amp; bass and more — a continuously updated,
           curated guide to electronic music in Copenhagen.
+        </p>
+        {/* Plain, crawlable link to the fixed /this-weekend page (2026-11-29);
+            the This weekend filter button below is unchanged. */}
+        <p className="mt-2 text-sm">
+          <Link href={THIS_WEEKEND_PATH} className="font-semibold text-accent hover:underline">
+            {THIS_WEEKEND_CONTENT.homepageLinkLabel} →
+          </Link>
         </p>
         {/* Newsletter signup (2026-10-05) — placed here, above
             EventExplorer's own sticky filter bar, deliberately: it costs

@@ -14,6 +14,7 @@ import {
   isThisWeekend,
   isTonight,
   nightlifeDateKey,
+  selectThisWeekendEvents,
   nextWeekendRange,
   sortByStart,
   thisWeekendRange,
@@ -401,5 +402,25 @@ describe("date key helpers", () => {
 
   it("weekdayOfDateKey matches known Saturday", () => {
     expect(weekdayOfDateKey({ year: 2026, month: 8, day: 15 })).toBe(6);
+  });
+});
+
+describe("selectThisWeekendEvents (/this-weekend + homepage This weekend filter)", () => {
+  // Sat 15 Aug 2026; weekend = Fri 14 – Sun 16 Aug.
+  const events = [
+    { id: "sun-late", startDatetime: "2026-08-16T23:00:00+02:00", endDatetime: "2026-08-17T05:00:00+02:00" },
+    { id: "fri-over", startDatetime: "2026-08-14T22:00:00+02:00", endDatetime: "2026-08-15T04:00:00+02:00" },
+    { id: "sat", startDatetime: "2026-08-15T23:00:00+02:00", endDatetime: null },
+    { id: "next-fri", startDatetime: "2026-08-21T23:00:00+02:00", endDatetime: null },
+  ];
+
+  it("keeps only not-yet-over events on this weekend's nightlife days, in start order", () => {
+    const now = new Date("2026-08-15T14:00:00+02:00");
+    expect(selectThisWeekendEvents(events, now).map((e) => e.id)).toEqual(["sat", "sun-late"]);
+  });
+
+  it("still lists Sunday's after-midnight event at Mon 04:00, and switches to next weekend at Mon 06:00", () => {
+    expect(selectThisWeekendEvents(events, new Date("2026-08-17T04:00:00+02:00")).map((e) => e.id)).toEqual(["sun-late"]);
+    expect(selectThisWeekendEvents(events, new Date("2026-08-17T06:00:00+02:00")).map((e) => e.id)).toEqual(["next-fri"]);
   });
 });

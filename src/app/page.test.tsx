@@ -105,6 +105,16 @@ describe("homepage — server-side upcoming filter and projection", () => {
     expect(html).not.toContain("Long venue profile");
   });
 
+  it("links to /this-weekend with one plain, server-rendered HTML link and keeps the This weekend filter button", async () => {
+    vi.mocked(getUpcomingPublishedEventsForList).mockResolvedValue(events);
+    vi.mocked(getPreviewAvailabilityForEvents).mockResolvedValue([false, false]);
+    vi.mocked(getSoundcloudAvailabilityForEvents).mockResolvedValue([false, false]);
+    const html = renderToStaticMarkup(await HomePage());
+    expect(html.match(/href="\/this-weekend"/g)).toHaveLength(1);
+    expect(html).toMatch(/<a [^>]*href="\/this-weekend"[^>]*>View this weekend’s events →<\/a>/);
+    expect(html).toMatch(/<button[^>]*>This weekend<\/button>/);
+  });
+
   it("shows the Artist Alerts banner above the hero only when Artist Alerts takes signups", async () => {
     vi.mocked(getUpcomingPublishedEventsForList).mockResolvedValue([]);
     vi.mocked(getPreviewAvailabilityForEvents).mockResolvedValue([]);
