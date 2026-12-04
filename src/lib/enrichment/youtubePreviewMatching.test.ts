@@ -799,6 +799,42 @@ describe("matchArtistYoutubePreview — trusted-channel short-suffix guard (2026
   });
 });
 
+describe("matchArtistYoutubePreview — trusted-channel preceding-word guard (2026-12-04)", () => {
+  async function matchOne(artist: string, title: string, channel: Partial<YoutubeSearchItem> = { channelTitle: "HÖR BERLIN", channelId: "UCmfF7JZv26UUKyRedViGIlw" }) {
+    const client = fakeYoutubeClient({
+      search: { [`${artist} dj set`]: [video({ videoId: "p1", title, ...channel })], [`${artist} live`]: [] },
+      details: { p1: details({ videoId: "p1", durationSeconds: 3600 }) },
+    });
+    return matchArtistYoutubePreview(artist, client);
+  }
+
+  it("rejects the confirmed false positive: Neumann vs \"Vincent Neumann\" on HÖR BERLIN", async () => {
+    const result = await matchOne("Neumann", "Kosmos Chemnitz - em.ævi B2B Vincent Neumann | HÖR - June 8 / 2024");
+    expect(result.status).toBe("abstain");
+    expect(result.videoId).toBeNull();
+  });
+
+  it("still rejects it with the name in another case or on Boiler Room", async () => {
+    expect((await matchOne("NEUMANN", "Vincent Neumann | Boiler Room Berlin", { channelTitle: "Boiler Room" })).status).toBe("abstain");
+  });
+
+  it.each([
+    ["Neumann", "Kosmos Chemnitz - Neumann | HÖR - June 8 / 2024"], // venue prefix after a dash
+    ["Matrixxman", "Ellen Allien B2B Matrixxman / August 27 / 8pm-10pm"], // b2b before the name
+    ["Romes", "DJ Romes Boiler Room LA DJ Set"], // "DJ" before the name
+    ["Scandinavian Star", "Posh Isolation - oqbqbo &amp; Scandinavian Star (LIVE) | HÖR x AIAIAI Copenhagen Pop-up - Oct 25 / 2023"],
+    ["Neumann", "em.ævi x Neumann | HÖR - June 8 / 2024"], // collaboration connector
+    ["Neumann", "Neumann | HÖR - June 8 / 2024"], // name first
+  ])("keeps accepting %s in \"%s\"", async (artist, title) => {
+    expect((await matchOne(artist, title)).status).toBe("accepted");
+  });
+
+  it("never applies to the artist's own channel", async () => {
+    const result = await matchOne("Neumann", "Vincent Neumann live set", { channelTitle: "Neumann", channelId: "own" });
+    expect(result.status).toBe("accepted");
+  });
+});
+
 describe("getOrMatchArtistYoutubePreview — manual block survives the Rule A short-suffix fix (2026-09-29)", () => {
   it("a fresh re-lookup for the previously-blocked Benji entry now abstains (Benji B correctly rejected), and the manual block is preserved", async () => {
     const cache = inMemoryCache();

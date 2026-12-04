@@ -382,6 +382,39 @@ function checkTrustedChannelSuffix(title: string, cleanedName: string, channelTi
   };
 }
 
+/**
+ * Trusted-channel-only preceding-word guard (2026-12-04) — the mirror image
+ * of checkTrustedChannelSuffix. Confirmed false positive: "Neumann" (Culture
+ * Box lineup) matched "Kosmos Chemnitz - em.ævi B2B Vincent Neumann | HÖR -
+ * June 8 / 2024" on HÖR BERLIN — the lineup name was only the LAST part of a
+ * longer, different stage name. If the word directly before the matched name
+ * is joined to it by spaces only, it may be part of that same name, so the
+ * match is rejected (abstain) unless that word is one of the known safe
+ * words (TRUSTED_CHANNEL_SAFE_CONTINUATION_WORDS: "b2b", "x", "ft", "dj",
+ * "live", ...), a word of the channel's own name, or contains a digit. Any
+ * separator before the name keeps it safe, so the usual "Venue - Artist |
+ * HÖR", "A & B", "[FULL SET] Artist" and "Artist | Boiler Room" formats are
+ * untouched. Never applied to own-channel matches.
+ */
+function checkTrustedChannelPrefix(title: string, cleanedName: string, channelTitle: string): { safe: boolean; reason: string | null } {
+  const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(cleanedName)}([^\\p{L}\\p{N}]|$)`, "iu");
+  const match = pattern.exec(title);
+  if (!match) return { safe: true, reason: null };
+  const before = title.slice(0, match.index + match[1].length);
+  const wordBefore = /(?:^|[^\p{L}\p{N}])(\p{L}[\p{L}\p{N}]*)\s+$/u.exec(before);
+  if (!wordBefore) return { safe: true, reason: null }; // start of title, or a separator precedes the name
+  const token = wordBefore[1];
+  const tokenLower = token.toLowerCase();
+  const channelWords = channelTitle.trim().toLowerCase().split(/\s+/);
+  if (TRUSTED_CHANNEL_SAFE_CONTINUATION_WORDS.has(tokenLower) || channelWords.includes(tokenLower) || /\p{N}/u.test(token)) {
+    return { safe: true, reason: null };
+  }
+  return {
+    safe: false,
+    reason: `possible distinct stage name — trusted-channel match preceded by an unrecognized word ("${token}")`,
+  };
+}
+
 export function checkStructuralEligibility(cleanedName: string, normalized: string, item: YoutubeSearchItem): StructuralCheck {
   if (!titleContainsExactName(item.title, cleanedName)) {
     return { eligible: false, channelMatch: null, reason: "title does not contain the exact artist name" };
@@ -401,6 +434,8 @@ export function checkStructuralEligibility(cleanedName: string, normalized: stri
   const acceptTrusted = (): StructuralCheck => {
     const suffixCheck = checkTrustedChannelSuffix(item.title, cleanedName, item.channelTitle);
     if (!suffixCheck.safe) return { eligible: false, channelMatch: null, reason: suffixCheck.reason };
+    const prefixCheck = checkTrustedChannelPrefix(item.title, cleanedName, item.channelTitle);
+    if (!prefixCheck.safe) return { eligible: false, channelMatch: null, reason: prefixCheck.reason };
     return { eligible: true, channelMatch: "trusted", reason: null };
   };
 
