@@ -11,5 +11,4 @@ export const THIS_WEEKEND_CONTENT = {
   h1: "Electronic Music in Copenhagen This Weekend",
   description: "Find electronic music events in Copenhagen this weekend, with dates, venues, lineups and ticket links where available.",
   emptyTitle: "No electronic music events listed for this weekend",
-  homepageLinkLabel: "View this weekend’s events",
 } as const;

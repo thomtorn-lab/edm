@@ -105,13 +105,13 @@ describe("homepage — server-side upcoming filter and projection", () => {
     expect(html).not.toContain("Long venue profile");
   });
 
-  it("links to /this-weekend with one plain, server-rendered HTML link and keeps the This weekend filter button", async () => {
+  it("has no View this weekend’s events link but keeps the This weekend filter button", async () => {
     vi.mocked(getUpcomingPublishedEventsForList).mockResolvedValue(events);
     vi.mocked(getPreviewAvailabilityForEvents).mockResolvedValue([false, false]);
     vi.mocked(getSoundcloudAvailabilityForEvents).mockResolvedValue([false, false]);
     const html = renderToStaticMarkup(await HomePage());
-    expect(html.match(/href="\/this-weekend"/g)).toHaveLength(1);
-    expect(html).toMatch(/<a [^>]*href="\/this-weekend"[^>]*>View this weekend’s events →<\/a>/);
+    expect(html).not.toContain('href="/this-weekend"');
+    expect(html).not.toContain("View this weekend’s events");
     expect(html).toMatch(/<button[^>]*>This weekend<\/button>/);
   });
 
