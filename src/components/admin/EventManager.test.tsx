@@ -430,6 +430,25 @@ describe("EventManager — end time (admin/manual-event work package, 2026-08-24
   });
 });
 
+describe("EventManager — explicit end-time clear", () => {
+  afterEach(cleanup);
+
+  it("lets an existing end time be removed with the Clear end time button, sending endDatetime: null", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<EventManager events={[makeEvent({ endDatetime: "2026-09-21T04:00:00.000Z" })]} venues={VENUES} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear end time" }));
+    expect((screen.getByLabelText(/End time/) as HTMLInputElement).value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.patch.endDatetime).toBeNull();
+  });
+});
+
 describe("EventManager — FREE (admin/manual-event work package, 2026-08-24)", () => {
   afterEach(cleanup);
 

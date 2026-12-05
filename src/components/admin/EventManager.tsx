@@ -182,7 +182,7 @@ function EventRow({ event, venues, withheldDescription }: { event: EventWithVenu
       return;
     }
     if (endTouched && !endLocal && event.endDatetime) {
-      setError("End time isn't a complete, valid date — use the picker, finish typing it, or clear it explicitly.");
+      setError("End time isn't a complete, valid date — use the picker, finish typing it, or press \"Clear end time\" to remove it.");
       return;
     }
     const officialEventUrlTrimmed = officialEventUrl.trim();
@@ -392,6 +392,12 @@ function EventRow({ event, venues, withheldDescription }: { event: EventWithVenu
             onEndLocalChange={(v) => {
               setEndLocal(v);
               setEndTouched(true);
+            }}
+            onEndClear={() => {
+              // Explicit clear: not "touched" in the incomplete-entry sense,
+              // so the save guard lets an empty end through as a deliberate null.
+              setEndLocal("");
+              setEndTouched(false);
             }}
           />
           {withheldDescription && (

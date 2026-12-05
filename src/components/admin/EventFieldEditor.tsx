@@ -43,6 +43,13 @@ export interface EventFieldEditorProps {
 
   endLocal: string;
   onEndLocalChange: (v: string) => void;
+  /**
+   * Explicitly removes the end time. A native datetime-local reports value=""
+   * both for a deliberately emptied field and for an incomplete typed entry,
+   * so callers block a touched-but-empty end on save; this button is the
+   * unambiguous way to clear it. Omitted = no button.
+   */
+  onEndClear?: () => void;
 
   genre: string;
   onGenreChange: (v: string) => void;
@@ -121,7 +128,7 @@ function Field({ id, label, children }: { id: string; label: string; children: R
 
 type TopProps = Pick<
   EventFieldEditorProps,
-  "idPrefix" | "title" | "onTitleChange" | "description" | "onDescriptionChange" | "startLocal" | "onStartLocalChange" | "endLocal" | "onEndLocalChange"
+  "idPrefix" | "title" | "onTitleChange" | "description" | "onDescriptionChange" | "startLocal" | "onStartLocalChange" | "endLocal" | "onEndLocalChange" | "onEndClear"
 >;
 
 /**
@@ -157,7 +164,14 @@ export function EventFieldEditorTop(props: TopProps) {
         </Field>
       )}
       <Field id={id("end")} label="End time (optional — leave blank when unknown)">
-        <input id={id("end")} type="datetime-local" max={DATETIME_LOCAL_MAX} value={props.endLocal} onChange={(e) => props.onEndLocalChange(e.target.value)} className={inputCls} />
+        <div className="flex items-center gap-2">
+          <input id={id("end")} type="datetime-local" max={DATETIME_LOCAL_MAX} value={props.endLocal} onChange={(e) => props.onEndLocalChange(e.target.value)} className={inputCls} />
+          {props.onEndClear && (
+            <button type="button" onClick={props.onEndClear} className="shrink-0 rounded border border-border-strong px-2 py-1 text-xs text-text-secondary hover:text-text-primary">
+              Clear end time
+            </button>
+          )}
+        </div>
       </Field>
     </>
   );
