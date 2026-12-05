@@ -83,6 +83,7 @@ function QueueRow({
   const [dateTouched, setDateTouched] = useState(false);
   const [endLocal, setEndLocal] = useState(item.probableEnd ? toCopenhagenDateTimeInput(item.probableEnd) : "");
   const [endTouched, setEndTouched] = useState(false);
+  const [endCleared, setEndCleared] = useState(false);
   const [officialEventUrl, setOfficialEventUrl] = useState(item.probableOfficialEventUrl ?? "");
   const [ticketUrl, setTicketUrl] = useState(item.probableTicketUrl ?? "");
   const [residentAdvisorUrl, setResidentAdvisorUrl] = useState(item.probableResidentAdvisorUrl ?? "");
@@ -228,7 +229,7 @@ function QueueRow({
       return;
     }
     if (endTouched && !endLocal && item.probableEnd) {
-      setError("End time isn't a complete, valid date — use the picker, finish typing it, or clear it explicitly.");
+      setError("End time isn't a complete, valid date — use the picker, finish typing it, or press \"Clear end time\" to remove it.");
       return;
     }
     const officialEventUrlTrimmed = officialEventUrl.trim();
@@ -264,7 +265,7 @@ function QueueRow({
     };
     if (startLocal) patch.probableStart = copenhagenDateTimeInputToIso(startLocal);
     if (endLocal) patch.probableEnd = copenhagenDateTimeInputToIso(endLocal);
-    else if (endTouched) patch.probableEnd = null; // explicitly cleared
+    else if (endTouched || endCleared) patch.probableEnd = null; // explicitly cleared
     const ok = await callPatch(`/api/admin/discovery/${item.id}`, patch, router, setBusy, setError);
     if (ok) setEditing(false);
   }
@@ -351,6 +352,13 @@ function QueueRow({
             onEndLocalChange={(v) => {
               setEndLocal(v);
               setEndTouched(true);
+            }}
+            onEndClear={() => {
+              // Explicit clear: not "touched" in the incomplete-entry sense,
+              // so the save guard lets an empty end through as a deliberate null.
+              setEndLocal("");
+              setEndTouched(false);
+              setEndCleared(true);
             }}
           />
           <div>
