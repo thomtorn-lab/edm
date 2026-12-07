@@ -32,6 +32,8 @@ describe("/artists", () => {
     await renderPage({});
     expect(screen.getByRole("heading", { level: 1, name: "Artists" })).toBeTruthy();
     expect((screen.getByLabelText("Find artists") as HTMLInputElement).value).toBe("");
+    expect(screen.getByLabelText("Email address")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Get alerts/ })).toBeTruthy();
   });
 
   it("?follow=<id>: the focused signup for that artist, without the artist search", async () => {
@@ -64,6 +66,17 @@ describe("/artists", () => {
       "/artists?follow=art_00000000-0002",
     ]);
     expect(screen.queryByLabelText("Artist name")).toBeNull();
+    expect(screen.queryByLabelText("Email address")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Get alerts/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /Request an artist/ }).getAttribute("href")).toBe("/artists?request=ayl");
+  });
+
+  it("?request=<name>: the focused request with the name prefilled, even when artists match", async () => {
+    await renderPage({ request: "Ayla" });
+    expect(screen.getByRole("heading", { level: 1, name: "Ayla" })).toBeTruthy();
+    expect((screen.getByLabelText("Artist name") as HTMLInputElement).value).toBe("Ayla");
+    expect(screen.getByRole("button", { name: "Request artist" })).toBeTruthy();
+    expect(screen.queryByLabelText("Find artists")).toBeNull();
   });
 
   it("the focused signup for one of several same-named artists says which one", async () => {

@@ -53,7 +53,7 @@ export default function ArtistAlertsForm(
         artists: ArtistOption[];
         mode: "signup";
         initialQuery?: string;
-        /** Arriving from the homepage's empty search (`/artists?q=`): Follow opens the focused signup for that artist (`?follow=`). */
+        /** Arriving from the homepage's empty search (`/artists?q=`): no email form; Follow opens the focused signup (`?follow=`) and "Request an artist" the focused request (`?request=`). */
         followLinks?: boolean;
       }
     | { artists: ArtistOption[]; mode: "manage"; token: string; followed: FollowedArtist[]; picks?: { artists: ArtistOption[]; requests: RequestPick[] } },
@@ -237,7 +237,12 @@ export default function ArtistAlertsForm(
         />
         <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           {!query && <p className="text-xs text-text-tertiary">Type an artist&rsquo;s name to find them.</p>}
-          {query.trim() !== "" && !showRequest && (
+          {query.trim() !== "" && props.mode === "signup" && props.followLinks && (
+            <Link href={`/artists?request=${encodeURIComponent(query.trim())}`} className="text-xs text-text-secondary underline hover:text-text-primary">
+              Can&rsquo;t find them? Request an artist
+            </Link>
+          )}
+          {query.trim() !== "" && !showRequest && !(props.mode === "signup" && props.followLinks) && (
             <button type="button" onClick={() => setRequestOpen(true)} className="text-xs text-text-secondary underline hover:text-text-primary">
               Can&rsquo;t find them? Request an artist
             </button>
@@ -298,7 +303,7 @@ export default function ArtistAlertsForm(
 
       </section>
 
-      {props.mode === "signup" && (
+      {props.mode === "signup" && !props.followLinks && (
         <form onSubmit={handleSignup} noValidate className="space-y-3">
           {chosenCount > 0 && (
             <ul className="flex flex-wrap gap-2" aria-label="Chosen artists">

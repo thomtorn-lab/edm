@@ -83,11 +83,22 @@ describe("ArtistAlertsForm (signup, from the homepage's empty search)", () => {
     expect(links).toEqual(["/artists?follow=art_00000000-0001", "/artists?follow=art_00000000-0002"]);
   });
 
+  it("with followLinks, shows no email form and sends Request an artist to the focused request", () => {
+    render(<ArtistAlertsForm mode="signup" artists={artists} initialQuery=" kolo " followLinks />);
+    expect(screen.queryByLabelText("Email address")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Get alerts/ })).toBeNull();
+    expect(screen.queryByText(/Every email has a link/)).toBeNull();
+    expect(screen.getByRole("link", { name: /Request an artist/ }).getAttribute("href")).toBe("/artists?request=kolo");
+    expect(screen.queryByRole("button", { name: /Request an artist/ })).toBeNull();
+  });
+
   it("without followLinks (the banner's /artists), Follow still adds the artist on the page", () => {
     render(<ArtistAlertsForm mode="signup" artists={artists} />);
     fireEvent.change(screen.getByLabelText("Find artists"), { target: { value: "daria" } });
     expect(screen.queryByRole("link", { name: "Follow" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Follow" }));
     expect(screen.getByRole("button", { name: "Remove Daria Kolosova" })).toBeTruthy();
+    expect(screen.getByLabelText("Email address")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Get alerts/ })).toBeTruthy();
   });
 });
