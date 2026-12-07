@@ -166,7 +166,7 @@ describe("EventExplorer empty search: Artist Alerts", () => {
     expect(screen.getByText("No upcoming events with Ben Klock")).toBeTruthy();
     expect(screen.getByText("Artist Alerts")).toBeTruthy();
     expect(screen.getByText("Get notified when a new Copenhagen event featuring Ben Klock is added.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Follow Ben Klock" }).getAttribute("href")).toBe("/artists?follow=art_00000000-0042");
+    expect(screen.getByRole("link", { name: "Get notified" }).getAttribute("href")).toBe("/artists?follow=art_00000000-0042");
   });
 
   it("no single artist: the general prompt, carrying the search text to the artist search", async () => {
@@ -176,7 +176,7 @@ describe("EventExplorer empty search: Artist Alerts", () => {
     await answer(calls[0], { match: null });
     expect(screen.getByText("No events match “klo & ck”")).toBeTruthy();
     expect(screen.getByText("Follow your favourite artists and get notified when new Copenhagen events featuring them are added.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Find artists/ }).getAttribute("href")).toBe("/artists?q=klo%20%26%20ck");
+    expect(screen.getByRole("link", { name: "Get notified" }).getAttribute("href")).toBe("/artists?q=klo%20%26%20ck");
   });
 
   it("an artist who does have upcoming events, or a failed lookup, gets the general prompt", async () => {
@@ -184,13 +184,13 @@ describe("EventExplorer empty search: Artist Alerts", () => {
     search("someone");
     await waitDebounce();
     await answer(calls[0], { match: { id: "art_00000000-0043", displayName: "Someone", upcomingEvents: 1 } });
-    expect(screen.queryByText(/Follow Someone/)).toBeNull();
-    expect(screen.getByRole("link", { name: /Find artists/ })).toBeTruthy();
+    expect(screen.queryByText(/featuring Someone/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Get notified" })).toBeTruthy();
 
     search("other");
     await waitDebounce();
     await answer(calls[1], { error: "Lookup failed." }, 502);
-    expect(screen.getByRole("link", { name: /Find artists/ }).getAttribute("href")).toBe("/artists?q=other");
+    expect(screen.getByRole("link", { name: "Get notified" }).getAttribute("href")).toBe("/artists?q=other");
   });
 
   it("a late answer for an earlier search never shows that artist", async () => {
@@ -206,7 +206,7 @@ describe("EventExplorer empty search: Artist Alerts", () => {
 
     expect(screen.queryByText(/Ben Klock/)).toBeNull();
     expect(screen.getByText("No events match “nobody here”")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Find artists/ }).getAttribute("href")).toBe("/artists?q=nobody%20here");
+    expect(screen.getByRole("link", { name: "Get notified" }).getAttribute("href")).toBe("/artists?q=nobody%20here");
   });
 
   it("an answer for the previous search is not shown while the current one is still being looked up", async () => {
@@ -214,7 +214,7 @@ describe("EventExplorer empty search: Artist Alerts", () => {
     search("ben klock");
     await waitDebounce();
     await answer(calls[0], { match: { id: "art_00000000-0042", displayName: "Ben Klock", upcomingEvents: 0 } });
-    expect(screen.getByRole("link", { name: "Follow Ben Klock" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Get notified" })).toBeTruthy();
 
     search("ben klockx");
     expect(screen.queryByText(/Ben Klock/)).toBeNull();

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
 import { isValidEmail } from "@/lib/validation";
+import { artistSearchKey, artistsMatching } from "@/lib/artistAlerts/artistSearch";
 
 export interface ArtistOption {
   id: string;
@@ -24,9 +25,9 @@ interface RequestPick {
 
 type Status = "idle" | "submitting" | "success" | "error";
 
-const INPUT =
+export const INPUT =
   "w-full min-w-0 rounded border border-border-strong bg-surface-1 px-3 py-1.5 text-base leading-5 text-text-primary placeholder:text-text-tertiary focus:border-accent sm:text-sm";
-const BUTTON =
+export const BUTTON =
   "shrink-0 rounded border border-accent bg-accent/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-accent-strong hover:bg-accent/20 disabled:opacity-50";
 const QUIET_BUTTON = "shrink-0 rounded border border-border-strong px-2.5 py-1 text-xs font-semibold uppercase tracking-wide text-text-secondary hover:text-text-primary";
 
@@ -37,9 +38,7 @@ const STATE_LABEL: Record<FollowedArtist["state"], string> = {
   not_found: "Couldn't be added",
 };
 
-function normalize(s: string): string {
-  return s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().trim();
-}
+const normalize = artistSearchKey;
 
 /**
  * The Artists page and the manage page share this one component (no new
@@ -50,13 +49,19 @@ function normalize(s: string): string {
  */
 export default function ArtistAlertsForm(
   props:
-    | { artists: ArtistOption[]; mode: "signup"; initialSelected?: ArtistOption[]; initialQuery?: string }
+    | {
+        artists: ArtistOption[];
+        mode: "signup";
+        initialQuery?: string;
+        /** Arriving from the homepage's empty search (`/artists?q=`): no email form; Follow opens the focused signup (`?follow=`) and "Request an artist" the focused request (`?request=`). */
+        followLinks?: boolean;
+      }
     | { artists: ArtistOption[]; mode: "manage"; token: string; followed: FollowedArtist[]; picks?: { artists: ArtistOption[]; requests: RequestPick[] } },
 ) {
   const { artists } = props;
   const followedIds = new Set(props.mode === "manage" ? props.followed.map((f) => f.artistId) : []);
   const [query, setQuery] = useState(props.mode === "signup" ? (props.initialQuery ?? "") : "");
-  const [selected, setSelected] = useState<ArtistOption[]>(props.mode === "signup" ? (props.initialSelected ?? []) : []);
+  const [selected, setSelected] = useState<ArtistOption[]>([]);
   const [requests, setRequests] = useState<{ name: string; profileUrl: string }[]>([]);
   const [requestName, setRequestName] = useState("");
   const [requestUrl, setRequestUrl] = useState("");
@@ -67,11 +72,9 @@ export default function ArtistAlertsForm(
   const [requestOpen, setRequestOpen] = useState(false);
 
   const matches = useMemo(() => {
-    const q = normalize(query);
     const pool = artists.filter((a) => !followedIds.has(a.id) && !selected.some((s) => s.id === a.id));
     // Search-only: no default list, so the page works however many artists exist.
-    if (!q) return [];
-    return pool.filter((a) => normalize(a.displayName).includes(q)).slice(0, 24);
+    return artistsMatching(pool, query).slice(0, 24);
     // followedIds is derived from props and stable for this render
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [artists, query, selected]);
@@ -234,7 +237,12 @@ export default function ArtistAlertsForm(
         />
         <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           {!query && <p className="text-xs text-text-tertiary">Type an artist&rsquo;s name to find them.</p>}
-          {query.trim() !== "" && !showRequest && (
+          {query.trim() !== "" && props.mode === "signup" && props.followLinks && (
+            <Link href={`/artists?request=${encodeURIComponent(query.trim())}`} className="text-xs text-text-secondary underline hover:text-text-primary">
+              Can&rsquo;t find them? Request an artist
+            </Link>
+          )}
+          {query.trim() !== "" && !showRequest && !(props.mode === "signup" && props.followLinks) && (
             <button type="button" onClick={() => setRequestOpen(true)} className="text-xs text-text-secondary underline hover:text-text-primary">
               Can&rsquo;t find them? Request an artist
             </button>
@@ -276,20 +284,26 @@ export default function ArtistAlertsForm(
                   </Link>
                 )}
               </span>
-              <button
-                type="button"
-                className={QUIET_BUTTON}
-                onClick={() => (props.mode === "manage" ? saveManage({ add: [a.id] }) : setSelected([...selected, a]))}
-              >
-                Follow
-              </button>
+              {props.mode === "signup" && props.followLinks ? (
+                <Link href={`/artists?follow=${encodeURIComponent(a.id)}`} className={QUIET_BUTTON}>
+                  Follow
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  className={QUIET_BUTTON}
+                  onClick={() => (props.mode === "manage" ? saveManage({ add: [a.id] }) : setSelected([...selected, a]))}
+                >
+                  Follow
+                </button>
+              )}
             </li>
           ))}
         </ul>
 
       </section>
 
-      {props.mode === "signup" && (
+      {props.mode === "signup" && !props.followLinks && (
         <form onSubmit={handleSignup} noValidate className="space-y-3">
           {chosenCount > 0 && (
             <ul className="flex flex-wrap gap-2" aria-label="Chosen artists">
