@@ -71,15 +71,23 @@ describe("ArtistAlertsForm (signup)", () => {
 });
 
 describe("ArtistAlertsForm (signup, from the homepage's empty search)", () => {
-  it("starts with the followed artist chosen, so only the email is left", () => {
-    render(<ArtistAlertsForm mode="signup" artists={artists} initialSelected={[artists[1]]} />);
-    expect(screen.getByRole("button", { name: "Remove Daria Kolosova" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Get alerts (1)" })).toBeTruthy();
-  });
-
   it("starts with the search text in the artist search and shows its matches", () => {
     render(<ArtistAlertsForm mode="signup" artists={artists} initialQuery="kolo" />);
     expect((screen.getByLabelText("Find artists") as HTMLInputElement).value).toBe("kolo");
     expect(screen.getByText("Daria Kolosova")).toBeTruthy();
+  });
+
+  it("with followLinks, Follow opens the focused signup for that artist", () => {
+    render(<ArtistAlertsForm mode="signup" artists={artists} initialQuery="a" followLinks />);
+    const links = screen.getAllByRole("link", { name: "Follow" }).map((l) => l.getAttribute("href"));
+    expect(links).toEqual(["/artists?follow=art_00000000-0001", "/artists?follow=art_00000000-0002"]);
+  });
+
+  it("without followLinks (the banner's /artists), Follow still adds the artist on the page", () => {
+    render(<ArtistAlertsForm mode="signup" artists={artists} />);
+    fireEvent.change(screen.getByLabelText("Find artists"), { target: { value: "daria" } });
+    expect(screen.queryByRole("link", { name: "Follow" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Follow" }));
+    expect(screen.getByRole("button", { name: "Remove Daria Kolosova" })).toBeTruthy();
   });
 });

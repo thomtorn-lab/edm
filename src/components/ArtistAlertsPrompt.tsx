@@ -51,9 +51,9 @@ export function useArtistLookup(query: string | null): { pending: boolean; match
 /**
  * Artist Alerts in the homepage's empty search result (2026-12-07), in the
  * homepage banner's look (ArtistAlertsBanner) with the Artists page's button
- * style. Both lead into the existing signup on /artists: with an artist, it
- * opens with that artist already chosen (`?follow=`); without one, with the
- * search text in the artist search (`?q=`).
+ * style. Both lead to /artists: with an artist, to the focused signup for
+ * it (`?follow=`); without one, with the search text (`?q=`), which is the
+ * focused artist request when it finds no artist, else the artist search.
  */
 export default function ArtistAlertsPrompt({ artist, query }: { artist: { id: string; displayName: string } | null; query: string }) {
   const href = artist ? `/artists?follow=${encodeURIComponent(artist.id)}` : `/artists?q=${encodeURIComponent(query)}`;
@@ -71,13 +71,7 @@ export default function ArtistAlertsPrompt({ artist, query }: { artist: { id: st
         href={href}
         className="flex min-h-11 shrink-0 items-center justify-center gap-1 rounded border border-accent bg-accent/10 px-3.5 py-2 text-center text-xs font-semibold uppercase tracking-wide text-accent-strong hover:bg-accent/20 md:min-h-0"
       >
-        {artist ? (
-          `Follow ${artist.displayName}`
-        ) : (
-          <>
-            Find artists <span aria-hidden="true">→</span>
-          </>
-        )}
+        Get notified
       </Link>
     </div>
   );
