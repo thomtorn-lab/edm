@@ -20,10 +20,18 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default async function ArtistsPage({ searchParams }: { searchParams: Promise<{ unsubscribed?: string }> }) {
+/**
+ * `?follow=<artist id>` opens the signup with that artist already chosen and
+ * `?q=` with that text in the artist search — the homepage's empty search
+ * result leads here (src/components/ArtistAlertsPrompt.tsx). An unknown id
+ * is ignored.
+ */
+export default async function ArtistsPage({ searchParams }: { searchParams: Promise<{ unsubscribed?: string; follow?: string | string[]; q?: string | string[] }> }) {
   if (!subscriptionsEnabled(artistAlertsMode())) notFound();
-  const { unsubscribed } = await searchParams;
+  const { unsubscribed, follow, q } = await searchParams;
   const artists = await listFollowableArtists();
+  const followed = typeof follow === "string" ? artists.find((a) => a.id === follow) : undefined;
+  const initialQuery = !followed && typeof q === "string" ? q.trim().slice(0, 80) : "";
   return (
     <div className="mx-auto max-w-2xl px-4 py-8 sm:px-6 sm:py-12">
       <h1 className="font-display text-3xl font-extrabold uppercase leading-none tracking-tight text-accent sm:text-4xl">Artists</h1>
@@ -42,7 +50,7 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
           You&rsquo;re unsubscribed and your data is deleted.
         </p>
       )}
-      <ArtistAlertsForm mode="signup" artists={artists} />
+      <ArtistAlertsForm mode="signup" artists={artists} initialSelected={followed ? [followed] : undefined} initialQuery={initialQuery} />
     </div>
   );
 }

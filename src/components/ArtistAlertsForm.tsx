@@ -50,13 +50,13 @@ function normalize(s: string): string {
  */
 export default function ArtistAlertsForm(
   props:
-    | { artists: ArtistOption[]; mode: "signup" }
+    | { artists: ArtistOption[]; mode: "signup"; initialSelected?: ArtistOption[]; initialQuery?: string }
     | { artists: ArtistOption[]; mode: "manage"; token: string; followed: FollowedArtist[]; picks?: { artists: ArtistOption[]; requests: RequestPick[] } },
 ) {
   const { artists } = props;
   const followedIds = new Set(props.mode === "manage" ? props.followed.map((f) => f.artistId) : []);
-  const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<ArtistOption[]>([]);
+  const [query, setQuery] = useState(props.mode === "signup" ? (props.initialQuery ?? "") : "");
+  const [selected, setSelected] = useState<ArtistOption[]>(props.mode === "signup" ? (props.initialSelected ?? []) : []);
   const [requests, setRequests] = useState<{ name: string; profileUrl: string }[]>([]);
   const [requestName, setRequestName] = useState("");
   const [requestUrl, setRequestUrl] = useState("");
