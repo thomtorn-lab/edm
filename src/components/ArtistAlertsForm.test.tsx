@@ -69,3 +69,17 @@ describe("ArtistAlertsForm (signup)", () => {
     expect((screen.getByLabelText("Artist name") as HTMLInputElement).value).toBe("Nobody Known");
   });
 });
+
+describe("ArtistAlertsForm (signup, from the homepage's empty search)", () => {
+  it("starts with the followed artist chosen, so only the email is left", () => {
+    render(<ArtistAlertsForm mode="signup" artists={artists} initialSelected={[artists[1]]} />);
+    expect(screen.getByRole("button", { name: "Remove Daria Kolosova" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Get alerts (1)" })).toBeTruthy();
+  });
+
+  it("starts with the search text in the artist search and shows its matches", () => {
+    render(<ArtistAlertsForm mode="signup" artists={artists} initialQuery="kolo" />);
+    expect((screen.getByLabelText("Find artists") as HTMLInputElement).value).toBe("kolo");
+    expect(screen.getByText("Daria Kolosova")).toBeTruthy();
+  });
+});

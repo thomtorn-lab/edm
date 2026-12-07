@@ -235,8 +235,10 @@ export interface FollowableArtist {
  * `upcomingEvents` counts the distinct public upcoming events the artist is
  * billed on as the site shows them — including appearances still in review
  * and those of identities merged into this one — not only the alertable ones.
+ * `nameKey` narrows the list to artists with that identity key (the empty
+ * search lookup, /api/artist-alerts/lookup), using the same rules.
  */
-export async function listFollowableArtists(now: Date = new Date()): Promise<FollowableArtist[]> {
+export async function listFollowableArtists(now: Date = new Date(), opts: { nameKey?: string } = {}): Promise<FollowableArtist[]> {
   const rows = await db.execute<{ id: string; display_name: string; disambiguation: string | null; upcoming: number }>(sql`
     SELECT a.id, a.display_name, a.disambiguation,
       COUNT(DISTINCT ea.event_id) FILTER (
@@ -248,7 +250,7 @@ export async function listFollowableArtists(now: Date = new Date()): Promise<Fol
     LEFT JOIN artists m ON m.id = a.id OR m.merged_into_id = a.id
     LEFT JOIN event_artists ea ON ea.artist_id = m.id
     LEFT JOIN events e ON e.id = ea.event_id
-    WHERE a.merged_into_id IS NULL AND a.status IN ('auto', 'verified')
+    WHERE a.merged_into_id IS NULL AND a.status IN ('auto', 'verified')${opts.nameKey === undefined ? sql`` : sql` AND a.name_key = ${opts.nameKey}`}
     GROUP BY a.id
     HAVING a.status = 'verified' OR bool_or(ea.confidence IN ('high', 'confirmed', 'review'))
     ORDER BY a.display_name

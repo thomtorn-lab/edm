@@ -12,11 +12,11 @@ const hits = new Map<string, number[]>();
  * not a hard guarantee — appropriate for a low-volume public form without
  * pulling in an external store.
  */
-export function isRateLimited(key: string, now: number = Date.now()): boolean {
+export function isRateLimited(key: string, now: number = Date.now(), maxRequests: number = MAX_REQUESTS_PER_WINDOW): boolean {
   const recent = (hits.get(key) ?? []).filter((timestamp) => now - timestamp < WINDOW_MS);
   recent.push(now);
   hits.set(key, recent);
-  return recent.length > MAX_REQUESTS_PER_WINDOW;
+  return recent.length > maxRequests;
 }
 
 export function getClientIp(request: NextRequest): string {

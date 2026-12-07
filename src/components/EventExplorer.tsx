@@ -29,6 +29,7 @@ import { genreFilterLabel, isLegacyGenreFilter, matchesGenreSelection, type Genr
 import { renderGenreOptions } from "./GenreOptions";
 import EventRow from "./EventRow";
 import EmptyState from "./EmptyState";
+import ArtistAlertsPrompt, { useArtistLookup } from "./ArtistAlertsPrompt";
 import { FilterSelect } from "./FilterSelect";
 import { Tooltip } from "./AccessStatus";
 
@@ -285,11 +286,20 @@ interface EventExplorerProps {
    * render, exactly like /venues/[slug]/page.tsx already does.
    */
   serverNow: string;
+  /**
+   * Artist Alerts takes signups (app/page.tsx: subscriptionsEnabled). A
+   * search with no upcoming events then shows an Artist Alerts prompt —
+   * for the artist, when the search text is exactly one followable artist
+   * with no upcoming events, otherwise the general one. Off: the empty
+   * state stays as before.
+   */
+  artistAlerts?: boolean;
 }
 
 function EventExplorerList({
   events,
   serverNow,
+  artistAlerts = false,
   stateKeyRef,
 }: EventExplorerProps & { stateKeyRef?: { current: string } }) {
   const [now, setNow] = useState<Date>(() => new Date(serverNow));
@@ -546,6 +556,19 @@ function EventExplorerList({
 
   const hasActiveFilters =
     mode !== "all" || genre !== "all" || venueId !== "all" || query.trim() !== "" || admission.length > 0 || timeOfDay.length > 0;
+
+  // Empty search result (2026-12-07). Upcoming events the search text alone
+  // matches, ignoring every other filter: if the list is empty but this is
+  // not, the events exist and only the filters hide them. Computed only
+  // while the list is empty.
+  const trimmedQuery = query.trim();
+  const searchOnlyCount = useMemo(
+    () => (filtered.length === 0 && trimmedQuery !== "" ? applyFilters(upcoming, now, "all", "all", "all", trimmedQuery, [], []).length : 0),
+    [filtered.length, trimmedQuery, upcoming, now]
+  );
+  // Nothing upcoming matches the search at all: ask whether it names an artist.
+  const searchHasNoEvents = filtered.length === 0 && trimmedQuery.length >= 2 && searchOnlyCount === 0;
+  const artistLookup = useArtistLookup(artistAlerts && searchHasNoEvents ? trimmedQuery : null);
 
   // The committed filter values as one comparable key — see its use in the
   // month reconciliation effect below.
@@ -900,6 +923,16 @@ function EventExplorerList({
   const draftDrawerFilterCount =
     (draftGenre !== "all" ? 1 : 0) + (draftVenueId !== "all" ? 1 : 0) + draftAdmission.length + draftTimeOfDay.length;
 
+  /** Drops every filter but the search ("Show N events" in the empty state). */
+  function clearFiltersKeepSearch() {
+    setMode("all");
+    setGenre("all");
+    setUnknownGenre(null);
+    setVenueId("all");
+    setAdmission([]);
+    setTimeOfDay([]);
+  }
+
   function clearFilters() {
     setMode("all");
     setGenre("all");
@@ -908,6 +941,44 @@ function EventExplorerList({
     setQuery("");
     setAdmission([]);
     setTimeOfDay([]);
+  }
+
+  function renderEmptyState() {
+    const title = mode === "all" ? "No events match" : MODE_EMPTY_TITLE[mode as Exclude<Mode, "all">];
+    // The search finds upcoming events, but the other filters hide them.
+    if (searchOnlyCount > 0) {
+      const one = searchOnlyCount === 1;
+      return (
+        <EmptyState
+          title={title}
+          hint={`${searchOnlyCount} upcoming ${one ? "event matches" : "events match"} your search but ${one ? "is" : "are"} hidden by your filters.`}
+        >
+          <button
+            type="button"
+            onClick={clearFiltersKeepSearch}
+            className="min-h-11 w-full rounded border border-accent bg-accent/10 px-3.5 py-2 text-xs font-semibold uppercase tracking-wide text-accent-strong hover:bg-accent/20 sm:min-h-0 sm:w-auto"
+          >
+            Show {searchOnlyCount} event{one ? "" : "s"}
+          </button>
+        </EmptyState>
+      );
+    }
+    // Nothing upcoming matches the search: Artist Alerts, once the lookup
+    // for exactly this search has answered (never a stale artist).
+    if (artistAlerts && searchHasNoEvents) {
+      const artist = artistLookup.match && artistLookup.match.upcomingEvents === 0 ? artistLookup.match : null;
+      return (
+        <EmptyState title={artist ? `No upcoming events with ${artist.displayName}` : `No events match “${trimmedQuery}”`}>
+          {!artistLookup.pending && <ArtistAlertsPrompt artist={artist} query={trimmedQuery} />}
+        </EmptyState>
+      );
+    }
+    return (
+      <EmptyState
+        title={title}
+        hint={hasActiveFilters ? "Try a different date range or clear your filters." : "Check back soon — new events are added every week."}
+      />
+    );
   }
 
   const countLabel = `${filtered.length} event${filtered.length === 1 ? "" : "s"}`;
@@ -1326,10 +1397,7 @@ function EventExplorerList({
 
       <div className="mx-auto max-w-6xl px-4 sm:px-6" onClickCapture={rememberListReturn}>
         {groups.length === 0 ? (
-          <EmptyState
-            title={mode === "all" ? "No events match" : MODE_EMPTY_TITLE[mode as Exclude<Mode, "all">]}
-            hint={hasActiveFilters ? "Try a different date range or clear your filters." : "Check back soon — new events are added every week."}
-          />
+          renderEmptyState()
         ) : (
           groups.map((group) => (
             <section key={group.monthKey} id={`month-${group.monthKey}`} className="scroll-mt-40 pb-6 pt-3 sm:py-8">

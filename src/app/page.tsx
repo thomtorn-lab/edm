@@ -24,6 +24,7 @@ export const metadata: Metadata = {
 export const revalidate = 0;
 
 export default async function HomePage() {
+  const artistAlerts = subscriptionsEnabled(artistAlertsMode());
   // Computed here (server request time, same as /venues/[slug]) rather than
   // left for the client to fill in post-hydration — see EventExplorer's
   // `serverNow` prop doc comment for why. The same instant decides which
@@ -56,7 +57,7 @@ export default async function HomePage() {
   return (
     <div>
       {/* Artist Alerts entry point: homepage only, whenever /artists takes signups. */}
-      {subscriptionsEnabled(artistAlertsMode()) && <ArtistAlertsBanner />}
+      {artistAlerts && <ArtistAlertsBanner />}
       <div className="mx-auto max-w-6xl px-4 pb-4 pt-6 sm:px-6 sm:pt-8">
         <h1 className="font-display text-2xl font-extrabold uppercase leading-none tracking-tight text-text-primary sm:text-[2rem]">
           Electronic music in Copenhagen
@@ -79,7 +80,7 @@ export default async function HomePage() {
           </div>
         )}
       </div>
-      <EventExplorer events={homepageEvents} serverNow={serverNow} />
+      <EventExplorer events={homepageEvents} serverNow={serverNow} artistAlerts={artistAlerts} />
     </div>
   );
 }
