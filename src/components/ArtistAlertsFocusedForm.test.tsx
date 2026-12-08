@@ -49,6 +49,7 @@ describe("ArtistAlertsFocusedForm: known artist", () => {
     expect(screen.getAllByRole("button")).toHaveLength(1);
     expect(screen.getByRole("link", { name: "Manage your artists" }).getAttribute("href")).toBe("/artists/manage");
     expect(screen.queryByText(/Find more artists/)).toBeNull();
+    expect(screen.queryByText(/Check your spam folder/)).toBeNull();
   });
 
   it("subscribes through the existing signup and only then shows the confirmation and Find more artists", async () => {
@@ -60,6 +61,11 @@ describe("ArtistAlertsFocusedForm: known artist", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Check your inbox" })).toBeTruthy();
     expect(screen.getByText("We’ve sent you an email. Follow the link to get started.")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Find more artists/ }).getAttribute("href")).toBe("/artists");
+    const hint = screen.getByText("Can’t find the email? Check your spam folder.");
+    expect(hint.className).toBe("text-xs text-text-tertiary");
+    const all = document.body.textContent ?? "";
+    expect(all.indexOf("Follow the link to get started.")).toBeLessThan(all.indexOf("Can’t find the email?"));
+    expect(all.indexOf("Can’t find the email?")).toBeLessThan(all.indexOf("Find more artists"));
     expect(screen.queryByLabelText("Your email address")).toBeNull();
   });
 
@@ -120,6 +126,11 @@ describe("ArtistAlertsFocusedForm: unknown artist", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Check your inbox" })).toBeTruthy();
     expect(screen.getByText("We’ve sent you an email. Follow the link to get started.")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Find more artists/ }).getAttribute("href")).toBe("/artists");
+    const hint = screen.getByText("Can’t find the email? Check your spam folder.");
+    expect(hint.className).toBe("text-xs text-text-tertiary");
+    const all = document.body.textContent ?? "";
+    expect(all.indexOf("Follow the link to get started.")).toBeLessThan(all.indexOf("Can’t find the email?"));
+    expect(all.indexOf("Can’t find the email?")).toBeLessThan(all.indexOf("Find more artists"));
   });
 
   it("needs an artist name", async () => {
