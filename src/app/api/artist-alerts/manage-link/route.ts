@@ -17,7 +17,10 @@ export async function POST(request: NextRequest) {
   if (!subscriptionsEnabled(mode)) return NextResponse.json({ error: "Not available." }, { status: 404 });
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
-  if (typeof body.company === "string" && body.company.trim() !== "") return NextResponse.json({ ok: true, message: MANAGE_LINK_SENT_MESSAGE }); // honeypot
+  if (typeof body.company === "string" && body.company.trim() !== "") {
+    console.info("artist alerts manage-link: spam trap filled; nothing sent"); // no address or IP logged
+    return NextResponse.json({ ok: true, message: MANAGE_LINK_SENT_MESSAGE }); // honeypot
+  }
 
   const email = typeof body.email === "string" ? body.email.trim() : "";
   if (!isValidEmail(email) || email.length > 254) return NextResponse.json({ error: "Please enter a valid email address." }, { status: 400 });

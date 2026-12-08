@@ -109,6 +109,19 @@ describe("POST /api/artist-alerts/subscribe", () => {
     expect((await POST(post("https://x.test/s", { email: "a@example.test", artistIds: [] }))).status).toBe(400);
     expect(requestArtistAlerts).not.toHaveBeenCalled();
   });
+
+  it("a filled spam trap stores and sends nothing, and is logged without the address", async () => {
+    process.env.ARTIST_ALERTS_MODE = "test";
+    process.env.ARTIST_ALERTS_TEST_ALLOWLIST = "me@example.test";
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const { POST } = await route();
+    expect(await (await POST(post("https://x.test/s", { email: "me@example.test", requests: [{ name: "Kefir" }], company: "Acme" }))).json()).toEqual({ ok: true });
+    expect(requestArtistAlerts).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(info).toHaveBeenCalledWith("artist alerts subscribe: spam trap filled; nothing stored or sent");
+    expect(JSON.stringify(info.mock.calls)).not.toContain("example.test");
+    info.mockRestore();
+  });
 });
 
 describe("POST /api/artist-alerts/manage-link", () => {
@@ -138,6 +151,19 @@ describe("POST /api/artist-alerts/manage-link", () => {
     expect((await POST(post("https://x.test/m", { email: "nope" }))).status).toBe(400);
     expect((await POST(post("https://x.test/m", { email: "other@example.test" }))).status).toBe(403);
     expect(requestManageLink).not.toHaveBeenCalled();
+  });
+
+  it("a filled spam trap sends nothing, gives the usual answer, and is logged without the address", async () => {
+    process.env.ARTIST_ALERTS_MODE = "live";
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const { POST } = await route();
+    const { MANAGE_LINK_SENT_MESSAGE } = await import("@/lib/artistAlerts/messages");
+    expect(await (await POST(post("https://x.test/m", { email: "a@example.test", company: "Acme" }))).json()).toEqual({ ok: true, message: MANAGE_LINK_SENT_MESSAGE });
+    expect(requestManageLink).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(info).toHaveBeenCalledWith("artist alerts manage-link: spam trap filled; nothing sent");
+    expect(JSON.stringify(info.mock.calls)).not.toContain("example.test");
+    info.mockRestore();
   });
 });
 
