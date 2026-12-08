@@ -334,7 +334,10 @@ export default function ArtistAlertsForm(
               aria-label="Email address"
               className={`${INPUT} sm:w-72`}
             />
-            <input type="text" value={company} onChange={(e) => setCompany(e.target.value)} tabIndex={-1} autoComplete="off" aria-hidden="true" className="absolute h-0 w-0 opacity-0" />
+            {/* Spam trap: not rendered (display:none), so browsers and password managers don't autofill it; simple bots still fill it. */}
+            <div hidden aria-hidden="true">
+              <input type="text" name="company" value={company} onChange={(e) => setCompany(e.target.value)} tabIndex={-1} autoComplete="off" />
+            </div>
             <button type="submit" disabled={status === "submitting"} className={BUTTON}>
               {status === "submitting" ? "…" : `Get alerts${chosenCount ? ` (${chosenCount})` : ""}`}
             </button>

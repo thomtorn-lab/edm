@@ -31,7 +31,10 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
-  if (typeof body.company === "string" && body.company.trim() !== "") return NextResponse.json({ ok: true }); // honeypot
+  if (typeof body.company === "string" && body.company.trim() !== "") {
+    console.info("artist alerts subscribe: spam trap filled; nothing stored or sent"); // no address or IP logged
+    return NextResponse.json({ ok: true }); // honeypot
+  }
 
   const email = typeof body.email === "string" ? body.email.trim() : "";
   if (!isValidEmail(email) || email.length > 254) return NextResponse.json({ error: "Please enter a valid email address." }, { status: 400 });
