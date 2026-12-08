@@ -66,7 +66,10 @@ export default function ArtistAlertsFocusedForm(props: Props) {
           <p className={EYEBROW}>Artist Alerts</p>
           <h1 className={H1}>Check your inbox</h1>
         </div>
-        <p className="text-sm text-text-secondary">We&rsquo;ve sent you an email. Follow the link to get started.</p>
+        <div className="space-y-2">
+          <p className="text-sm text-text-secondary">We&rsquo;ve sent you an email. Follow the link to get started.</p>
+          <p className={FOOTNOTE}>Can&rsquo;t find the email? Check your spam folder.</p>
+        </div>
         <Link href="/artists" className={`${BUTTON} inline-flex min-h-11 items-center gap-1`}>
           Find more artists <span aria-hidden="true">→</span>
         </Link>
