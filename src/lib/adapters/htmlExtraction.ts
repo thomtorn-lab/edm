@@ -1,3 +1,4 @@
+import { normalizeEventTitle } from "../eventTitle";
 /**
  * Small, source-agnostic HTML text-extraction primitives shared by every
  * first-party HTML adapter. Structural parsing — which elements on a given
@@ -228,7 +229,10 @@ export function sanitizeExtractedTitle(title: string, maxLength = 200): string {
   // nbsp/zero-width-clean, single-line — so every title reaching this
   // function's own CTA-stripping/length-cap logic is already clean,
   // regardless of whether the source adapter itself decoded anything.
-  const normalized = normalizeExtractedText(title, { singleLine: true });
+  // Then NFKC (event title normalization, 2026-12-10): styled Unicode
+  // letters become the plain letters they stand for — see
+  // src/lib/eventTitle.ts. Titles only; descriptions keep styled text.
+  const normalized = normalizeEventTitle(normalizeExtractedText(title, { singleLine: true }));
   const ctaMatch = TITLE_CTA_MARKER.exec(normalized);
   if (!ctaMatch) return truncateAtBoundary(normalized, maxLength);
   // Only the CTA-stripped boundary gets its trailing separator cleaned up —

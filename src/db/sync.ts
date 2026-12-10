@@ -21,6 +21,7 @@ import { notifyDiscoveryQueueInsertBatch, type DiscoveryQueueNotificationItem } 
 import { runIngestionPipeline, applyEnrichedGenre, type ExistingEventForDedup } from "@/lib/adapters/pipeline";
 import { GENERIC_ELECTRONIC_GENRE } from "@/lib/relevance";
 import { hasPublicEventLink } from "@/lib/links";
+import { eventSlugWithId } from "@/lib/slug";
 import { usableDiscoveryDescription } from "@/lib/descriptionQuality";
 import { isTrustedElectronicSource, getSourceById, getSourceCancellationPolicy } from "@/lib/data/sources";
 import type { SourceAdapter, RawCandidateEvent, SoundcloudLinkReport } from "@/lib/adapters/types";
@@ -591,7 +592,7 @@ async function runSourceSyncLocked(
         raw.cancelledHint !== true
       ) {
         const eventId = `e-${randomUUID().slice(0, 8)}`;
-        const slug = `${(raw.title || "event").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}-${eventId}`;
+        const slug = eventSlugWithId(raw.title, eventId);
         await createEvent(
           {
             id: eventId,
