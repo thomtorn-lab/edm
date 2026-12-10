@@ -5,7 +5,14 @@ import { drizzleCacheStore } from "./enrichment";
 import * as discogsClient from "@/lib/enrichment/discogsClient";
 import { getOrLookupArtistGenre } from "@/lib/enrichment/genreEnrichment";
 import { assessDiscogsSoundcloud, soundcloudProfilesFromUrls } from "@/lib/soundcloudEvidence/discogsCandidate";
-import { discogsCacheKey, discogsLookupName, needsDiscogsSoundcloudLookup, withDiscogsSoundcloud } from "@/lib/soundcloudEvidence/discogsSoundcloud";
+import {
+  classifyDiscogsLookupFailure,
+  discogsCacheKey,
+  discogsLookupName,
+  needsDiscogsSoundcloudLookup,
+  withDiscogsSoundcloud,
+  type DiscogsLookupFailure,
+} from "@/lib/soundcloudEvidence/discogsSoundcloud";
 
 /**
  * Discogs -> SoundCloud lookups, run by the existing sync after its own work
@@ -14,7 +21,9 @@ import { discogsCacheKey, discogsLookupName, needsDiscogsSoundcloudLookup, withD
  * for genre costs no search, one already assessed for SoundCloud, or cached
  * as not found / ambiguous, costs nothing. At most `maxLookups` artists that
  * actually need Discogs per call; the first rate-limit error stops the rest
- * (they are tried by a later sync). Never throws.
+ * (they are tried by a later sync). Never throws. `failure` is the first
+ * failure's reason (safe for reports) and whether it should stop a longer
+ * run such as the daily links job (classifyDiscogsLookupFailure).
  */
 export interface DiscogsSoundcloudSummary {
   considered: number;
@@ -23,6 +32,7 @@ export interface DiscogsSoundcloudSummary {
   uncertain: number;
   missing: number;
   failed: number;
+  failure: DiscogsLookupFailure | null;
 }
 
 const OEMBED_TIMEOUT_MS = 8_000;
@@ -39,7 +49,7 @@ async function soundcloudDisplayName(profileUrl: string): Promise<string | null>
 }
 
 export async function resolveDiscogsSoundcloud(performers: readonly string[], maxLookups = 2, now: Date = new Date()): Promise<DiscogsSoundcloudSummary> {
-  const summary: DiscogsSoundcloudSummary = { considered: performers.length, lookedUp: 0, verifiable: 0, uncertain: 0, missing: 0, failed: 0 };
+  const summary: DiscogsSoundcloudSummary = { considered: performers.length, lookedUp: 0, verifiable: 0, uncertain: 0, missing: 0, failed: 0, failure: null };
   if (performers.length === 0) return summary;
   try {
     const keys = [...new Set(performers.map(discogsCacheKey).filter(Boolean))];
@@ -80,12 +90,15 @@ export async function resolveDiscogsSoundcloud(performers: readonly string[], ma
           .where(eq(artistGenreCache.artistNameNormalized, entry.artistNameNormalized));
       } catch (err) {
         summary.failed++;
+        summary.failure ??= classifyDiscogsLookupFailure(err);
         console.error(`[discogs-soundcloud] lookup failed for "${performer}": ${err instanceof Error ? err.message : String(err)}`);
         if (err instanceof Error && /HTTP 429/.test(err.message)) break; // rate limited: leave the rest for a later sync
       }
     }
   } catch (err) {
     console.error(`[discogs-soundcloud] run failed: ${err instanceof Error ? err.message : String(err)}`);
+    // The cache read itself failed (database): not about any one artist.
+    summary.failure ??= { ...classifyDiscogsLookupFailure(err), stopsRun: true };
   }
   return summary;
 }

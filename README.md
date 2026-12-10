@@ -315,7 +315,10 @@ own scheduled runs proved too unreliable (Artist Alerts ran ~4 times a day inste
   upcoming published events, looks up artists whose page shows no SoundCloud link / no video,
   through the existing rule-based matchers only (Discogs → SoundCloud, YouTube Rule A), cache-first,
   earliest event first, with a per-run cap and a time budget well inside `maxDuration`; the rest is
-  picked up the next day. Events with a YouTube override, blocked artists/profiles and names with a
+  picked up the next day. A Discogs failure that concerns one artist (e.g. a 404 or a timeout) skips that
+  artist only; a rate limit (429), refused access (401/403), a Discogs outage (5xx), an identifiable
+  network/database error or three failures in a row stop the Discogs part. The report names the
+  cause of each failure (`classifyDiscogsLookupFailure`), never a URL or token. Events with a YouTube override, blocked artists/profiles and names with a
   manual or existing link are never searched. It writes only the two artist caches, so the event
   page and admin show the results through their existing read paths. A short report (events
   checked, new SoundCloud links, new videos, errors — measured on the page's own read path) is

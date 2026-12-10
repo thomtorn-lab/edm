@@ -161,7 +161,7 @@ vi.mock("./enrichment", () => ({
 }));
 
 vi.mock("./discogsSoundcloud", () => ({
-  resolveDiscogsSoundcloud: vi.fn().mockResolvedValue({ considered: 0, lookedUp: 0, verifiable: 0, uncertain: 0, missing: 0, failed: 0 }),
+  resolveDiscogsSoundcloud: vi.fn().mockResolvedValue({ considered: 0, lookedUp: 0, verifiable: 0, uncertain: 0, missing: 0, failed: 0, failure: null }),
 }));
 vi.mock("./soundcloudLinks", () => ({
   reconcileSourceSoundcloudLinks: vi.fn().mockResolvedValue({ upserts: [], deletes: [], suppressedDeletes: 0 }),
