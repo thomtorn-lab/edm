@@ -5,7 +5,6 @@ import {
   discogsLookupCandidates,
   discogsLookupName,
   readDiscogsSoundcloud,
-  redactFailureMessage,
   verifiedDiscogsProfile,
   withDiscogsSoundcloud,
 } from "./discogsSoundcloud";
@@ -117,13 +116,13 @@ describe("classifyDiscogsLookupFailure", () => {
   it("treats artist-specific failures as skippable", () => {
     expect(classifyDiscogsLookupFailure(http(404))).toEqual({ reason: "Discogs svarede HTTP 404", stopsRun: false });
     expect(classifyDiscogsLookupFailure(new DOMException("The operation was aborted due to timeout", "TimeoutError"))).toEqual({ reason: "Discogs svarede ikke inden for tidsgrænsen", stopsRun: false });
-    expect(classifyDiscogsLookupFailure(withCode('invalid input syntax for type json', "22P02"))).toEqual({ reason: "uventet fejl: invalid input syntax for type json", stopsRun: false });
+    expect(classifyDiscogsLookupFailure(withCode("invalid input syntax for type json", "22P02"))).toEqual({ reason: "ukendt fejl (se serverloggen)", stopsRun: false });
   });
 
   it("never puts a request path, URL or token in the reason", () => {
     for (const status of [404, 429, 500]) expect(classifyDiscogsLookupFailure(http(status)).reason).not.toMatch(/database|search|Welner/);
-    const r = classifyDiscogsLookupFailure(new Error("boom at https://api.discogs.com/x?token=abc Authorization: Discogs token=secret123\nstack line"));
-    expect(r.reason).toBe("uventet fejl: boom at [url] Authorization: Discogs token=[skjult]");
-    expect(redactFailureMessage("x".repeat(300))).toHaveLength(160);
+    const r = classifyDiscogsLookupFailure(new Error("boom at https://api.discogs.com/x?token=abc Authorization: Discogs token=secret123 password=hunter2"));
+    expect(r).toEqual({ reason: "ukendt fejl (se serverloggen)", stopsRun: false });
+    expect(classifyDiscogsLookupFailure("secret123").reason).toBe("ukendt fejl (se serverloggen)");
   });
 });

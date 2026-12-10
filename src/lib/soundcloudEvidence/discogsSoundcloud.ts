@@ -130,7 +130,8 @@ export function keepDiscogsSoundcloud(
  * rest of the queue goes on. Reads the HTTP status from the Discogs client's
  * own error message ("Discogs request failed: HTTP <status> for <path>").
  * The reason never carries the request path, a URL, a connection string or
- * a token: unknown messages are trimmed to their first line and redacted.
+ * a token: an unrecognised error gets a fixed, generic reason, never any
+ * part of its raw message (the full message stays in the server log only).
  */
 export interface DiscogsLookupFailure {
   reason: string;
@@ -149,16 +150,6 @@ function errorCode(err: unknown): string | null {
   return null;
 }
 
-export function redactFailureMessage(message: string): string {
-  const firstLine = message.split(/\r?\n/)[0] ?? "";
-  const redacted = firstLine
-    .replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, "[url]")
-    .replace(/token=\S+/gi, "token=[skjult]")
-    .replace(/\s+/g, " ")
-    .trim();
-  return redacted.length > 160 ? `${redacted.slice(0, 157)}...` : redacted || "ukendt fejl";
-}
-
 export function classifyDiscogsLookupFailure(err: unknown): DiscogsLookupFailure {
   const message = err instanceof Error ? err.message : String(err);
   const status = /\bHTTP (\d{3})\b/.exec(message);
@@ -174,5 +165,5 @@ export function classifyDiscogsLookupFailure(err: unknown): DiscogsLookupFailure
   if (code && NETWORK_ERROR_CODES.has(code)) return { reason: `netværksfejl (${code})`, stopsRun: true };
   if (code && DATABASE_SERVICE_SQLSTATE.test(code)) return { reason: `databasefejl (${code})`, stopsRun: true };
   if (err instanceof TypeError && message === "fetch failed") return { reason: "netværksfejl (fetch failed)", stopsRun: true };
-  return { reason: `uventet fejl: ${redactFailureMessage(message)}`, stopsRun: false };
+  return { reason: "ukendt fejl (se serverloggen)", stopsRun: false };
 }
