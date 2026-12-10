@@ -31,7 +31,8 @@ const { YoutubeDailyQuotaExhaustedError } = await import("@/lib/enrichment/youtu
 const NOW = new Date("2026-11-20T03:10:00.000Z");
 const start = (d: string) => new Date(`2026-11-${d}T22:00:00.000Z`);
 const config = (over: object = {}) => ({ youtubeEnabled: false, youtubeMaxArtists: 10, soundcloudMaxLookups: 10, reportEmail: undefined, ...over });
-const okSummary = (over: object = {}) => ({ considered: 1, lookedUp: 1, verifiable: 0, uncertain: 0, missing: 1, failed: 0, ...over });
+const okSummary = (over: object = {}) => ({ considered: 1, lookedUp: 1, verifiable: 0, uncertain: 0, missing: 1, failed: 0, failure: null, ...over });
+const failed = (reason: string, stopsRun: boolean) => okSummary({ failed: 1, missing: 0, failure: { reason, stopsRun } });
 const send = vi.fn();
 const sleep = vi.fn(async () => {});
 const run = (over: object = {}, now: () => Date = () => NOW) => runDailyLinks({ config: config(over), now, sleep, send });
@@ -84,12 +85,49 @@ describe("runDailyLinks — SoundCloud", () => {
     expect(r.soundcloud.remaining).toBe(2);
   });
 
-  it("stops on the first Discogs failure (rate limit) and reports it", async () => {
-    resolveDiscogsSoundcloud.mockResolvedValueOnce(okSummary({ failed: 1, missing: 0 }));
+  it("stops on a run-level Discogs failure (rate limit) and reports its cause", async () => {
+    resolveDiscogsSoundcloud.mockResolvedValueOnce(failed("Discogs' rate limit (HTTP 429)", true));
     const r = await run();
     expect(resolveDiscogsSoundcloud).toHaveBeenCalledTimes(1);
-    expect(r.errors).toHaveLength(1);
+    expect(r.errors).toEqual(['Discogs-opslag fejlede for "Amelie Duchow": Discogs\' rate limit (HTTP 429) — Discogs-delen er stoppet, resten tages i næste kørsel']);
     expect(r.soundcloud.remaining).toBe(2);
+  });
+
+  it("an artist-level failure skips that artist only; the rest of the queue is still looked up", async () => {
+    resolveDiscogsSoundcloud.mockResolvedValueOnce(failed("Discogs svarede HTTP 404", false));
+    const r = await run();
+    expect(resolveDiscogsSoundcloud.mock.calls.map((c) => c[0])).toEqual([["Amelie Duchow"], ["Byetone"], ["Moor Mother"]]);
+    expect(r.errors).toEqual(['Discogs-opslag fejlede for "Amelie Duchow": Discogs svarede HTTP 404 — artisten springes over og forsøges igen i næste kørsel']);
+    expect(r.soundcloud).toMatchObject({ lookedUp: 3, remaining: 0 });
+    expect(sleep).toHaveBeenCalledTimes(2); // pacing unchanged, also after the failed lookup
+  });
+
+  it("a skipped artist still counts against the daily cap", async () => {
+    resolveDiscogsSoundcloud.mockResolvedValueOnce(failed("Discogs svarede HTTP 404", false));
+    const r = await run({ soundcloudMaxLookups: 2 });
+    expect(resolveDiscogsSoundcloud).toHaveBeenCalledTimes(2);
+    expect(r.soundcloud).toMatchObject({ lookedUp: 2, remaining: 1 });
+  });
+
+  it("stops after three artist-level failures in a row", async () => {
+    tables.set(events, [{ id: "e", title: "E", startDatetime: start("21"), endDatetime: null, artists: ["Aaaa Bbbb", "Cccc Dddd", "Eeee Ffff", "Gggg Hhhh"] }]);
+    q.getSoundcloudLinksForEvents.mockResolvedValue(new Map([["e", []]]));
+    resolveDiscogsSoundcloud.mockResolvedValue(failed("Discogs svarede ikke inden for tidsgrænsen", false));
+    const r = await run();
+    expect(resolveDiscogsSoundcloud).toHaveBeenCalledTimes(3);
+    expect(r.errors).toHaveLength(3);
+    expect(r.errors[2]).toMatch(/\(3 fejl i træk\) — Discogs-delen er stoppet/);
+    expect(r.soundcloud.remaining).toBe(1);
+  });
+
+  it("a success resets the run of failures", async () => {
+    tables.set(events, [{ id: "e", title: "E", startDatetime: start("21"), endDatetime: null, artists: ["Aaaa Bbbb", "Cccc Dddd", "Eeee Ffff", "Gggg Hhhh"] }]);
+    q.getSoundcloudLinksForEvents.mockResolvedValue(new Map([["e", []]]));
+    const f = failed("Discogs svarede HTTP 404", false);
+    resolveDiscogsSoundcloud.mockResolvedValueOnce(f).mockResolvedValueOnce(f).mockResolvedValueOnce(okSummary()).mockResolvedValueOnce(f);
+    const r = await run();
+    expect(resolveDiscogsSoundcloud).toHaveBeenCalledTimes(4);
+    expect(r.errors.every((e) => /springes over/.test(e))).toBe(true);
   });
 });
 
@@ -141,14 +179,14 @@ describe("report email", () => {
   });
 
   it("is sent when there are errors", async () => {
-    resolveDiscogsSoundcloud.mockResolvedValueOnce(okSummary({ failed: 1, missing: 0 }));
+    resolveDiscogsSoundcloud.mockResolvedValueOnce(failed("Discogs' rate limit (HTTP 429)", true));
     const r = await run();
     expect(send).toHaveBeenCalledTimes(1);
     expect(r.emailSent).toBe(true);
   });
 
   it("a failed send never fails the run", async () => {
-    resolveDiscogsSoundcloud.mockResolvedValueOnce(okSummary({ failed: 1, missing: 0 }));
+    resolveDiscogsSoundcloud.mockResolvedValueOnce(failed("Discogs' rate limit (HTTP 429)", true));
     send.mockRejectedValue(new Error("Email is not configured"));
     const r = await run();
     expect(r.emailSent).toBe(false);

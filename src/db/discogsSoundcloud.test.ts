@@ -68,8 +68,27 @@ describe("resolveDiscogsSoundcloud", () => {
   it("a rate limit stops the run; nothing is written for it", async () => {
     lookup.mockRejectedValueOnce(new Error("Discogs request failed: HTTP 429 for /database/search"));
     const s = await resolveDiscogsSoundcloud(["Aaaa Bbbb", "Cccc Dddd"], 2, NOW);
-    expect(s).toMatchObject({ lookedUp: 1, failed: 1 });
+    expect(s).toMatchObject({ lookedUp: 1, failed: 1, failure: { reason: "Discogs' rate limit (HTTP 429)", stopsRun: true } });
     expect(lookup).toHaveBeenCalledTimes(1);
     expect(updates).toHaveLength(0);
+  });
+
+  it("an artist-level failure is reported with its cause and does not stop the run", async () => {
+    lookup.mockRejectedValueOnce(new Error("Discogs request failed: HTTP 404 for /artists/42"));
+    lookup.mockResolvedValueOnce({ artistNameNormalized: "x", lookupStatus: "not_found", identityConfidence: null, discogsArtistId: null, evidence: {} });
+    const s = await resolveDiscogsSoundcloud(["Aaaa Bbbb", "Cccc Dddd"], 2, NOW);
+    expect(s).toMatchObject({ lookedUp: 2, failed: 1, missing: 1, failure: { reason: "Discogs svarede HTTP 404", stopsRun: false } });
+  });
+
+  it("a failed cache read is a run-level failure", async () => {
+    const { db } = await import("./client");
+    const select = db.select;
+    (db as { select: unknown }).select = () => ({ from: () => ({ where: async () => { throw new Error("Connection terminated unexpectedly"); } }) });
+    try {
+      const s = await resolveDiscogsSoundcloud(["Aaaa Bbbb"], 2, NOW);
+      expect(s).toMatchObject({ lookedUp: 0, failure: { stopsRun: true } });
+    } finally {
+      (db as { select: unknown }).select = select;
+    }
   });
 });

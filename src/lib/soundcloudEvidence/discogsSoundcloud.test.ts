@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { discogsCacheKey, discogsLookupCandidates, discogsLookupName, readDiscogsSoundcloud, verifiedDiscogsProfile, withDiscogsSoundcloud } from "./discogsSoundcloud";
+import {
+  classifyDiscogsLookupFailure,
+  discogsCacheKey,
+  discogsLookupCandidates,
+  discogsLookupName,
+  readDiscogsSoundcloud,
+  verifiedDiscogsProfile,
+  withDiscogsSoundcloud,
+} from "./discogsSoundcloud";
 
 const sc = { verdict: "verifiable" as const, reason: "ok", profileUrl: "https://soundcloud.com/subzeroproject", soundcloudName: "Sub Zero Project", checkedAt: "2026-11-07T00:00:00.000Z" };
 
@@ -84,5 +92,37 @@ describe("keepDiscogsSoundcloud: a genre re-lookup never drops the verified prof
     const newer = { ...sc, verdict: "missing" as const, profileUrl: null };
     expect(keepDiscogsSoundcloud({ discogsArtistId: 42, evidence: { soundcloud: sc } }, { discogsArtistId: 42, evidence: { soundcloud: newer } })).toEqual({ soundcloud: newer });
     expect(keepDiscogsSoundcloud(undefined, { discogsArtistId: 42, evidence: { fresh: 2 } })).toEqual({ fresh: 2 });
+  });
+});
+
+describe("classifyDiscogsLookupFailure", () => {
+  const http = (status: number) => new Error(`Discogs request failed: HTTP ${status} for /database/search?q=Kasper%20Welner&type=artist&per_page=10`);
+  const withCode = (message: string, code: string) => Object.assign(new Error(message), { code });
+
+  it("stops the run on rate limit, refused access and Discogs outages", () => {
+    expect(classifyDiscogsLookupFailure(http(429))).toEqual({ reason: "Discogs' rate limit (HTTP 429)", stopsRun: true });
+    expect(classifyDiscogsLookupFailure(http(401))).toEqual({ reason: "Discogs afviste adgangen (HTTP 401)", stopsRun: true });
+    expect(classifyDiscogsLookupFailure(http(403))).toEqual({ reason: "Discogs afviste adgangen (HTTP 403)", stopsRun: true });
+    expect(classifyDiscogsLookupFailure(http(503))).toEqual({ reason: "fejl hos Discogs (HTTP 503)", stopsRun: true });
+  });
+
+  it("stops the run on identifiable network and database infrastructure errors", () => {
+    expect(classifyDiscogsLookupFailure(withCode("connect ECONNREFUSED 10.0.0.1:5432", "ECONNREFUSED"))).toEqual({ reason: "netværksfejl (ECONNREFUSED)", stopsRun: true });
+    expect(classifyDiscogsLookupFailure(new TypeError("fetch failed", { cause: withCode("getaddrinfo ENOTFOUND api.discogs.com", "ENOTFOUND") }))).toEqual({ reason: "netværksfejl (ENOTFOUND)", stopsRun: true });
+    expect(classifyDiscogsLookupFailure(new TypeError("fetch failed"))).toEqual({ reason: "netværksfejl (fetch failed)", stopsRun: true });
+    expect(classifyDiscogsLookupFailure(withCode("sorry, too many clients already", "53300"))).toEqual({ reason: "databasefejl (53300)", stopsRun: true });
+  });
+
+  it("treats artist-specific failures as skippable", () => {
+    expect(classifyDiscogsLookupFailure(http(404))).toEqual({ reason: "Discogs svarede HTTP 404", stopsRun: false });
+    expect(classifyDiscogsLookupFailure(new DOMException("The operation was aborted due to timeout", "TimeoutError"))).toEqual({ reason: "Discogs svarede ikke inden for tidsgrænsen", stopsRun: false });
+    expect(classifyDiscogsLookupFailure(withCode("invalid input syntax for type json", "22P02"))).toEqual({ reason: "ukendt fejl (se serverloggen)", stopsRun: false });
+  });
+
+  it("never puts a request path, URL or token in the reason", () => {
+    for (const status of [404, 429, 500]) expect(classifyDiscogsLookupFailure(http(status)).reason).not.toMatch(/database|search|Welner/);
+    const r = classifyDiscogsLookupFailure(new Error("boom at https://api.discogs.com/x?token=abc Authorization: Discogs token=secret123 password=hunter2"));
+    expect(r).toEqual({ reason: "ukendt fejl (se serverloggen)", stopsRun: false });
+    expect(classifyDiscogsLookupFailure("secret123").reason).toBe("ukendt fejl (se serverloggen)");
   });
 });

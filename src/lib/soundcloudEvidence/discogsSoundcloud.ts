@@ -119,3 +119,51 @@ export function keepDiscogsSoundcloud(
   const earlier = readDiscogsSoundcloud(previous.evidence);
   return earlier ? withDiscogsSoundcloud(next.evidence, earlier) : next.evidence;
 }
+
+/**
+ * Why one Discogs -> SoundCloud lookup failed, in words safe for the daily
+ * report, and whether the failure says the whole Discogs phase should stop
+ * (2026-12-10). Stops: HTTP 429 (rate limit), 401/403 (access refused, e.g.
+ * an invalid token), 5xx (Discogs itself failing) and identifiable
+ * network/database infrastructure errors. Anything else (a 404 for one
+ * artist, a timeout, an unexpected error) concerns that artist only, so the
+ * rest of the queue goes on. Reads the HTTP status from the Discogs client's
+ * own error message ("Discogs request failed: HTTP <status> for <path>").
+ * The reason never carries the request path, a URL, a connection string or
+ * a token: an unrecognised error gets a fixed, generic reason, never any
+ * part of its raw message (the full message stays in the server log only).
+ */
+export interface DiscogsLookupFailure {
+  reason: string;
+  stopsRun: boolean;
+}
+
+const NETWORK_ERROR_CODES = new Set(["ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EAI_AGAIN", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH", "EPIPE"]);
+/** Postgres SQLSTATE classes that describe the database service, not the row: connection exception, insufficient resources, operator intervention. */
+const DATABASE_SERVICE_SQLSTATE = /^(08|53|57)[0-9A-Z]{3}$/;
+
+function errorCode(err: unknown): string | null {
+  for (let e: unknown = err, depth = 0; e && typeof e === "object" && depth < 3; e = (e as { cause?: unknown }).cause, depth++) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === "string") return code;
+  }
+  return null;
+}
+
+export function classifyDiscogsLookupFailure(err: unknown): DiscogsLookupFailure {
+  const message = err instanceof Error ? err.message : String(err);
+  const status = /\bHTTP (\d{3})\b/.exec(message);
+  if (status) {
+    const code = Number(status[1]);
+    if (code === 429) return { reason: "Discogs' rate limit (HTTP 429)", stopsRun: true };
+    if (code === 401 || code === 403) return { reason: `Discogs afviste adgangen (HTTP ${code})`, stopsRun: true };
+    if (code >= 500) return { reason: `fejl hos Discogs (HTTP ${code})`, stopsRun: true };
+    return { reason: `Discogs svarede HTTP ${code}`, stopsRun: false };
+  }
+  if (err instanceof Error && err.name === "TimeoutError") return { reason: "Discogs svarede ikke inden for tidsgrænsen", stopsRun: false };
+  const code = errorCode(err);
+  if (code && NETWORK_ERROR_CODES.has(code)) return { reason: `netværksfejl (${code})`, stopsRun: true };
+  if (code && DATABASE_SERVICE_SQLSTATE.test(code)) return { reason: `databasefejl (${code})`, stopsRun: true };
+  if (err instanceof TypeError && message === "fetch failed") return { reason: "netværksfejl (fetch failed)", stopsRun: true };
+  return { reason: "ukendt fejl (se serverloggen)", stopsRun: false };
+}

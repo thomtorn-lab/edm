@@ -49,6 +49,8 @@ const SOUNDCLOUD_PHASE_END_MS = 150_000;
 const YOUTUBE_PHASE_END_MS = 230_000;
 /** Pause after each real Discogs lookup: ~6 requests per 15s stays under even the unauthenticated 25/min limit, leaving room for syncs. */
 const DISCOGS_PACE_MS = 15_000;
+/** Artist-level Discogs failures in a row that stop the phase anyway: several in a row suggest a wider fault the classifier could not name. */
+const DISCOGS_CONSECUTIVE_FAILURE_LIMIT = 3;
 const YOUTUBE_PACE_MS = 1_000;
 const YOUTUBE_CONSECUTIVE_FAILURE_LIMIT = 3;
 
@@ -112,15 +114,27 @@ export async function runDailyLinks(deps: DailyLinksDeps = {}): Promise<DailyLin
     const pending = candidates.filter((name) => needsDiscogsSoundcloudLookup(byKey.get(discogsCacheKey(name)), now));
 
     let index = 0;
+    let consecutiveFailures = 0;
     for (; index < pending.length; index++) {
       if (report.soundcloud.lookedUp >= config.soundcloudMaxLookups || elapsed() >= SOUNDCLOUD_PHASE_END_MS) break;
       const summary = await resolveDiscogsSoundcloud([pending[index]], 1, clock());
       report.soundcloud.lookedUp += summary.lookedUp;
-      if (summary.failed > 0) {
-        // Usually Discogs' rate limit: stop and leave the rest for tomorrow.
-        report.errors.push(`Discogs-opslag fejlede for "${pending[index]}" — resten tages i næste kørsel`);
-        index++;
-        break;
+      if (summary.failure) {
+        // A rate limit, refused access, a Discogs outage or an infrastructure
+        // error stops the phase (the rest waits for tomorrow). A failure that
+        // concerns this artist only is skipped: the artist stays uncached and
+        // is tried again in the next run, and the rest of the queue goes on.
+        consecutiveFailures++;
+        const tooMany = !summary.failure.stopsRun && consecutiveFailures >= DISCOGS_CONSECUTIVE_FAILURE_LIMIT;
+        if (summary.failure.stopsRun || tooMany) {
+          const why = tooMany ? ` (${consecutiveFailures} fejl i træk)` : "";
+          report.errors.push(`Discogs-opslag fejlede for "${pending[index]}": ${summary.failure.reason}${why} — Discogs-delen er stoppet, resten tages i næste kørsel`);
+          index++;
+          break;
+        }
+        report.errors.push(`Discogs-opslag fejlede for "${pending[index]}": ${summary.failure.reason} — artisten springes over og forsøges igen i næste kørsel`);
+      } else {
+        consecutiveFailures = 0;
       }
       if (summary.lookedUp > 0 && index < pending.length - 1) await sleep(DISCOGS_PACE_MS);
     }
