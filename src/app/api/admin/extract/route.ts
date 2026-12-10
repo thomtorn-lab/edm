@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { allowedOfficialEventUrl } from "@/lib/officialUrlPolicy";
+import { eventSlugWithId } from "@/lib/slug";
 import { NextRequest, NextResponse } from "next/server";
 import { getAllEventsAdmin, getDiscoveryQueueForAdmin, getVenues } from "@/lib/queries";
 import { runIngestionPipeline } from "@/lib/adapters/pipeline";
@@ -135,7 +136,7 @@ export async function POST(request: NextRequest) {
   // actually acts on it (spec section 33-35).
   if (result.decision === "auto_publish" && result.resolvedVenueId && raw.startDatetime) {
     const eventId = `e-${randomUUID().slice(0, 8)}`;
-    const slug = `${(raw.title || "event").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}-${eventId}`;
+    const slug = eventSlugWithId(raw.title, eventId);
     await createEvent(
       {
         id: eventId,

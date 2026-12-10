@@ -5,6 +5,8 @@ import { discoveryQueue, eventChangeLog, events, sourceEventLinks, sources, venu
 import { venueRowToRecord } from "./mappers";
 import { addOverriddenFields, partitionAdminPatch, stripLockedSyncFields, type EditableEventField } from "../lib/override";
 import { isEndAfterStart, END_BEFORE_START_ERROR } from "../lib/datetime";
+import { normalizeEventTitle } from "../lib/eventTitle";
+import { eventSlugWithId } from "../lib/slug";
 import { assessDuplicate } from "../lib/dedup";
 import { isResidentAdvisorUrl } from "../lib/links";
 import { allowedOfficialEventUrl, isHvaderpaaUrl } from "../lib/officialUrlPolicy";
@@ -202,6 +204,10 @@ export async function applyAdminEventEdit(eventId: string, patch: EventEditPatch
   // primaryGenre that disagrees with subgenres is not silently repaired by
   // an unrelated save (no implicit backfill).
   const nonGenrePatch: EventEditPatch = { ...patch };
+  // An admin-typed or pasted title is stored NFKC-normalized like every
+  // other title (src/lib/eventTitle.ts); normalized before the
+  // changed/unchanged split so a re-submitted title still counts as unchanged.
+  if (typeof nonGenrePatch.title === "string") nonGenrePatch.title = normalizeEventTitle(nonGenrePatch.title);
   delete nonGenrePatch.primaryGenre;
   delete nonGenrePatch.subgenres;
   const nextGenreTags = resolveAdminGenreTags(existing as { primaryGenre: GenreSlug; subgenres: GenreSlug[] }, patch);
@@ -706,6 +712,9 @@ export async function createEvent(input: NewEventInput, createdBy: string) {
   const { provenanceUrl, overriddenFields, ...eventFields } = input;
   await db.insert(events).values({
     ...eventFields,
+    // Event title normalization (src/lib/eventTitle.ts) — NFKC on every
+    // create path, whatever the caller already did.
+    title: normalizeEventTitle(input.title),
     // HvadErPå ban (src/lib/officialUrlPolicy.ts) — last line of defense on
     // every create path.
     officialEventUrl: allowedOfficialEventUrl(input.officialEventUrl),
@@ -945,7 +954,7 @@ export async function publishDiscoveryItem(queueId: string, resolvedVenueId: str
   }
 
   const eventId = `e-${randomUUID().slice(0, 8)}`;
-  const slug = `${item.probableTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}-${eventId}`;
+  const slug = eventSlugWithId(item.probableTitle, eventId);
 
   await createEvent(
     {
@@ -1153,6 +1162,8 @@ export async function updateDiscoveryItem(id: string, patch: DiscoveryEditPatch)
   // editor posts every field, but only the ones the admin actually changed
   // or cleared become overrides — and publishDiscoveryItem carries exactly
   // these onto the published event's overriddenFields.
+  // Same title normalization as every event title (src/lib/eventTitle.ts).
+  if (typeof patch.probableTitle === "string") patch = { ...patch, probableTitle: normalizeEventTitle(patch.probableTitle) };
   const { effectivePatch, touchedFields } = partitionAdminPatch(existing, patch);
 
   if ("probableStart" in effectivePatch || "probableEnd" in effectivePatch) {
@@ -1438,6 +1449,7 @@ export async function insertDiscoveryItem(item: {
   // HvadErPå ban (src/lib/officialUrlPolicy.ts) — never stored as the row's Official Event URL.
   await db.insert(discoveryQueue).values({
     ...item,
+    probableTitle: normalizeEventTitle(item.probableTitle),
     ...(item.probableOfficialEventUrl !== undefined ? { probableOfficialEventUrl: allowedOfficialEventUrl(item.probableOfficialEventUrl) } : {}),
     status: "pending",
   });
