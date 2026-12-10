@@ -6,6 +6,7 @@ import { venueRowToRecord } from "./mappers";
 import { addOverriddenFields, partitionAdminPatch, stripLockedSyncFields, type EditableEventField } from "../lib/override";
 import { isEndAfterStart, END_BEFORE_START_ERROR } from "../lib/datetime";
 import { assessDuplicate } from "../lib/dedup";
+import { planRecurrence, type RecurrenceFrequency } from "../lib/recurrence";
 import { isResidentAdvisorUrl } from "../lib/links";
 import { allowedOfficialEventUrl, isHvaderpaaUrl } from "../lib/officialUrlPolicy";
 import { planVenueCreation, type NewVenueInput } from "../lib/venueCreation";
@@ -701,7 +702,13 @@ interface NewEventInput {
   overriddenFields?: string[];
 }
 
-export async function createEvent(input: NewEventInput, createdBy: string) {
+/** A fresh event id and its slug ("<title>-<id>"), shared by every admin create path. */
+function newEventIdAndSlug(title: string): { eventId: string; slug: string } {
+  const eventId = `e-${randomUUID().slice(0, 8)}`;
+  return { eventId, slug: `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}-${eventId}` };
+}
+
+export async function createEvent(input: NewEventInput, createdBy: string, changeLogNote?: string) {
   const now = new Date();
   const { provenanceUrl, overriddenFields, ...eventFields } = input;
   await db.insert(events).values({
@@ -732,7 +739,7 @@ export async function createEvent(input: NewEventInput, createdBy: string) {
   if (input.canonicalSourceId && provenance) {
     await recordSourceLink(input.id, input.canonicalSourceId, provenance, "official");
   }
-  await writeChangeLog(input.id, createdBy, "create", Object.keys(eventFields));
+  await writeChangeLog(input.id, createdBy, "create", Object.keys(eventFields), changeLogNote);
 
   // YouTube Artist Preview cache warm-up (Rule A V1, 2026-09-25) — every
   // newly-ingested/approved event's lineup, from every write path that
@@ -944,8 +951,7 @@ export async function publishDiscoveryItem(queueId: string, resolvedVenueId: str
     }
   }
 
-  const eventId = `e-${randomUUID().slice(0, 8)}`;
-  const slug = `${item.probableTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}-${eventId}`;
+  const { eventId, slug } = newEventIdAndSlug(item.probableTitle);
 
   await createEvent(
     {
@@ -1075,6 +1081,123 @@ export async function publishDiscoveryItem(queueId: string, resolvedVenueId: str
     .where(eq(discoveryQueue.id, queueId));
 
   return eventId;
+}
+
+export interface RecurringCopiesResult {
+  /** Ids of the new events, in date order. */
+  created: string[];
+  /** Repeats not created because an event already looks like it on that night. */
+  skipped: { startDatetime: string; existingEventId: string }[];
+}
+
+/**
+ * Recurring events (2026-12-10): creates a copy of an existing event every
+ * week, month or year up to `until` (see src/lib/recurrence.ts for the
+ * dates). Each copy is an ordinary, independent, published event: editing,
+ * unpublishing or cancelling one never touches the others.
+ *
+ * A copy takes the original's title, description, lineup, genres, venue,
+ * room, image and price. It is not tied to the original's source
+ * (canonicalSourceId null, no source link), so no source sync can rewrite or
+ * unpublish it on the strength of the original's source page. Links are
+ * copied only when the admin asks for it (`copyLinks`): ticket, RA and most
+ * official event pages are for one date, so by default a copy starts without
+ * them. Sold out / cancelled / postponed are never copied.
+ *
+ * A repeat on a night where the venue already has an event that the normal
+ * duplicate check (assessDuplicate) calls a high or medium match — published
+ * or not, so a night an admin took down is not brought back — is skipped and
+ * reported instead of created.
+ */
+export async function createRecurringEventCopies(
+  eventId: string,
+  options: { frequency: RecurrenceFrequency; until: string; copyLinks: boolean },
+): Promise<RecurringCopiesResult> {
+  const [original] = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
+  if (!original) throw new Error(`Event ${eventId} not found`);
+
+  const occurrences = planRecurrence({
+    startDatetime: original.startDatetime,
+    endDatetime: original.endDatetime,
+    frequency: options.frequency,
+    until: options.until,
+  });
+
+  const sameVenueEvents = await db.select().from(events).where(eq(events.venueId, original.venueId));
+  const links = options.copyLinks
+    ? {
+        officialEventUrl: original.officialEventUrl,
+        ticketUrl: original.ticketUrl,
+        facebookUrl: original.facebookUrl,
+        residentAdvisorUrl: original.residentAdvisorUrl,
+      }
+    : { officialEventUrl: null, ticketUrl: null, facebookUrl: null, residentAdvisorUrl: null };
+
+  const result: RecurringCopiesResult = { created: [], skipped: [] };
+  for (const occurrence of occurrences) {
+    const startIso = occurrence.startDatetime.toISOString();
+    const existing = sameVenueEvents.find(
+      (row) =>
+        row.id !== original.id &&
+        ["high", "medium"].includes(
+          assessDuplicate(
+            {
+              title: original.title,
+              artists: original.artists,
+              venueId: original.venueId,
+              subVenue: original.subVenue,
+              startDatetime: startIso,
+              ...links,
+            },
+            {
+              title: row.title,
+              artists: row.artists,
+              venueId: row.venueId,
+              subVenue: row.subVenue,
+              startDatetime: row.startDatetime.toISOString(),
+              officialEventUrl: row.officialEventUrl,
+              ticketUrl: row.ticketUrl,
+              residentAdvisorUrl: row.residentAdvisorUrl,
+            },
+          ).confidence,
+        ),
+    );
+    if (existing) {
+      result.skipped.push({ startDatetime: startIso, existingEventId: existing.id });
+      continue;
+    }
+
+    const { eventId: copyId, slug } = newEventIdAndSlug(original.title);
+    await createEvent(
+      {
+        id: copyId,
+        title: original.title,
+        slug,
+        description: original.description,
+        artists: original.artists,
+        startDatetime: occurrence.startDatetime,
+        endDatetime: occurrence.endDatetime,
+        venueId: original.venueId,
+        subVenue: original.subVenue,
+        primaryGenre: original.primaryGenre as GenreSlug,
+        subgenres: original.subgenres as GenreSlug[],
+        genreConfidence: original.genreConfidence as ConfidenceLevel,
+        ...links,
+        imageUrl: original.imageUrl,
+        priceFrom: original.priceFrom,
+        currency: original.currency as "DKK" | null,
+        soldOut: false,
+        cancelled: false,
+        published: true,
+        confidence: original.confidence as ConfidenceLevel,
+        canonicalSourceId: null,
+      },
+      "admin",
+      `${options.frequency} repeat of ${original.id}`,
+    );
+    result.created.push(copyId);
+  }
+  return result;
 }
 
 export async function ignoreDiscoveryItem(queueId: string) {

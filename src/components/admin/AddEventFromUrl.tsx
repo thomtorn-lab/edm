@@ -13,6 +13,7 @@ import { getGenre, isGenreSlug } from "@/lib/taxonomy";
 import { EventFieldEditorTop, EventFieldEditorBottom } from "./EventFieldEditor";
 import EventYoutubePanel from "./EventYoutubePanel";
 import EventSoundcloudPanel from "./EventSoundcloudPanel";
+import EventRepeatPanel from "./EventRepeatPanel";
 
 interface ExtractResponse {
   raw: RawCandidateEvent;
@@ -263,6 +264,7 @@ export default function AddEventFromUrl() {
               {/* The existing YouTube and SoundCloud panels, available right away (same panels as "All events"). */}
               <EventYoutubePanel eventId={data.persisted.id} />
               <EventSoundcloudPanel eventId={data.persisted.id} />
+              <EventRepeatPanel eventId={data.persisted.id} />
             </>
           ) : (
             <p className="mt-3 text-xs text-text-secondary">
