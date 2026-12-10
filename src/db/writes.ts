@@ -204,10 +204,12 @@ export async function applyAdminEventEdit(eventId: string, patch: EventEditPatch
   // primaryGenre that disagrees with subgenres is not silently repaired by
   // an unrelated save (no implicit backfill).
   const nonGenrePatch: EventEditPatch = { ...patch };
-  // An admin-typed or pasted title is stored NFKC-normalized like every
-  // other title (src/lib/eventTitle.ts); normalized before the
-  // changed/unchanged split so a re-submitted title still counts as unchanged.
-  if (typeof nonGenrePatch.title === "string") nonGenrePatch.title = normalizeEventTitle(nonGenrePatch.title);
+  // A title the admin changed is stored NFKC-normalized like every other
+  // title (src/lib/eventTitle.ts). A re-submitted, unchanged title is left
+  // as it is, so it stays unchanged and is not locked against sync.
+  if (typeof nonGenrePatch.title === "string" && nonGenrePatch.title !== existing.title) {
+    nonGenrePatch.title = normalizeEventTitle(nonGenrePatch.title);
+  }
   delete nonGenrePatch.primaryGenre;
   delete nonGenrePatch.subgenres;
   const nextGenreTags = resolveAdminGenreTags(existing as { primaryGenre: GenreSlug; subgenres: GenreSlug[] }, patch);
@@ -1162,8 +1164,11 @@ export async function updateDiscoveryItem(id: string, patch: DiscoveryEditPatch)
   // editor posts every field, but only the ones the admin actually changed
   // or cleared become overrides — and publishDiscoveryItem carries exactly
   // these onto the published event's overriddenFields.
-  // Same title normalization as every event title (src/lib/eventTitle.ts).
-  if (typeof patch.probableTitle === "string") patch = { ...patch, probableTitle: normalizeEventTitle(patch.probableTitle) };
+  // Same title normalization as every event title (src/lib/eventTitle.ts),
+  // only for a title the admin changed (an unchanged one stays unchanged).
+  if (typeof patch.probableTitle === "string" && patch.probableTitle !== existing.probableTitle) {
+    patch = { ...patch, probableTitle: normalizeEventTitle(patch.probableTitle) };
+  }
   const { effectivePatch, touchedFields } = partitionAdminPatch(existing, patch);
 
   if ("probableStart" in effectivePatch || "probableEnd" in effectivePatch) {

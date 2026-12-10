@@ -18,12 +18,16 @@ export function eventSlug(title: string, venueName: string, startDatetime: strin
 
 /**
  * Slug of a newly created event row: the title's slug plus the event id,
- * e.g. "our-house-nye-party-e-f8d6e73e". The title is NFKC-normalized first
- * (styled Unicode letters become plain ones), and a title with no slug-able
- * letters at all still gets a readable "event-" prefix instead of a bare
- * leading dash.
+ * e.g. "our-house-nye-party-e-f8d6e73e". Same convention as before (lowercase,
+ * every run of other characters becomes "-"), but the title is NFKC-normalized
+ * first so styled Unicode letters count as the plain letters they stand for,
+ * and a title with nothing slug-able left gets "event-" instead of a bare
+ * leading dash. Only used when a row is created: existing slugs never change.
  */
 export function eventSlugWithId(title: string | null | undefined, eventId: string): string {
-  const base = slugify(normalizeEventTitle(title ?? ""));
+  const base = normalizeEventTitle(title ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
   return `${base || "event"}-${eventId}`;
 }

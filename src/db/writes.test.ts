@@ -1848,3 +1848,55 @@ describe("genre storage — subgenres authoritative, primaryGenre = subgenres[0]
     expect(inserted()).toMatchObject({ primaryGenre: "house", subgenres: ["house", "techno"] });
   });
 });
+
+describe("event title NFKC normalization (2026-12-10)", () => {
+  const STYLED = "\u{1D40E}\u{1D42E}\u{1D42B} \u{1D407}\u{1D428}\u{1D42E}\u{1D42C}\u{1D41E} \u{1D40D}\u{1D418}\u{1D404} \u{1D40F}\u{1D41A}\u{1D42B}\u{1D42D}\u{1D432}"; // "Our House NYE Party" in mathematical bold
+
+  it("applyAdminEventEdit stores a changed title NFKC-normalized and leaves the slug alone", async () => {
+    selectResults = [[{ id: "e-f8d6e73e", slug: "-e-f8d6e73e", title: STYLED, overriddenFields: [] }]];
+
+    await applyAdminEventEdit("e-f8d6e73e", { title: "Our House NYE Party" });
+
+    const patch = updateSetMock.mock.calls[0][0];
+    expect(patch.title).toBe("Our House NYE Party");
+    expect(patch).not.toHaveProperty("slug");
+    expect(patch.overriddenFields).toContain("title");
+  });
+
+  it("applyAdminEventEdit leaves a re-submitted, unchanged styled title unchanged and unlocked", async () => {
+    selectResults = [[{ id: "e-1", title: STYLED, overriddenFields: [], published: true }]];
+
+    await applyAdminEventEdit("e-1", { title: STYLED, published: true });
+
+    const patch = updateSetMock.mock.calls[0][0];
+    expect(patch).not.toHaveProperty("title");
+    expect(patch.overriddenFields).not.toContain("title");
+  });
+
+  it("updateDiscoveryItem stores a changed probableTitle NFKC-normalized", async () => {
+    selectResults = [[{ ...item, status: "pending", overriddenFields: [], probableEnd: null }]];
+
+    await updateDiscoveryItem("dq-abc123", { probableTitle: STYLED });
+
+    expect(updateSetMock.mock.calls[0][0].probableTitle).toBe("Our House NYE Party");
+  });
+
+  it("publishDiscoveryItem creates the event with a normalized title and a readable slug", async () => {
+    selectResults = [[{ ...item, probableTitle: STYLED, status: "pending" }]];
+
+    await publishDiscoveryItem("dq-abc123", "v-poolen");
+
+    const row = insertValuesMock.mock.calls[0][0] as { id: string; title: string; slug: string };
+    expect(row.title).toBe("Our House NYE Party");
+    expect(row.slug).toBe(`our-house-nye-party-${row.id}`);
+  });
+
+  it("insertDiscoveryItem stores probableTitle NFKC-normalized and leaves lineup and description as given", async () => {
+    await insertDiscoveryItem({ ...item, probableTitle: STYLED, detectedLineup: ["\u{1D400}\u{1D401} DJ"], description: "\u{1D40B}\u{1D422}\u{1D427}\u{1D41E}\u{1D42E}\u{1D429} text" });
+
+    const row = insertValuesMock.mock.calls[0][0] as { probableTitle: string; detectedLineup: string[]; description: string };
+    expect(row.probableTitle).toBe("Our House NYE Party");
+    expect(row.detectedLineup).toEqual(["\u{1D400}\u{1D401} DJ"]);
+    expect(row.description).toBe("\u{1D40B}\u{1D422}\u{1D427}\u{1D41E}\u{1D42E}\u{1D429} text");
+  });
+});

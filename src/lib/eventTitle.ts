@@ -9,16 +9,19 @@
  * like text but are not matched by search, dedup or slug generation (real
  * QA finding: that title produced the slug "-e-f8d6e73e" with no text part).
  * NFKC turns them into the plain letters they stand for, and keeps ordinary
- * letters, Danish æ/ø/å and accents exactly as written (composed, as NFC).
+ * letters, capitalization, Danish æ/ø/å and accents exactly as written
+ * (composed, as NFC).
  *
- * Titles only: descriptions keep their styled text, which
- * src/lib/descriptionFormat.ts reads as section headings.
+ * Titles only: descriptions, artist names and lineups are not touched here
+ * (descriptions keep styled text, which src/lib/descriptionFormat.ts reads as
+ * section headings).
  *
- * Also removes invisible format characters (zero-width space/joiners, BOM,
- * word joiner, direction marks) and collapses whitespace to single spaces.
- * Idempotent.
+ * Also removes the invisible characters that never carry meaning in a title
+ * (zero-width space, word joiner, BOM) and collapses whitespace to single
+ * spaces. Zero-width joiner/non-joiner (emoji sequences, some scripts) and
+ * direction marks are kept. Idempotent.
  */
-const INVISIBLE_FORMAT_RE = /[​-‏⁠﻿]/g;
+const INVISIBLE_FORMAT_RE = /[​⁠﻿]/g;
 
 export function normalizeEventTitle(title: string): string {
   if (!title) return title;
