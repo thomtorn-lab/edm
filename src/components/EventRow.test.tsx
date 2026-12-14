@@ -1407,9 +1407,14 @@ describe("EventRow — mobile layout (2026-11-24 redesign)", () => {
     expect(cls(date.firstElementChild as Element)).toEqual(expect.arrayContaining(["text-text-secondary-strong", "uppercase"]));
     expect(cls(time)).toContain("whitespace-nowrap");
     expect(cls(venue)).toEqual(expect.arrayContaining(["break-words", "uppercase"]));
-    expect(cls(meta)).toEqual(expect.arrayContaining(["flex-wrap", "text-text-tertiary"]));
+    // Time and venue on text-secondary (7.6:1, was text-tertiary 5.1:1 —
+    // mobile UX review 2026-12); the "·" separators stay the dimmer tertiary.
+    expect(cls(meta)).toEqual(expect.arrayContaining(["flex-wrap", "text-text-secondary"]));
     // Each "·" ends the part before it, so a wrapped line never starts with one.
-    for (const part of [date, time]) expect(part.lastElementChild?.getAttribute("aria-hidden")).toBe("true");
+    for (const part of [date, time]) {
+      expect(part.lastElementChild?.getAttribute("aria-hidden")).toBe("true");
+      expect(cls(part.lastElementChild as Element)).toContain("text-text-tertiary");
+    }
   });
 
   it("orders actions Tickets (filled) → Official Event (text link), then Calendar / Video / Audio as a separate group", () => {
@@ -1481,10 +1486,13 @@ describe("EventRow — mobile layout (2026-11-24 redesign)", () => {
     expect(cls(container.querySelector("li") as Element)).toEqual(["border-b", "border-border", "last:border-b-0"]);
   });
 
-  it("spaces every block of the mobile row with one gap (8px)", () => {
+  it("spaces every block of the mobile row with one gap (8px), except genre, which sits 4px under the title", () => {
     const { container } = render(<EventRow event={FULL} />);
     expect(cls(mobile(container))).toEqual(expect.arrayContaining(["flex", "flex-col", "gap-2", "pt-4", "pb-3"]));
-    for (const child of Array.from(mobile(container).children)) {
+    const [, title, genre, ...rest] = Array.from(mobile(container).children);
+    // Mobile UX review 2026-12: title + genre read as one unit.
+    expect(cls(genre)).toContain("-mt-1");
+    for (const child of [mobile(container).firstElementChild as Element, title, ...rest]) {
       expect(cls(child).some((c) => /^-?m[tby]-/.test(c))).toBe(false);
     }
   });

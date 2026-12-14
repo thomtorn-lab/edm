@@ -19,7 +19,7 @@ export default function Header() {
           </span>
         </NavLink>
 
-        <nav aria-label="Primary" className="flex items-center gap-3 text-[10px] font-medium uppercase tracking-[0.1em] text-text-secondary sm:gap-6 sm:text-xs sm:tracking-[0.14em]">
+        <nav aria-label="Primary" className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.1em] text-text-secondary sm:gap-6 sm:text-xs sm:tracking-[0.14em]">
           {NAV.map((item) => (
             <NavLink
               key={item.href}
