@@ -488,17 +488,17 @@ export default function EventRow({
           the margin). On narrower screens the whole icon group wraps to the
           next line, left-aligned (justify-between with a single item per line). */}
       <div data-mobile-only className="flex flex-col gap-2 pb-3 pt-4 sm:hidden">
-        <div className="flex min-h-[18px] flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[13px] leading-[18px] tracking-[0.02em] text-text-tertiary">
+        <div className="flex min-h-[18px] flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[13px] leading-[18px] tracking-[0.02em] text-text-secondary">
           {/* Date · time · venue: the date first and a shade lighter; each part
               wraps as a unit with its "·" (so a wrapped line never starts with
               one); only a long venue name breaks inside itself. */}
           <span className="whitespace-nowrap">
             <span className="uppercase text-text-secondary-strong">{formatRowDateRangeLabel(event)}</span>
-            <span aria-hidden="true" className="ml-1.5">·</span>
+            <span aria-hidden="true" className="ml-1.5 text-text-tertiary">·</span>
           </span>
           <span className="whitespace-nowrap tabular-nums">
             {formatTimeRangeLabel(event)}
-            <span aria-hidden="true" className="ml-1.5">·</span>
+            <span aria-hidden="true" className="ml-1.5 text-text-tertiary">·</span>
           </span>
           <span className="min-w-0 break-words uppercase">
             <Link
@@ -533,7 +533,7 @@ export default function EventRow({
           </span>
         </Link>
         {genres.length > 0 && (
-          <p className="text-xs font-semibold uppercase leading-4 tracking-[0.08em] text-accent">{genreNodes}</p>
+          <p className="-mt-1 text-xs font-semibold uppercase leading-4 tracking-[0.08em] text-accent">{genreNodes}</p>
         )}
         {mobileLineup && (
           <p className="break-words text-[17px] leading-6 text-text-secondary-strong">{mobileLineup}</p>

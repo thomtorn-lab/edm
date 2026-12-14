@@ -1090,7 +1090,7 @@ function EventExplorerList({
                 aria-haspopup="dialog"
                 aria-pressed={activeDrawerFilterCount > 0}
                 className={
-                  "inline-flex min-h-[2.25rem] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors " +
+                  "inline-flex min-h-[2.375rem] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors " +
                   (activeDrawerFilterCount > 0
                     ? "border-accent bg-accent/15 text-accent-strong"
                     : "border-border-strong text-text-secondary hover:text-text-primary")
@@ -1401,7 +1401,7 @@ function EventExplorerList({
         ) : (
           groups.map((group) => (
             <section key={group.monthKey} id={`month-${group.monthKey}`} className="scroll-mt-40 pb-6 pt-3 sm:py-8">
-              <h2 className="font-display mb-1 flex items-baseline gap-2 text-[23px] font-extrabold uppercase leading-none tracking-tight text-text-primary sm:mb-3 sm:text-4xl">
+              <h2 className="font-display mb-0 flex items-baseline gap-2 text-[23px] font-extrabold uppercase leading-none tracking-tight text-text-primary sm:mb-3 sm:text-4xl">
                 <span className="text-accent">{formatMonthFull(group.month)}</span>
                 <span className="text-sm font-semibold tracking-normal text-text-tertiary sm:text-base">{group.year}</span>
               </h2>

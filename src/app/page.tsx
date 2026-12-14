@@ -58,7 +58,7 @@ export default async function HomePage() {
     <div>
       {/* Artist Alerts entry point: homepage only, whenever /artists takes signups. */}
       {artistAlerts && <ArtistAlertsBanner />}
-      <div className="mx-auto max-w-6xl px-4 pb-4 pt-6 sm:px-6 sm:pt-8">
+      <div className="mx-auto max-w-6xl px-4 pb-4 pt-4 sm:px-6 sm:pt-8">
         <h1 className="font-display text-2xl font-extrabold uppercase leading-none tracking-tight text-text-primary sm:text-[2rem]">
           Electronic music in Copenhagen
         </h1>
