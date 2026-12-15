@@ -1,5 +1,6 @@
 import { copenhagenWallClockToUtc, type DateKey } from "../datetime";
 import { genreConfidenceForEvidence } from "../classification";
+import { classifyArtistName } from "../enrichment/artistNameClassification";
 import { deterministicGenreFromText } from "./deterministicGenreMapping";
 import { decodeHtmlEntities, htmlToText, isLikelyDanish } from "./htmlExtraction";
 import type { RawCandidateEvent, SourceAdapter } from "./types";
@@ -302,13 +303,23 @@ export function extractLineupFromBodyLines(lines: string[]): { artists: string[]
 }
 
 /**
- * A support_bands entry the venue explicitly labels as support, e.g.
+ * A support_bands entry the venue labels with the act's role, e.g.
  * `band_name: "Support: Parashoot + Lisa Fosmark"` (real, from the recorded
- * fetch_concerts fixture). Such an entry lists ONLY the support acts — the
+ * fetch_concerts fixture). Such an entry lists ONLY non-headlining acts — the
  * headliner is the event title — unlike unlabelled entries, which on
  * multi-act nights already list every act including the title's own.
+ *
+ * The role words are the ones Pumpehuset's own live fetch_concerts data uses
+ * (2026-12-15): "Support:", "Special Guest:", "Efterfest:", "Afters:",
+ * "Afterparty:", "Preparty:". Previously only "Support:" was recognised, so
+ * an event whose only entries carried another role lost its headliner —
+ * Omar S -> ["Efterfest: Klaus Boss"], Elsked -> ["Preparty: Talons",
+ * "Afterparty: ELOQ"] — and a role word with no name became an "artist"
+ * (Otto Knows -> ["Efterfest"]).
  */
-const SUPPORT_LABEL = /^support\s*:\s*/i;
+const ROLE_LABEL = /^(?:support|special\s+guests?|efterfest|afters|after[- ]?party|pre[- ]?party)\s*:\s*(?=\S)/i;
+/** A role word on its own, with no act named ("Efterfest", "Support:"). Never an artist. */
+const STANDALONE_ROLE = /^(?:support|special\s+guests?|efterfest|afters|after[- ]?party|pre[- ]?party)\s*:?$/i;
 
 /** Title-derived names that are placeholders, not acts ("MPH 360° XP + GUESTS"). */
 const PLACEHOLDER_ACT = /^(?:special\s+)?guests?$|^tba$/i;
@@ -317,34 +328,43 @@ const PLACEHOLDER_ACT = /^(?:special\s+)?guests?$|^tba$/i;
 function artistsAndDescriptionFromBands(bands: PumpehusetSupportBand[]): {
   artists: string[];
   description: string | null;
-  hasSupportLabel: boolean;
+  hasRoleLabel: boolean;
 } {
-  let hasSupportLabel = false;
+  let hasRoleLabel = false;
   const artists = bands.flatMap((b) => {
-    const name = b.band_name.trim();
-    if (!SUPPORT_LABEL.test(name)) return name ? [name] : [];
-    hasSupportLabel = true;
-    // A labelled entry joins several distinct support acts with "+" or ",".
+    const name = (b.band_name ?? "").trim();
+    if (STANDALONE_ROLE.test(name)) {
+      hasRoleLabel = true;
+      return [];
+    }
+    if (!ROLE_LABEL.test(name)) return name ? [name] : [];
+    hasRoleLabel = true;
+    // A labelled entry joins several distinct acts with "+" or ",".
     return name
-      .replace(SUPPORT_LABEL, "")
+      .replace(ROLE_LABEL, "")
       .split(/\s*\+\s*|\s*,\s*/)
       .map((n) => n.trim())
-      .filter(Boolean);
+      .filter((n) => n && !STANDALONE_ROLE.test(n));
   });
   const bios = bands
     .map((b) => htmlToText(b.band_description ?? "").replace(/\n/g, " ").trim())
     .filter(Boolean);
-  return { artists, description: bios.length > 0 ? bios.join("\n\n") : null, hasSupportLabel };
+  return { artists, description: bios.length > 0 ? bios.join("\n\n") : null, hasRoleLabel };
 }
 
 /**
- * Headliner(s) from the title first, then the labelled support acts —
+ * Headliner(s) from the title first, then the role-labelled acts —
  * previously a "Support: X" entry became the event's ONLY artist and the
- * headliner was dropped (nimino -> ["Support: Montee"]).
+ * headliner was dropped (nimino -> ["Support: Montee"]). A title part is
+ * only kept as a headliner when it reads as a real act: placeholders
+ * ("GUESTS", "TBA") and what classifyArtistName calls "not_artist" (event
+ * years, anniversaries, series numbers, venue markers…) are left out, so
+ * an event or festival name does not become an artist identity.
  */
 function headlinerPlusSupport(title: string, support: string[]): string[] {
   const seen = new Set<string>();
-  return [...artistsFromTitle(title).filter((n) => !PLACEHOLDER_ACT.test(n)), ...support].filter((n) => {
+  const headliners = artistsFromTitle(title).filter((n) => !PLACEHOLDER_ACT.test(n) && classifyArtistName(n).verdict !== "not_artist");
+  return [...headliners, ...support].filter((n) => {
     const key = n.toLowerCase();
     if (seen.has(key)) return false;
     seen.add(key);
@@ -493,8 +513,8 @@ export function parsePumpehusetConcertsJson(jsonText: string): RawCandidateEvent
       const listingConfirmsElektronisk = !!concert.genre && concert.genre.toLowerCase().includes(PUMPEHUSET_GENRE_FILTER.toLowerCase());
 
       const bands = Array.isArray(concert.support_bands) ? concert.support_bands : [];
-      const { artists: bandArtists, description, hasSupportLabel } = artistsAndDescriptionFromBands(bands);
-      const artists = hasSupportLabel
+      const { artists: bandArtists, description, hasRoleLabel } = artistsAndDescriptionFromBands(bands);
+      const artists = hasRoleLabel
         ? headlinerPlusSupport(title, bandArtists)
         : bandArtists.length > 0
           ? bandArtists
