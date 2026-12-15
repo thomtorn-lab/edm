@@ -236,6 +236,75 @@ describe("parsePumpehusetConcertsJson — real fetch_concerts fixture", () => {
   });
 });
 
+describe("parsePumpehusetConcertsJson — role-labelled support_bands keep the headliner (Otto Knows, Omar S, Elsked)", () => {
+  // support_bands values below are exactly what Pumpehuset's live
+  // fetch_concerts returned on 2026-12-15 (read via inspect-source.yml's
+  // reachability mode); Otto Knows (5 Dec 2026) had left the listing by
+  // then, and its single "Efterfest" entry is taken from its own detail
+  // page (https://pumpehuset.dk/koncerter/otto-knows/), which shows the
+  // role with no act named.
+  function concert(title: string, slug: string, bandNames: string[] | false) {
+    return {
+      title,
+      image: false,
+      support_bands: bandNames === false ? false : bandNames.map((band_name) => ({ band_name, band_description: "", image: false, spotify: "" })),
+      custom_support_title: "",
+      hide_support_title: false,
+      date: "30. jan",
+      date_list: "30. jan",
+      year_list: "2027",
+      price: "350 kr.",
+      ticket_link: "",
+      ticket_status: "",
+      link: `https://pumpehuset.dk/koncerter/${slug}/`,
+      genre: "Elektronisk",
+    };
+  }
+  const parseOne = (c: ReturnType<typeof concert>) => parsePumpehusetConcertsJson(JSON.stringify([c]))[0];
+
+  it("keeps the headliner and drops a role word with no act named (Otto Knows: [\"Efterfest\"])", () => {
+    expect(parseOne(concert("Otto Knows", "otto-knows", ["Efterfest"])).artists).toEqual(["Otto Knows"]);
+  });
+
+  it("keeps the headliner and adds the after-party act without its label (Omar S: [\"Efterfest: Klaus Boss\"])", () => {
+    expect(parseOne(concert("Omar S", "omar-s", ["Efterfest: Klaus Boss"])).artists).toEqual(["Omar S", "Klaus Boss"]);
+  });
+
+  it("keeps the headliner and adds pre- and after-party acts individually (Elsked)", () => {
+    expect(parseOne(concert("Elsked", "elsked", ["Preparty: Talons", "Afterparty: ELOQ"])).artists).toEqual(["Elsked", "Talons", "ELOQ"]);
+    expect(parseOne(concert("Elsked", "elsked-2", ["Preparty: Dokkedal ", "Afterparty: Farveblind"])).artists).toEqual(["Elsked", "Dokkedal", "Farveblind"]);
+  });
+
+  it("keeps unlabelled acts and adds the title headliner when another entry carries a role (SHERELLE)", () => {
+    expect(parseOne(concert("SHERELLE", "sherelle", ["Deb Foam ", "N.E.GIRL", "Afters: Gavnlig "])).artists).toEqual(["SHERELLE", "Deb Foam", "N.E.GIRL", "Gavnlig"]);
+  });
+
+  it("removes standalone role words and duplicates", () => {
+    expect(parseOne(concert("Omar S", "omar-s", ["Support:", "Omar S", "Efterfest: Klaus Boss", "Efterfest: klaus boss", "Afterparty"])).artists).toEqual(["Omar S", "Klaus Boss"]);
+  });
+
+  it("does not make an event or festival name an artist when the title is not a real act", () => {
+    expect(parseOne(concert("Relevance 2027 - Ten Year Anniversary", "relevance-2027", ["Efterfest: Klaus Boss"])).artists).toEqual(["Klaus Boss"]);
+    expect(parseOne(concert("Relevance 2027 - Ten Year Anniversary", "relevance-2027", ["Efterfest"])).artists).toEqual([]);
+  });
+
+  it("leaves an unlabelled lineup list exactly as the venue gives it — the title is not added", () => {
+    expect(parseOne(concert("Vinterbyhaven 2027", "vinterbyhaven-2027", ["Klara Vibeke", "GIMI", "xenia", "Pen Gutt"])).artists).toEqual(["Klara Vibeke", "GIMI", "xenia", "Pen Gutt"]);
+    expect(parseOne(concert("Byhaven: tusind.tanker + e.r.a.s.e.r.h.e.ad", "byhaven-tusind-tanker", ["tusind.tanker", "e.r.a.s.e.r.h.e.ad"])).artists).toEqual(["tusind.tanker", "e.r.a.s.e.r.h.e.ad"]);
+  });
+
+  it("still falls back to the title when there are no support_bands (unchanged)", () => {
+    expect(parseOne(concert("Mala", "mala", false)).artists).toEqual(["Mala"]);
+  });
+
+  it("keeps the recorded fixture's Support-labelled, unlabelled and title-only shapes unchanged", () => {
+    const byUrl = new Map(parsePumpehusetConcertsJson(CONCERTS_JSON).map((e) => [e.officialEventUrl, e.artists]));
+    expect(byUrl.get("https://pumpehuset.dk/koncerter/mph-360-xp-guests/")).toEqual(["MPH 360° XP", "Parashoot", "Lisa Fosmark"]);
+    expect(byUrl.get("https://pumpehuset.dk/koncerter/master-boot-record-fulci/")).toEqual(["Fulci", "MASTER BOOT RECORD", "arottenbit"]);
+    expect(byUrl.get("https://pumpehuset.dk/koncerter/witchz/")).toEqual(["WITCHZ"]);
+  });
+});
+
 describe("parsePumpehusetConcertsJson — multi-genre completeness fix (Shrek Rave root cause)", () => {
   it("keeps a candidate whose listing genre isn't Elektronisk, instead of dropping it — genreHint left null for enrichWithShowTimes to resolve from the real detail-page tag list", () => {
     const json = JSON.stringify([
