@@ -6,7 +6,7 @@ import {
   MULTI_BILLING_SEPARATORS,
   normalizeArtistName,
   TITLE_STOP_MARKERS,
-  TRUSTED_CHANNEL_SAFE_CONTINUATION_WORDS,
+  trustedChannelSpaceContinuationOk,
   type ChannelMatch,
 } from "./youtubePreviewMatching";
 
@@ -134,22 +134,8 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function namePattern(cleanedName: string): RegExp {
-  return new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(cleanedName)}([^\\p{L}\\p{N}]|$)`, "iu");
-}
-
-/** Proposed check 1 — see PROPOSED_RULES.trusted_channel_space_continuation. Only evaluated for trusted-channel matches. */
-export function trustedChannelSpaceContinuationOk(title: string, cleanedName: string, channelTitle: string): boolean {
-  const match = namePattern(cleanedName).exec(title);
-  if (!match) return true;
-  const rest = title.slice(match.index + match[1].length + cleanedName.length);
-  const spaced = /^ +(\p{L}[\p{L}\p{N}]*)/u.exec(rest);
-  if (!spaced) return true; // end of title, or a separator (| - – — : , @) starts a new clause
-  const token = spaced[1];
-  const lower = token.toLowerCase();
-  const channelFirstWord = channelTitle.trim().toLowerCase().split(/\s+/)[0] ?? "";
-  return TRUSTED_CHANNEL_SAFE_CONTINUATION_WORDS.has(lower) || lower === channelFirstWord || /\p{N}/u.test(token);
-}
+/** Proposed check 1 — see PROPOSED_RULES.trusted_channel_space_continuation. Only evaluated for trusted-channel matches. Enforced since 2026-12-16; the one implementation lives in youtubePreviewMatching.ts. */
+export { trustedChannelSpaceContinuationOk };
 
 /** Proposed check 2 — see PROPOSED_RULES.name_in_billing_position. */
 export function nameInBillingPosition(title: string, cleanedName: string): boolean {

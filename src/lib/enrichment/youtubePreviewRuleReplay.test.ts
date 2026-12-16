@@ -146,12 +146,13 @@ describe("replayAcceptedRow", () => {
     expect(result).toMatchObject({ outcome: "unchanged", proposedFailures: [], failsCurrentRules: false, alternative: null, matchedOn: "primary" });
   });
 
-  it("DASHA: no other candidate passes and no fallback was run → needs_fallback_query", () => {
+  it("DASHA: fails today's production rules (trusted_channel_space_continuation, enforced 2026-12-16); no other candidate passes and no fallback was run → needs_fallback_query", () => {
     const result = replayAcceptedRow(
       row("DASHA", { videoId: "WRFXZHZpvfU", title: "Dasha Rush Boiler Room x Present Perfect Festival DJ Set", channelTitle: "Boiler Room", channelMatch: "trusted", safe: true }),
     );
     expect(result.outcome).toBe("needs_fallback_query");
-    expect(result.proposedFailures).toContain("trusted_channel_space_continuation");
+    expect(result.failsCurrentRules).toBe(true);
+    expect(result.currentRulesReason).toMatch(/followed by an unrecognized word after only a space/);
     expect(result.alternative).toBeNull();
   });
 
