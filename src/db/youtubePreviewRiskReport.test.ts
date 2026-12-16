@@ -84,12 +84,14 @@ describe("buildRuleReplaySection", () => {
     expect(section).toMatchObject({ cacheRows: 5, acceptedRows: 4, abstainRows: 1, manuallyBlockedRows: 1 });
   });
 
+  // DASHA's rule (trusted_channel_space_continuation) is enforced since
+  // 2026-12-16, so DASHA now fails today's production rules instead.
   it("lists every accepted match a proposed rule touches, and leaves the rest out", () => {
-    expect(section.affectedByProposedRules.map((r) => r.artist).sort()).toEqual(["dasha", "intercell"]);
+    expect(section.affectedByProposedRules.map((r) => r.artist).sort()).toEqual(["intercell"]);
   });
 
   it("lists matches today's production rules would no longer accept, keeping the manual block visible", () => {
-    expect(section.failingCurrentRules.map((r) => [r.artist, r.manualBlock])).toEqual([["benji", true]]);
+    expect(section.failingCurrentRules.map((r) => [r.artist, r.manualBlock])).toEqual([["dasha", false], ["benji", true]]);
   });
 
   it("tallies every accepted row exactly once across outcomes", () => {

@@ -277,7 +277,36 @@ export function cachedVideoMeetsContentRules(
   if (nonPerformanceTitleTerm(videoTitle, artistNameNormalized) !== null) return false;
   const ownChannel = (channelTitle ?? "").trim().toLowerCase() === artistNameNormalized;
   if (ownChannel && !hasPerformanceTitleCue(videoTitle, artistNameNormalized)) return false;
+  if (!ownChannel && !cachedTrustedChannelIdentityOk(videoTitle, channelTitle, artistNameNormalized)) return false;
   return true;
+}
+
+/**
+ * Trusted-channel identity rules for an already-cached match (2026-12-16).
+ * The three name-boundary guards that decide a NEW trusted-channel match
+ * (checkTrustedChannelSuffix, checkTrustedChannelPrefix,
+ * trustedChannelSpaceContinuationOk) are re-applied to the stored title, so
+ * a row accepted before one of them existed (LeLe -> "Lele Sacchi | Boiler
+ * Room Milan: Apollo", Marius -> "Marius Reisser Boiler room Berlin DJ Set")
+ * is no longer served, and is matched again from scratch by
+ * getOrMatchArtistYoutubePreview — which can only pick a candidate that
+ * passes today's rules, or abstain. Only rows on a trusted channel (by name)
+ * are judged; own-channel rows have their own rule above, and anything else
+ * is left as it is. The stored normalized name stands in for the cleaned
+ * display name: all three guards match case-insensitively.
+ */
+function cachedTrustedChannelIdentityOk(
+  videoTitle: string | null | undefined,
+  channelTitle: string | null | undefined,
+  artistNameNormalized: string,
+): boolean {
+  const channel = (channelTitle ?? "").trim();
+  if (!videoTitle || !TRUSTED_CHANNELS.has(channel.toLowerCase())) return true;
+  return (
+    checkTrustedChannelSuffix(videoTitle, artistNameNormalized, channel).safe &&
+    checkTrustedChannelPrefix(videoTitle, artistNameNormalized, channel).safe &&
+    trustedChannelSpaceContinuationOk(videoTitle, artistNameNormalized, channel)
+  );
 }
 
 /**
@@ -415,6 +444,33 @@ function checkTrustedChannelPrefix(title: string, cleanedName: string, channelTi
   };
 }
 
+/**
+ * Trusted-channel space-continuation guard — enforced 2026-12-16, moved here
+ * unchanged from the report-only replay (youtubePreviewRuleReplay.ts, rule
+ * "trusted_channel_space_continuation", proposed 2026-10-14). The
+ * short-suffix guard above only rejects a 1-2 character continuation, so a
+ * longer second word slipped through: confirmed false positives DASHA ->
+ * "Dasha Rush Boiler Room x ...", LeLe -> "Lele Sacchi | Boiler Room Milan:
+ * Apollo", Marius -> "Marius Reisser Boiler room Berlin DJ Set". On a
+ * trusted channel, a word that follows the name after only spaces must be a
+ * known safe word (TRUSTED_CHANNEL_SAFE_CONTINUATION_WORDS), the channel's
+ * own first word ("Boiler"), or contain a digit; otherwise abstain. A
+ * separator (| - – — : , @) after the name keeps it safe. Never applied to
+ * own-channel matches.
+ */
+export function trustedChannelSpaceContinuationOk(title: string, cleanedName: string, channelTitle: string): boolean {
+  const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(cleanedName)}([^\\p{L}\\p{N}]|$)`, "iu");
+  const match = pattern.exec(title);
+  if (!match) return true;
+  const rest = title.slice(match.index + match[1].length + cleanedName.length);
+  const spaced = /^ +(\p{L}[\p{L}\p{N}]*)/u.exec(rest);
+  if (!spaced) return true; // end of title, or a separator (| - – — : , @) starts a new clause
+  const token = spaced[1];
+  const lower = token.toLowerCase();
+  const channelFirstWord = channelTitle.trim().toLowerCase().split(/\s+/)[0] ?? "";
+  return TRUSTED_CHANNEL_SAFE_CONTINUATION_WORDS.has(lower) || lower === channelFirstWord || /\p{N}/u.test(token);
+}
+
 export function checkStructuralEligibility(cleanedName: string, normalized: string, item: YoutubeSearchItem): StructuralCheck {
   if (!titleContainsExactName(item.title, cleanedName)) {
     return { eligible: false, channelMatch: null, reason: "title does not contain the exact artist name" };
@@ -436,6 +492,13 @@ export function checkStructuralEligibility(cleanedName: string, normalized: stri
     if (!suffixCheck.safe) return { eligible: false, channelMatch: null, reason: suffixCheck.reason };
     const prefixCheck = checkTrustedChannelPrefix(item.title, cleanedName, item.channelTitle);
     if (!prefixCheck.safe) return { eligible: false, channelMatch: null, reason: prefixCheck.reason };
+    if (!trustedChannelSpaceContinuationOk(item.title, cleanedName, item.channelTitle)) {
+      return {
+        eligible: false,
+        channelMatch: null,
+        reason: "possible distinct stage name — trusted-channel match followed by an unrecognized word after only a space",
+      };
+    }
     return { eligible: true, channelMatch: "trusted", reason: null };
   };
 

@@ -85,16 +85,15 @@ describe("buildEventSection — the owner's known cases", () => {
   const section = buildEventSection([SARAH_WILD_NIGHT, ANIMAL_TRAINER_NIGHT, INTERCELL_NIGHT], [DASHA, ADELINA, LUKE, abstain("intercell")]);
   const byId = Object.fromEntries(section.events.map((e) => [e.id, e]));
 
-  it("6 Nov shows DASHA today although Sarah Wild is the prioritized headliner, who has no match", () => {
+  it("6 Nov no longer shows DASHA (\"Dasha Rush ...\" fails trusted_channel_space_continuation, enforced 2026-12-16); Sarah Wild, the prioritized headliner, has no match", () => {
     const e = byId["e-261106"];
     expect(e.headliner).toMatchObject({ confidence: "supported_prioritized", headliners: ["SARAH WILD"] });
-    expect(e.shownToday).toMatchObject({ artist: "DASHA", isHeadliner: false, solo: true });
-    expect(e.shownVideoFailsProposedRules).toBe(true);
+    expect(e.shownToday).toBeNull();
+    expect(e.shownVideoFailsProposedRules).toBe(false);
     expect(e.headliners[0]).toMatchObject({ artist: "SARAH WILD", cacheStatus: "none", video: null });
     expect(e.outcome).toBe("headliner_no_match");
-    // DASHA fails a proposed rule, so it is no strong fallback: nothing would be shown.
     expect(e.strongFallbacks).toEqual([]);
-    expect(e.simulated).toEqual({ artist: null, videoId: null, reason: "none", changesFromToday: true, requiresVisibleArtistName: false });
+    expect(e.simulated).toEqual({ artist: null, videoId: null, reason: "none", changesFromToday: false, requiresVisibleArtistName: false });
   });
 
   it("14 Nov shows ADELINA today although Animal Trainer is the documented headliner", () => {

@@ -821,12 +821,18 @@ describe("matchArtistYoutubePreview — trusted-channel preceding-word guard (20
   it.each([
     ["Neumann", "Kosmos Chemnitz - Neumann | HÖR - June 8 / 2024"], // venue prefix after a dash
     ["Matrixxman", "Ellen Allien B2B Matrixxman / August 27 / 8pm-10pm"], // b2b before the name
-    ["Romes", "DJ Romes Boiler Room LA DJ Set"], // "DJ" before the name
     ["Scandinavian Star", "Posh Isolation - oqbqbo &amp; Scandinavian Star (LIVE) | HÖR x AIAIAI Copenhagen Pop-up - Oct 25 / 2023"],
     ["Neumann", "em.ævi x Neumann | HÖR - June 8 / 2024"], // collaboration connector
     ["Neumann", "Neumann | HÖR - June 8 / 2024"], // name first
   ])("keeps accepting %s in \"%s\"", async (artist, title) => {
     expect((await matchOne(artist, title)).status).toBe("accepted");
+  });
+
+  // On its real channel (Boiler Room): "Boiler" after the name is the
+  // channel's own first word, so trusted_channel_space_continuation
+  // (enforced 2026-12-16) keeps it too.
+  it("keeps accepting Romes in \"DJ Romes Boiler Room LA DJ Set\" (\"DJ\" before the name) on Boiler Room", async () => {
+    expect((await matchOne("Romes", "DJ Romes Boiler Room LA DJ Set", { channelTitle: "Boiler Room" })).status).toBe("accepted");
   });
 
   it("never applies to the artist's own channel", async () => {
@@ -1057,5 +1063,115 @@ describe("hasPerformanceTitleCue / cachedVideoMeetsContentRules", () => {
     expect(cachedVideoMeetsContentRules("Lele Sacchi | Boiler Room Milan: Apollo", "Boiler Room", "lele sacchi")).toBe(true);
     expect(cachedVideoMeetsContentRules("Eric Prydz Live 2026", "Eric Prydz", "eric prydz")).toBe(true);
     expect(cachedVideoMeetsContentRules("Someone Podcast #3 | Boiler Room", "Boiler Room", "someone")).toBe(false);
+  });
+});
+
+describe("trusted_channel_space_continuation — enforced (2026-12-16)", () => {
+  const BOILER_ROOM = { channelTitle: "Boiler Room", channelId: "UCGBpxWJr9FNOcFYA5GkKrMg" };
+  const HOR = { channelTitle: "HÖR BERLIN", channelId: "UCmfF7JZv26UUKyRedViGIlw" };
+  async function matchOne(artist: string, title: string, channel: Partial<YoutubeSearchItem>) {
+    const client = fakeYoutubeClient({
+      search: { [`${artist} dj set`]: [video({ videoId: "p1", title, ...channel })], [`${artist} live`]: [] },
+      details: { p1: details({ videoId: "p1", durationSeconds: 3600 }) },
+    });
+    return matchArtistYoutubePreview(artist, client);
+  }
+
+  it.each([
+    ["LeLe", "Lele Sacchi | Boiler Room Milan: Apollo", BOILER_ROOM], // confirmed in Production 2026-12-16
+    ["Marius", "Marius Reisser Boiler room Berlin DJ Set", BOILER_ROOM], // confirmed in Production 2026-12-16
+    ["DASHA", "Dasha Rush Boiler Room x Present Perfect Festival DJ Set", BOILER_ROOM],
+    ["Marius", "Kosmos - Marius Reisser | HÖR - March 3 / 2024", HOR],
+    ["ELLE", "Elle Dee | HÖR - Aug 30 / 2022", HOR],
+  ])("rejects %s in \"%s\" (a longer, different stage name)", async (artist, title, channel) => {
+    const result = await matchOne(artist, title, channel);
+    expect(result.status).toBe("abstain");
+    expect(result.videoId).toBeNull();
+  });
+
+  it.each([
+    ["LeLe", "LeLe | Boiler Room Milan", BOILER_ROOM], // separator after the name
+    ["Marius", "Marius Boiler Room Berlin DJ Set", BOILER_ROOM], // channel's own first word
+    ["Marius", "Kosmos - Marius | HÖR - March 3 / 2024", HOR],
+    ["Marius", "Marius B2B Someone | HÖR - March 3 / 2024", HOR], // safe word
+    ["Marius", "Marius live at Kosmos | HÖR", HOR], // safe word
+    ["Bicep", "Bicep | Boiler Room x AVA Festival DJ Set", BOILER_ROOM],
+    ["Sama' Abdulhadi", "Sama' Abdulhadi Boiler Room Palestine", BOILER_ROOM],
+    ["Peggy Gou", "[FULL SET] Peggy Gou | Boiler Room Seoul", BOILER_ROOM],
+  ])("keeps accepting %s in \"%s\"", async (artist, title, channel) => {
+    expect((await matchOne(artist, title, channel)).status).toBe("accepted");
+  });
+
+  it("keeps the earlier guards: Benji B and Vincent Neumann stay rejected", async () => {
+    expect((await matchOne("Benji", "Benji B | Boiler Room London", BOILER_ROOM)).status).toBe("abstain");
+    expect((await matchOne("Neumann", "Vincent Neumann | Boiler Room Berlin", BOILER_ROOM)).status).toBe("abstain");
+  });
+
+  it("never applies to the artist's own channel", async () => {
+    expect((await matchOne("Marius", "Marius Reisser live set", { channelTitle: "Marius", channelId: "own" })).status).toBe("accepted");
+  });
+
+  it("is the same function the report-only replay uses", async () => {
+    const replay = await import("./youtubePreviewRuleReplay");
+    const matching = await import("./youtubePreviewMatching");
+    expect(replay.trustedChannelSpaceContinuationOk).toBe(matching.trustedChannelSpaceContinuationOk);
+  });
+});
+
+describe("cachedVideoMeetsContentRules — trusted-channel identity rules on cached rows (2026-12-16)", () => {
+  it.each([
+    ["lele", "Lele Sacchi | Boiler Room Milan: Apollo", "Boiler Room"],
+    ["marius", "Marius Reisser Boiler room Berlin DJ Set", "Boiler Room"],
+    ["dasha", "Dasha Rush Boiler Room x Present Perfect Festival DJ Set", "Boiler Room"],
+    ["benji", "Benji B | Boiler Room London", "Boiler Room"], // short-suffix guard (2026-09-29)
+    ["neumann", "Kosmos Chemnitz - em.ævi B2B Vincent Neumann | HÖR - June 8 / 2024", "HÖR BERLIN"], // preceding-word guard (#257)
+  ])("no longer serves the cached %s match \"%s\"", (artist, title, channel) => {
+    expect(cachedVideoMeetsContentRules(title, channel, artist)).toBe(false);
+  });
+
+  it.each([
+    ["lele", "LeLe | Boiler Room Milan", "Boiler Room"],
+    ["bicep", "Bicep | Boiler Room x AVA Festival DJ Set", "Boiler Room"],
+    ["matrixxman", "Ellen Allien B2B Matrixxman / August 27 / 8pm-10pm", "HÖR BERLIN"],
+    ["romes", "DJ Romes Boiler Room LA DJ Set", "Boiler Room"],
+    ["poly chain", "Poly Chain | HÖR - Mar 21 / 2022", "HÖR BERLIN"],
+  ])("keeps serving the cached %s match \"%s\"", (artist, title, channel) => {
+    expect(cachedVideoMeetsContentRules(title, channel, artist)).toBe(true);
+  });
+
+  it("leaves own-channel rows to the own-channel rule", () => {
+    expect(cachedVideoMeetsContentRules("Marius Reisser live set", "Marius", "marius")).toBe(true);
+  });
+
+  it("a cached LeLe/Lele Sacchi row is matched again and abstains; the manual block flag is carried over untouched", async () => {
+    const cache = inMemoryCache();
+    const now = new Date("2026-12-16T12:00:00Z");
+    await cache.set({
+      artistNameNormalized: "lele",
+      provider: "youtube",
+      status: "accepted",
+      matchRule: "A",
+      query: "LeLe dj set",
+      videoId: "SJCH_NdZpGc",
+      videoTitle: "Lele Sacchi | Boiler Room Milan: Apollo",
+      channelId: "UCGBpxWJr9FNOcFYA5GkKrMg",
+      channelTitle: "Boiler Room",
+      evidence: {},
+      manualBlock: false,
+      matchedAt: new Date("2026-12-10T00:00:00Z"),
+      lastVerifiedAt: new Date("2026-12-10T00:00:00Z"),
+      expiresAt: new Date("2027-03-10T00:00:00Z"),
+    });
+    const client = fakeYoutubeClient({
+      search: {
+        "LeLe dj set": [video({ videoId: "SJCH_NdZpGc", title: "Lele Sacchi | Boiler Room Milan: Apollo", channelTitle: "Boiler Room" })],
+        "LeLe live": [],
+      },
+      details: {},
+    });
+    const entry = await getOrMatchArtistYoutubePreview("LeLe", cache, client, now);
+    expect(entry.status).toBe("abstain");
+    expect(entry.videoId).toBeNull();
+    expect(entry.manualBlock).toBe(false);
   });
 });
