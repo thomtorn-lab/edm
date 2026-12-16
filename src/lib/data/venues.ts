@@ -81,11 +81,11 @@ export const VENUES: Venue[] = [
     postalCode: "1609",
     websiteUrl: "https://www.denandenside.com/",
     description:
-      "Amager club and event space spanning house, techno and everything adjacent, from intimate club nights to larger showcases.",
+      "Inner-city club beneath the Palads cinema on Axeltorv, spanning house, techno and everything adjacent, from intimate club nights to larger showcases.",
     shortDescription:
-      "Amager club and event space built around house and techno, running everything from intimate club nights to larger promoter showcases and touring DJ bookings.",
+      "Electronic nightclub and cultural community in the basement beneath the Palads cinema on Axeltorv, built around house and techno, from intimate club nights to larger promoter showcases and touring DJ bookings.",
     venueProfile:
-      "Den Anden Side is a club and event space on Amager, running a programme centred on house and techno alongside adjacent electronic styles. Its booking spans two ends of the same scene: intimate, resident-led club nights on one hand, and larger showcases and promoter takeovers with touring international DJs on the other, giving the venue a broader range than a single-genre room. The space is used flexibly across different room configurations depending on the size of the event, from smaller club nights to bigger one-off parties. Den Anden Side has become one of the newer fixtures in Copenhagen's electronic scene outside the traditional Vesterbro and Refshaleøen clusters, extending the city's club map onto Amager.",
+      "Den Anden Side is an electronic nightclub and cultural community in central Copenhagen, located in the basement beneath the Palads cinema on Axeltorv. Since opening in November 2022 it has run a programme centred on house and techno alongside adjacent electronic styles. Its booking spans two ends of the same scene: intimate, resident-led club nights on one hand, and larger showcases and promoter takeovers with touring international DJs on the other, giving the venue a broader range than a single-genre room. The space is used flexibly across different room configurations depending on the size of the event, from smaller club nights to bigger one-off parties. Den Anden Side has quickly become one of the leading fixtures in Copenhagen's electronic scene, bringing club culture right into the heart of the city.",
   },
   {
     id: "v-module",
