@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { artistDisplaySpelling, artistTitleDisplay, cleanEventTitle, formatArtistName, lineupDuplicatesTitle, shouldShowArtistPreview, subVenueLabel } from "./eventPresentation";
+import { artistDisplaySpelling, artistTitleDisplay, cleanEventTitle, formatArtistName, formatLineupEntry, lineupDuplicatesTitle, shouldShowArtistPreview, subVenueLabel } from "./eventPresentation";
 
 describe("shouldShowArtistPreview — suppress when the title already carries the lineup", () => {
   it("suppresses when a per-room lineup title names every artist (real Culture Box shape, no hardcoding)", () => {
@@ -303,5 +303,32 @@ describe("artistDisplaySpelling — default casing with verified exceptions (202
     expect(artistDisplaySpelling("ULDΛLL")).toBe("ULDΛLL");
     expect(artistDisplaySpelling("HDN")).toBe("HDN");
     expect(artistDisplaySpelling("999999999")).toBe("999999999");
+  });
+});
+
+describe("formatLineupEntry — lineup casing (2026-12-18)", () => {
+  it("capitalises every word and lower-cases the rest, without exceptions", () => {
+    expect(formatLineupEntry("ROSA MALENA")).toBe("Rosa Malena");
+    expect(formatLineupEntry("avoN")).toBe("Avon");
+    expect(formatLineupEntry("LMN")).toBe("Lmn");
+    expect(formatLineupEntry("dj koze")).toBe("Dj Koze");
+    expect(formatLineupEntry("SILK!")).toBe("Silk!");
+    expect(formatLineupEntry("JEAN-MICHEL")).toBe("Jean-Michel");
+    expect(formatLineupEntry("  ØLLE   ÅSE ")).toBe("Ølle Åse");
+  });
+
+  it("shows the b2b separator as b2b", () => {
+    expect(formatLineupEntry("QWENTY B2B OOOPS")).toBe("Qwenty b2b Ooops");
+    expect(formatLineupEntry("qwenty b2b ooops")).toBe("Qwenty b2b Ooops");
+    expect(formatLineupEntry("A B3B B")).toBe("A b3b B");
+  });
+
+  it("keeps the TBA placeholder", () => {
+    expect(formatLineupEntry("tba")).toBe("TBA");
+  });
+
+  it("mobile: names stay whole, but a b2b entry can break after b2b", () => {
+    expect(formatLineupEntry("ROSA MALENA B2B DJ KOZE", { mobile: true })).toBe("Rosa\u00a0Malena\u00a0b2b Dj\u00a0Koze");
+    expect(formatLineupEntry("Rosa Malena", { mobile: true })).toBe("Rosa\u00a0Malena");
   });
 });

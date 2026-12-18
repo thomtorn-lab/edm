@@ -147,7 +147,7 @@ describe("/this-weekend — server-rendered page", () => {
     expect(doc.querySelector('[data-testid="weekend-dates"]')?.textContent).toBe("Friday 4 – Sunday 6 December 2026");
     expect(eventLinks(doc)).toEqual(["/events/fri-night", "/events/sat-0100", "/events/sat-night", "/events/sun-overnight", "/events/mon-0030"]);
     expect(doc.body.textContent).toContain("Culture Box");
-    expect(doc.body.textContent).toContain("DJ Test");
+    expect(doc.body.textContent).toContain("Dj Test");
   });
 
   it("empty state: message + All events link, and never next weekend's events under this weekend's dates", async () => {

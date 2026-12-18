@@ -5,7 +5,7 @@ import { getEventBySlugWithVenue, getEventYoutubePreview, getSoundcloudLinksForL
 import { formatFullDateLabel, formatFullDateRangeLabel, formatTimeLabel } from "@/lib/format";
 import { displayGenres, genreLabelPagePath } from "@/lib/taxonomy";
 import { getExternalLinks } from "@/lib/links";
-import { cleanEventTitle, formatArtistName, lineupDuplicatesTitle, subVenueLabel } from "@/lib/eventPresentation";
+import { cleanEventTitle, formatArtistName, formatLineupEntry, lineupDuplicatesTitle, subVenueLabel } from "@/lib/eventPresentation";
 import { buildEventJsonLd } from "@/lib/jsonld";
 import { SITE_URL } from "@/lib/siteUrl";
 import { buildEventSeoDescription, buildEventSeoTitle } from "@/lib/seoMetadata";
@@ -150,7 +150,7 @@ export default async function EventDetailPage({ params }: PageProps<"/events/[sl
       </h1>
 
       {showArtistPreview && (
-        <p className="mt-3 text-lg text-text-secondary">{event.artists.map(formatArtistName).join(" / ")}</p>
+        <p className="mt-3 text-lg text-text-secondary">{event.artists.map((a) => formatLineupEntry(a)).join(" / ")}</p>
       )}
 
       {/* Core event facts plus the primary outbound actions, inside one
