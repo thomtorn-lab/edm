@@ -5,7 +5,7 @@ import { formatRowDateRangeLabel, formatTimeRangeLabel } from "@/lib/format";
 import { displayGenres, genreLabelPagePath } from "@/lib/taxonomy";
 import { getExternalLinks } from "@/lib/links";
 import { admissionStatus } from "@/lib/freeBefore";
-import { artistTitleDisplay, cleanEventTitle, formatArtistName, lineupDuplicatesTitle, subVenueLabel } from "@/lib/eventPresentation";
+import { artistTitleDisplay, cleanEventTitle, formatLineupEntry, lineupDuplicatesTitle, subVenueLabel } from "@/lib/eventPresentation";
 import AddToCalendar from "./AddToCalendar";
 import StatusBadge, { getEventStatuses } from "./StatusBadge";
 import AccessStatus, { type AccessStatusValue } from "./AccessStatus";
@@ -161,7 +161,7 @@ export default function EventRow({
   // rule, so a lineup is shown or hidden identically in both places.
   const lineup =
     event.artists.length > 0 && !lineupDuplicatesTitle(title, event.artists)
-      ? event.artists.map(formatArtistName).join(" / ")
+      ? event.artists.map((a) => formatLineupEntry(a)).join(" / ")
       : "";
   // Single source of truth for this row's own event-detail URL (mobile/video
   // affordance polish, 2026-09-26) — reused by both the title link and the
@@ -170,10 +170,11 @@ export default function EventRow({
   const eventHref = `/events/${event.slug}`;
   // Mobile lineup: every artist name is kept whole (non-breaking spaces) and
   // each "/" separator stays at the end of a line, never the start of the next.
+  // Inside a b2b entry the line may break after "b2b" (2026-12-18).
   // A lineup that is only "TBA" reads "Lineup: TBA", so it isn't mistaken for a name.
   const lineupIsTba = event.artists.length === 1 && event.artists[0].trim().toUpperCase() === "TBA";
   const mobileLineup = lineup
-    ? (lineupIsTba ? "Lineup: " : "") + event.artists.map((a) => formatArtistName(a).replace(/ /g, "\u00a0")).join("\u00a0/ ")
+    ? (lineupIsTba ? "Lineup: " : "") + event.artists.map((a) => formatLineupEntry(a, { mobile: true })).join("\u00a0/ ")
     : "";
   // Mobile actions: Tickets (primary) first, then Official Event / Source
   // (secondary) — same links, same rules as desktop, only the order differs.

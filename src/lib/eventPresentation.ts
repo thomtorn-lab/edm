@@ -258,3 +258,48 @@ export function artistTitleDisplay(title: string, artists: string[]): string {
 export function formatArtistName(name: string): string {
   return name.trim().replace(/\s+/g, " ");
 }
+
+/** b2b/b3b/vs/x between two names inside one lineup entry (same connectors as LINEUP_ENTRY_CONNECTOR), captured. */
+const LINEUP_ENTRY_CONNECTOR_CAPTURE = /\s+(b\d?b|vs\.?|x)\s+/i;
+
+/**
+ * Lineup casing (2026-12-18): every word of an artist name gets a capital
+ * first letter and lower case for the rest, with no exceptions ("ROSA
+ * MALENA" → "Rosa Malena", "avoN" → "Avon", "LMN" → "Lmn"). Words are split
+ * on spaces and hyphens; the first letter of a word is its first letter
+ * character, so "(DK)" → "(Dk)" and "2LATE" → "2Late". Display only — the
+ * stored name, artist identity and matching are untouched.
+ */
+export function lineupArtistCase(name: string): string {
+  return formatArtistName(name)
+    .split(" ")
+    .map((word) =>
+      word
+        .split("-")
+        .map((part) => part.toLowerCase().replace(/\p{L}/u, (c) => c.toUpperCase()))
+        .join("-"),
+    )
+    .join(" ");
+}
+
+/**
+ * Display of one lineup entry (2026-12-18): each name in lineup casing, the
+ * connectors between them in lower case ("QWENTY B2B OOOPS" → "Qwenty b2b
+ * Ooops"). The "TBA" placeholder is not a name and stays "TBA".
+ *
+ * `mobile`: each name is kept whole with non-breaking spaces, and the
+ * connector stays attached to the name before it, so a b2b entry can break
+ * naturally after "b2b" ("Qwenty b2b" / "Ooops") instead of overflowing as
+ * one unbreakable block.
+ */
+export function formatLineupEntry(entry: string, { mobile = false }: { mobile?: boolean } = {}): string {
+  const cleaned = formatArtistName(entry);
+  if (cleaned.toUpperCase() === "TBA") return "TBA";
+  const parts = cleaned.split(LINEUP_ENTRY_CONNECTOR_CAPTURE);
+  const keep = (text: string) => (mobile ? text.replace(/ /g, "\u00a0") : text);
+  let out = keep(lineupArtistCase(parts[0]));
+  for (let i = 1; i < parts.length; i += 2) {
+    out += (mobile ? "\u00a0" : " ") + parts[i].toLowerCase() + " " + keep(lineupArtistCase(parts[i + 1]));
+  }
+  return out;
+}
