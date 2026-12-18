@@ -390,6 +390,40 @@ describe("parsePoolenEventDetailHtml — missing/optional fields", () => {
   });
 });
 
+describe("parsePoolenEventDetailHtml — description ends cleanly at the Lockers section (QA 2026-12-18)", () => {
+  // Pages without a support block end the prose at the Lockers section. The
+  // cut used to land on the class name inside `<section class="pc-concert__lockers ...">`,
+  // so the stray `<section class="` survived tag-stripping into both fields.
+  const entry: PoolenProgramEntry = { title: "t", detailUrl: "https://poolen.dk/concerts/x/", ticketUrl: null, dateText: "" };
+  const cases: Array<[string, string, string]> = [
+    ["electronic", ELECTRONIC_HTML, "the sound and vision of THE AIZ PROJECT.”"],
+    ["non-electronic", NON_ELECTRONIC_HTML, "automatically refunded to you through Billetlugen."],
+    ["outside", OUTSIDE_HTML, "for scale, variation and experimentation."],
+    ["cancelled", CANCELLED_HTML, "convenience and thank you for your understanding.”"],
+  ];
+
+  it.each(cases)("%s: description and relevanceText carry no `<section class=\"` remnant and end with the real prose", (_name, html, ending) => {
+    const event = parsePoolenEventDetailHtml(html, entry);
+    const description = event.description ?? event.withheldDescription;
+    expect(description).toBeTruthy();
+    expect(event.relevanceText).toBeTruthy();
+    for (const text of [description!, event.relevanceText!]) {
+      expect(text).not.toContain('<section class="');
+      expect(text).not.toContain("<");
+      expect(text.endsWith(ending)).toBe(true);
+    }
+  });
+
+  it("support-block page is unaffected: still ends at the support section with the same prose", () => {
+    const event = parsePoolenEventDetailHtml(WITH_SUPPORT_HTML, entry);
+    expect(event.description).toBeTruthy();
+    expect(event.description!.endsWith("Niarn once again hits the road on his new Danish tour")).toBe(true);
+    expect(event.relevanceText!.endsWith("Niarn once again hits the road on his new Danish tour")).toBe(true);
+    expect(event.description).not.toContain("<");
+    expect(event.artists).toEqual(["Niarn", "Flammen"]);
+  });
+});
+
 describe("parsePoolenEventDetailHtml — determinism (idempotency at the adapter level)", () => {
   it("parsing the same real page twice yields byte-identical results", () => {
     const entry: PoolenProgramEntry = {

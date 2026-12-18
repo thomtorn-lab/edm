@@ -218,7 +218,11 @@ export function parsePoolenEventDetailHtml(html: string, entry: PoolenProgramEnt
   let descriptionHtml = "";
   if (proseIdx !== -1) {
     const supportIdx = html.indexOf('<div class="pc-concert__support">', proseIdx);
-    const lockersIdx = html.indexOf("pc-concert__lockers", proseIdx);
+    // Cut at the start of the tag carrying the Lockers class, not at the
+    // class name itself — otherwise the tag's opening `<section class="`
+    // leaks into the description (QA 2026-12-18).
+    const lockersClassIdx = html.indexOf("pc-concert__lockers", proseIdx);
+    const lockersIdx = lockersClassIdx === -1 ? -1 : html.lastIndexOf("<", lockersClassIdx);
     const boundaries = [supportIdx, lockersIdx].filter((i) => i !== -1);
     const proseEnd = boundaries.length > 0 ? Math.min(...boundaries) : html.length;
     descriptionHtml = html.slice(proseIdx + proseMarker.length, proseEnd);
