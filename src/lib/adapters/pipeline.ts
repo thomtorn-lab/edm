@@ -25,6 +25,7 @@ import { suggestSecondaryGenre } from "./secondaryGenreSuggestion";
 import { sanitizeExtractedTitle, normalizeExtractedText, truncateAtBoundary, DESCRIPTION_SAFETY_MAX_LENGTH } from "./htmlExtraction";
 import { isPastEvent } from "../datetime";
 import { isEditorialPriorityVenue } from "../data/venues";
+import { exceedsPlausibleDuration } from "../dataQuality";
 import type { RawCandidateEvent } from "./types";
 
 /**
@@ -637,7 +638,7 @@ export function runIngestionPipeline(raw: RawCandidateEvent, options: PipelineOp
     // sound.
     hasRichSpecificGenreEvidence: hasRichGenreEvidence(genreEvidenceText),
   });
-  const { decision, holdReason } = computeDecision(
+  const gate = computeDecision(
     missingFields,
     resolvedVenue?.venue.id ?? null,
     genre,
@@ -649,6 +650,8 @@ export function runIngestionPipeline(raw: RawCandidateEvent, options: PipelineOp
     hasEvidenceText,
     duplicateIsAdminUnpublished,
   );
+  const { holdReason } = gate;
+  const decision = billettoLongDurationDecision(raw, gate.decision);
   const venueResolvedCounterfactual = computeVenueResolvedCounterfactual(
     resolvedVenue == null && raw.venueName != null,
     missingFields,
@@ -678,6 +681,25 @@ export function runIngestionPipeline(raw: RawCandidateEvent, options: PipelineOp
     duplicateIsAdminUnpublished,
     venueResolvedCounterfactual,
   };
+}
+
+/**
+ * Billetto only (QA 2026-12-19, approved scope C): a Billetto listing that
+ * ends more than MAX_PLAUSIBLE_DURATION_HOURS (36 h, the existing
+ * "end_far_after_start" data-quality threshold) after it starts is never
+ * auto-published — it goes to Needs Review instead. Billetto reports a
+ * listing with several separate dates as ONE record spanning all of them
+ * (real case: DEEP TISSUE at Basement, 3 Feb / 3 Mar / 31 Mar 2027, arrived
+ * as one 3 Feb 17:45 – 31 Mar 22:00 event). Downgrade only: never upgrades,
+ * never holds, and every other source is untouched.
+ */
+export function billettoLongDurationDecision(
+  raw: Pick<RawCandidateEvent, "sourceId" | "startDatetime" | "endDatetime">,
+  decision: PublishDecision,
+): PublishDecision {
+  if (decision !== "auto_publish") return decision;
+  if (raw.sourceId !== "src-billetto") return decision;
+  return exceedsPlausibleDuration(raw.startDatetime, raw.endDatetime) ? "review_queue" : decision;
 }
 
 /**

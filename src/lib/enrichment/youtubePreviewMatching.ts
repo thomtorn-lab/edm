@@ -86,6 +86,34 @@ export const MATCH_RULE = "A" as const;
 // the ranking finds more safe candidates at no extra quota.
 export const MAX_SEARCH_RESULTS = 15;
 export const MIN_DURATION_SECONDS = 20 * 60;
+
+/**
+ * YouTube video categories (snippet.categoryId) that are never a live gig or
+ * DJ set — QA 2026-12-19, approved scope A. Deliberately conservative: only
+ * categories that are obviously not music. Music ("10"), Entertainment
+ * ("24"), People & Blogs ("22"), Film & Animation ("1"), Travel & Events
+ * ("19"), Nonprofits ("29"), Comedy ("23"), Education ("27"), Howto &
+ * Style ("26") and Gaming ("20", where streamed DJ sets sometimes land) are
+ * all left alone — real DJ sets are uploaded under several of them. Real case: "Main Race | LIVE | FIA GT World Cup Macau 2026" on
+ * the FIA channel (categoryId 17, Sports) was accepted for the artist "Fia"
+ * as an own-channel match.
+ */
+export const NON_MUSIC_VIDEO_CATEGORIES: Readonly<Record<string, string>> = {
+  "2": "Autos & Vehicles",
+  "15": "Pets & Animals",
+  "17": "Sports",
+  "25": "News & Politics",
+  "28": "Science & Technology",
+};
+
+/** True only for a known, obviously non-music category. An unknown or missing category is never a reason to reject. */
+export function isNonMusicVideoCategory(categoryId: string | null | undefined): boolean {
+  return categoryId != null && Object.prototype.hasOwnProperty.call(NON_MUSIC_VIDEO_CATEGORIES, categoryId);
+}
+
+function nonMusicCategoryReason(categoryId: string): string {
+  return `category ${categoryId} (${NON_MUSIC_VIDEO_CATEGORIES[categoryId]}) is not music-related`;
+}
 const ACCEPTED_TTL_DAYS = 90;
 const ABSTAIN_TTL_DAYS = 30;
 export const VERIFY_STALE_DAYS = 30;
@@ -597,6 +625,10 @@ async function attemptMatch(
       rejectedAfterVerification.push({ videoId: candidate.videoId, reason: `privacyStatus is "${detail.privacyStatus}", not public` });
       continue;
     }
+    if (detail.categoryId != null && isNonMusicVideoCategory(detail.categoryId)) {
+      rejectedAfterVerification.push({ videoId: candidate.videoId, reason: nonMusicCategoryReason(detail.categoryId) });
+      continue;
+    }
     safeCandidates.push(candidate);
   }
   const selected = selectNewestSafeCandidate(safeCandidates);
@@ -694,6 +726,24 @@ export async function matchArtistYoutubePreview(
 }
 
 /**
+ * True when the stored evidence already records the category of `videoId`:
+ * either from a re-verification (verifiedCategoryId) or from the
+ * videos.list details stored with the match itself (QA 2026-12-19).
+ */
+export function hasCheckedCategory(evidence: unknown, videoId: string): boolean {
+  if (!evidence || typeof evidence !== "object") return false;
+  const ev = evidence as Record<string, unknown>;
+  if (Object.prototype.hasOwnProperty.call(ev, "verifiedCategoryId")) return true;
+  for (const key of ["primaryAttempt", "fallbackAttempt"]) {
+    const attempt = ev[key] as { verified?: unknown } | null | undefined;
+    if (!attempt || !Array.isArray(attempt.verified)) continue;
+    const detail = (attempt.verified as Record<string, unknown>[]).find((d) => d && d.videoId === videoId);
+    if (detail && Object.prototype.hasOwnProperty.call(detail, "categoryId")) return true;
+  }
+  return false;
+}
+
+/**
  * Cache-first single-artist lookup, mirroring
  * genreEnrichment.ts::getOrLookupArtistGenre exactly. A fresh (unexpired)
  * cache entry is returned as-is UNLESS it's an accepted match whose
@@ -721,14 +771,22 @@ export async function getOrMatchArtistYoutubePreview(
 
   if (cached && !acceptedUnderOlderRules && cached.expiresAt.getTime() > now.getTime()) {
     if (cached.status !== "accepted" || !cached.videoId) return cached;
+    // Category filter (QA 2026-12-19): an automatic Rule A match whose
+    // video category was never checked (every row cached before the filter)
+    // is re-verified now with one videos.list call — never a new search.
+    // Hand-picked rows (any other match rule) are never judged by category.
+    const isRuleA = cached.matchRule === MATCH_RULE;
+    const categoryUnchecked = isRuleA && !hasCheckedCategory(cached.evidence, cached.videoId);
     const verifiedAt = cached.lastVerifiedAt ?? cached.matchedAt;
     const staleSince = now.getTime() - verifiedAt.getTime();
-    if (staleSince < VERIFY_STALE_DAYS * DAY_MS) return cached;
+    if (!categoryUnchecked && staleSince < VERIFY_STALE_DAYS * DAY_MS) return cached;
 
     const [detail] = await client.getVideoDetails([cached.videoId]);
-    const stillGood = detail && detail.embeddable && detail.privacyStatus === "public";
+    const nonMusicCategory = isRuleA && detail != null && isNonMusicVideoCategory(detail.categoryId);
+    const stillGood = detail && detail.embeddable && detail.privacyStatus === "public" && !nonMusicCategory;
+    const priorEvidence = typeof cached.evidence === "object" && cached.evidence ? cached.evidence : {};
     const reverified: ArtistPreviewCacheEntry = stillGood
-      ? { ...cached, lastVerifiedAt: now }
+      ? { ...cached, lastVerifiedAt: now, evidence: { ...priorEvidence, verifiedCategoryId: detail.categoryId ?? null } }
       : {
           ...cached,
           status: "abstain",
@@ -737,7 +795,12 @@ export async function getOrMatchArtistYoutubePreview(
           videoTitle: null,
           channelId: null,
           channelTitle: null,
-          evidence: { ...(typeof cached.evidence === "object" && cached.evidence ? cached.evidence : {}), reverificationFailedAt: now.toISOString(), lastKnownVideoId: cached.videoId },
+          evidence: {
+            ...priorEvidence,
+            reverificationFailedAt: now.toISOString(),
+            lastKnownVideoId: cached.videoId,
+            ...(nonMusicCategory && detail ? { reverificationFailedReason: nonMusicCategoryReason(detail.categoryId as string) } : {}),
+          },
           lastVerifiedAt: now,
           expiresAt: computeExpiry("abstain", now),
         };

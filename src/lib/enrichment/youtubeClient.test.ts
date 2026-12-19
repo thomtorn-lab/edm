@@ -275,7 +275,30 @@ describe("getVideoDetails", () => {
     );
 
     const result = await getVideoDetails(["v1", "v2"]);
-    expect(result).toEqual([{ videoId: "v1", durationSeconds: 3723, embeddable: true, privacyStatus: "public" }]);
+    expect(result).toEqual([{ videoId: "v1", durationSeconds: 3723, embeddable: true, privacyStatus: "public", categoryId: null }]);
+  });
+
+  it("asks for the snippet part in the same single videos.list call and returns snippet.categoryId", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse(200, {
+        items: [
+          {
+            id: "HxuLvtPZSmA",
+            snippet: { categoryId: "17" },
+            contentDetails: { duration: "PT1H57M10S" },
+            status: { embeddable: true, privacyStatus: "public" },
+          },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await getVideoDetails(["HxuLvtPZSmA"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const url = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(url.pathname).toMatch(/\/videos$/);
+    expect(url.searchParams.get("part")).toBe("snippet,contentDetails,status");
+    expect(result[0].categoryId).toBe("17");
   });
 });
 

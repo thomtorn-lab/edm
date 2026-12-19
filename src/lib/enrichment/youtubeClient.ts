@@ -30,6 +30,12 @@ export interface YoutubeVideoDetails {
   durationSeconds: number;
   embeddable: boolean;
   privacyStatus: string;
+  /**
+   * snippet.categoryId (e.g. "10" Music, "17" Sports). Fetched in the same
+   * videos.list call — adding the snippet part costs no extra quota unit.
+   * null when YouTube returns none. Optional so older fakes/fixtures stay valid.
+   */
+  categoryId?: string | null;
 }
 
 /** Video length, e.g. "PT1H2M3S" -> 3723. Malformed/missing input -> 0 (never a valid "set"). */
@@ -234,12 +240,15 @@ export async function searchVideos(query: string, maxResults: number): Promise<Y
  */
 export async function getVideoDetails(videoIds: string[]): Promise<YoutubeVideoDetails[]> {
   if (videoIds.length === 0) return [];
+  // snippet is requested only for snippet.categoryId (QA 2026-12-19); a
+  // videos.list call costs 1 quota unit whatever parts it asks for.
   const data = (await youtubeGet("/videos", {
-    part: "contentDetails,status",
+    part: "snippet,contentDetails,status",
     id: videoIds.join(","),
   })) as {
     items?: {
       id?: string;
+      snippet?: { categoryId?: string };
       contentDetails?: { duration?: string };
       status?: { embeddable?: boolean; privacyStatus?: string };
     }[];
@@ -249,6 +258,7 @@ export async function getVideoDetails(videoIds: string[]): Promise<YoutubeVideoD
     durationSeconds: parseIso8601Duration(item.contentDetails?.duration ?? ""),
     embeddable: item.status?.embeddable ?? false,
     privacyStatus: item.status?.privacyStatus ?? "unknown",
+    categoryId: item.snippet?.categoryId ?? null,
   }));
 }
 
