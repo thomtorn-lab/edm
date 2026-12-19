@@ -8,6 +8,8 @@ import {
   nonPerformanceTitleTerm,
   hasPerformanceTitleCue,
   cachedVideoMeetsContentRules,
+  hasCheckedCategory,
+  isNonMusicVideoCategory,
   VERIFY_STALE_DAYS,
   MAX_SEARCH_RESULTS,
   type ArtistPreviewCacheEntry,
@@ -1173,5 +1175,123 @@ describe("cachedVideoMeetsContentRules — trusted-channel identity rules on cac
     expect(entry.status).toBe("abstain");
     expect(entry.videoId).toBeNull();
     expect(entry.manualBlock).toBe(false);
+  });
+});
+
+describe("video category filter (QA 2026-12-19)", () => {
+  const FIA_TITLE = "Main Race | LIVE | FIA GT World Cup Macau 2026";
+  const fiaVideo = video({ videoId: "HxuLvtPZSmA", channelId: "UCFSkxZVj6ki9RrWC8ZcCPrQ", channelTitle: "FIA", title: FIA_TITLE });
+
+  it("reproduction: without a category the FIA motorsport stream passes every other Rule A check for the artist Fia", async () => {
+    const client = fakeYoutubeClient({
+      search: { "Fia dj set": [], "Fia live": [fiaVideo] },
+      details: { HxuLvtPZSmA: details({ videoId: "HxuLvtPZSmA", durationSeconds: 7030 }) },
+    });
+    const result = await matchArtistYoutubePreview("Fia", client);
+    expect(result.status).toBe("accepted");
+    expect(result.videoId).toBe("HxuLvtPZSmA");
+  });
+
+  it("rejects the same video once videos.list reports its real category (17, Sports)", async () => {
+    const client = fakeYoutubeClient({
+      search: { "Fia dj set": [], "Fia live": [fiaVideo] },
+      details: { HxuLvtPZSmA: details({ videoId: "HxuLvtPZSmA", durationSeconds: 7030, categoryId: "17" }) },
+    });
+    const result = await matchArtistYoutubePreview("Fia", client);
+    expect(result.status).toBe("abstain");
+    const evidence = result.evidence as { fallbackAttempt: { rejectedAfterVerification: { videoId: string; reason: string }[] } };
+    expect(evidence.fallbackAttempt.rejectedAfterVerification).toEqual([
+      { videoId: "HxuLvtPZSmA", reason: "category 17 (Sports) is not music-related" },
+    ]);
+  });
+
+  it.each(["10", "24", "22", "1", "19", "20", "23", "26", "27", "29", null])("never rejects a performance video for category %s", async (categoryId) => {
+    const client = fakeYoutubeClient({
+      search: { "Eric Prydz dj set": [video({ videoId: "v1", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set" })] },
+      details: { v1: details({ categoryId }) },
+    });
+    expect((await matchArtistYoutubePreview("Eric Prydz", client)).status).toBe("accepted");
+  });
+
+  it("isNonMusicVideoCategory only flags the conservative list", () => {
+    for (const id of ["2", "15", "17", "25", "28"]) expect(isNonMusicVideoCategory(id)).toBe(true);
+    for (const id of ["10", "24", "22", "1", "19", "20", "23", "26", "27", "29", "", null, undefined]) expect(isNonMusicVideoCategory(id)).toBe(false);
+  });
+
+  function cachedRow(overrides: Partial<ArtistPreviewCacheEntry> = {}): ArtistPreviewCacheEntry {
+    return {
+      artistNameNormalized: "fia",
+      provider: "youtube",
+      status: "accepted",
+      matchRule: "A",
+      query: "Fia live",
+      videoId: "HxuLvtPZSmA",
+      videoTitle: FIA_TITLE,
+      channelId: "UCFSkxZVj6ki9RrWC8ZcCPrQ",
+      channelTitle: "FIA",
+      evidence: {},
+      manualBlock: false,
+      matchedAt: new Date(NOW.getTime() - 7 * 24 * 60 * 60 * 1000),
+      lastVerifiedAt: new Date(NOW.getTime() - 7 * 24 * 60 * 60 * 1000),
+      expiresAt: new Date(NOW.getTime() + 80 * 24 * 60 * 60 * 1000),
+      ...overrides,
+    };
+  }
+
+  it("a fresh cached Rule A match from before the filter is re-checked with one videos.list call (no search) and dropped for a non-music category", async () => {
+    const cache = inMemoryCache();
+    await cache.set(cachedRow());
+    const client = fakeYoutubeClient({ details: { HxuLvtPZSmA: details({ videoId: "HxuLvtPZSmA", durationSeconds: 7030, categoryId: "17" }) } });
+
+    const result = await getOrMatchArtistYoutubePreview("Fia", cache, client, NOW);
+
+    expect(client.searchCalls).toEqual([]);
+    expect(client.detailsCalls).toEqual([["HxuLvtPZSmA"]]);
+    expect(result.status).toBe("abstain");
+    expect(result.videoId).toBeNull();
+    expect((result.evidence as Record<string, unknown>).reverificationFailedReason).toBe("category 17 (Sports) is not music-related");
+  });
+
+  it("keeps a manual block when the category check drops the match", async () => {
+    const cache = inMemoryCache();
+    await cache.set(cachedRow({ manualBlock: true }));
+    const client = fakeYoutubeClient({ details: { HxuLvtPZSmA: details({ videoId: "HxuLvtPZSmA", categoryId: "17" }) } });
+    const result = await getOrMatchArtistYoutubePreview("Fia", cache, client, NOW);
+    expect(result.manualBlock).toBe(true);
+  });
+
+  it("a pre-filter match in a music category stays accepted, and the checked category is recorded so it is not re-checked again", async () => {
+    const cache = inMemoryCache();
+    await cache.set(cachedRow({ artistNameNormalized: "eric prydz", videoId: "v1", videoTitle: "Eric Prydz DJ Set", channelTitle: "Eric Prydz" }));
+    const client = fakeYoutubeClient({ details: { v1: details({ categoryId: "10" }) } });
+
+    const first = await getOrMatchArtistYoutubePreview("Eric Prydz", cache, client, NOW);
+    expect(first.status).toBe("accepted");
+    expect((first.evidence as Record<string, unknown>).verifiedCategoryId).toBe("10");
+
+    await getOrMatchArtistYoutubePreview("Eric Prydz", cache, client, NOW);
+    expect(client.detailsCalls).toEqual([["v1"]]); // second lookup served from cache
+  });
+
+  it("a match made with the filter in place carries its category in the stored evidence and is not re-checked", async () => {
+    const cache = inMemoryCache();
+    const client = fakeYoutubeClient({
+      search: { "Eric Prydz dj set": [video({ videoId: "v1", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set" })] },
+      details: { v1: details({ categoryId: "10" }) },
+    });
+    await getOrMatchArtistYoutubePreview("Eric Prydz", cache, client, NOW);
+    const stored = cache.store.get("eric prydz")!;
+    expect(hasCheckedCategory(stored.evidence, "v1")).toBe(true);
+    await getOrMatchArtistYoutubePreview("Eric Prydz", cache, client, NOW);
+    expect(client.detailsCalls).toEqual([["v1"]]);
+  });
+
+  it("a hand-picked row (match rule other than A) is never judged or re-checked by category", async () => {
+    const cache = inMemoryCache();
+    await cache.set(cachedRow({ matchRule: "manual" as unknown as "A" }));
+    const client = fakeYoutubeClient({ details: { HxuLvtPZSmA: details({ videoId: "HxuLvtPZSmA", categoryId: "17" }) } });
+    const result = await getOrMatchArtistYoutubePreview("Fia", cache, client, NOW);
+    expect(client.detailsCalls).toEqual([]);
+    expect(result.videoId).toBe("HxuLvtPZSmA");
   });
 });

@@ -1909,3 +1909,26 @@ describe("artist entry cleanup (QA 2026-11-15)", () => {
     expect(result.normalizedArtists).toEqual(artists);
   });
 });
+
+describe("runIngestionPipeline — Billetto long-duration listing (QA 2026-12-19)", () => {
+  const billetto = (overrides: Partial<RawCandidateEvent> = {}) =>
+    raw({ sourceId: "src-billetto", sourceUrl: "https://billetto.dk/e/example", officialEventUrl: null, ticketUrl: "https://billetto.dk/e/example", ...overrides });
+
+  it("auto-publishes an ordinary Billetto night as before", () => {
+    expect(runIngestionPipeline(billetto(), { venues: VENUES, existingEvents: [] }).decision).toBe("auto_publish");
+  });
+
+  it("routes a Billetto record spanning several weeks to Needs Review, not auto-publish", () => {
+    const result = runIngestionPipeline(billetto({ startDatetime: "2026-08-14T23:30:00+02:00", endDatetime: "2026-09-30T22:00:00+02:00" }), {
+      venues: VENUES,
+      existingEvents: [],
+    });
+    expect(result.decision).toBe("review_queue");
+    expect(result.holdReason).toBeNull();
+  });
+
+  it("leaves the same span from a non-Billetto source unchanged", () => {
+    const result = runIngestionPipeline(raw({ endDatetime: "2026-09-30T22:00:00+02:00" }), { venues: VENUES, existingEvents: [] });
+    expect(result.decision).toBe("auto_publish");
+  });
+});

@@ -86,7 +86,10 @@ describe("daily-quota circuit breaker + getOrMatchArtistYoutubePreview integrati
       videoTitle: "Eric Prydz Live Set",
       channelId: "c1",
       channelTitle: "Eric Prydz",
-      evidence: {},
+      // Category already checked (QA 2026-12-19): a row cached before the
+      // category filter gets one videos.list re-check instead — see
+      // youtubePreviewMatching.test.ts.
+      evidence: { verifiedCategoryId: "10" },
       manualBlock: false,
       matchedAt: new Date(),
       lastVerifiedAt: new Date(),

@@ -18,7 +18,7 @@ import {
 } from "./writes";
 import { getAllEventsAdmin, getVenues } from "@/lib/queries";
 import { notifyDiscoveryQueueInsertBatch, type DiscoveryQueueNotificationItem } from "@/lib/discoveryNotification";
-import { runIngestionPipeline, applyEnrichedGenre, type ExistingEventForDedup } from "@/lib/adapters/pipeline";
+import { runIngestionPipeline, applyEnrichedGenre, billettoLongDurationDecision, type ExistingEventForDedup } from "@/lib/adapters/pipeline";
 import { GENERIC_ELECTRONIC_GENRE } from "@/lib/relevance";
 import { hasPublicEventLink } from "@/lib/links";
 import { eventSlugWithId } from "@/lib/slug";
@@ -333,6 +333,9 @@ async function runSourceSyncLocked(
             relevanceText,
             raw.residentAdvisorUrl != null,
           );
+          // Enrichment recomputes the decision without the raw record, so the
+          // Billetto long-duration downgrade (pipeline.ts) is applied again.
+          result = { ...result, decision: billettoLongDurationDecision(raw, result.decision) };
         }
       }
 

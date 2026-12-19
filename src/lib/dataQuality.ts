@@ -62,7 +62,23 @@ export interface EventDataQualityReport<T extends DataQualityEvent = DataQuality
 
 const HOUR_MS = 3_600_000;
 /** Longer than any single Copenhagen club night; a real multi-day festival is still worth a look. */
-const MAX_PLAUSIBLE_DURATION_HOURS = 36;
+export const MAX_PLAUSIBLE_DURATION_HOURS = 36;
+
+/**
+ * True when both times are valid and the event ends more than
+ * MAX_PLAUSIBLE_DURATION_HOURS after it starts — the same threshold as the
+ * "end_far_after_start" admin warning below. Also used by the ingestion
+ * pipeline to keep such a Billetto listing out of auto-publish (QA
+ * 2026-12-19: one Billetto listing covering three separate DEEP TISSUE dates
+ * arrived as a single 3 Feb – 31 Mar event and auto-published).
+ */
+export function exceedsPlausibleDuration(startDatetime: string | null | undefined, endDatetime: string | null | undefined): boolean {
+  if (!startDatetime || !endDatetime) return false;
+  const start = new Date(startDatetime).getTime();
+  const end = new Date(endDatetime).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return false;
+  return (end - start) / HOUR_MS > MAX_PLAUSIBLE_DURATION_HOURS;
+}
 /** An evening start (local hour) whose end before EARLY_END_LOCAL_HOUR next morning is suspicious. */
 const EVENING_START_LOCAL_HOUR = 20;
 const EARLY_END_LOCAL_HOUR = 1;
