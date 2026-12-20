@@ -193,6 +193,8 @@ describe("inspect-source.yml — existing diagnostic modes and flags are preserv
     expect(runInspect({ mode: "inventory" }).nodeFlags).toEqual(["--env-file=.env.local", "--import", "tsx"]);
     expect(runInspect({ mode: "reachability" }).nodeFlags).toEqual(["--import", "tsx"]);
     expect(runInspect({ mode: "youtube-preview-dry-run" }).nodeFlags).toEqual(["--import", "tsx"]);
+    // slash-lineup-artists (2026-12-20) is an ordinary read-only DB mode.
+    expect(runInspect({ mode: "slash-lineup-artists" }).nodeFlags).toEqual(["--env-file=.env.local", "--import", "tsx"]);
   });
 
   it("soundcloud-discogs-dry-run never gets the database: no .env.local, artists passed verbatim", () => {

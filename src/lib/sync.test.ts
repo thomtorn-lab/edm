@@ -223,6 +223,16 @@ describe("buildSyncPatch", () => {
     expect(patch.artists).toEqual(["Kander", "Guest DJ"]);
   });
 
+  it("replaces a stored whole-lineup entry with the individual acts on the next sync, unless an admin locked the lineup (2026-12-20)", () => {
+    const combined = ["GOALIEN / JARALUCA / AUTOFLOW / BECKMANTRA / AMØUR / NOS / KRYPTONIX"];
+    const candidate = raw({ title: "Origin of Trance - RAW", artists: [...combined] });
+    const result = runIngestionPipeline(candidate, { venues: VENUES, existingEvents: [] });
+    const { patch } = buildSyncPatch(candidate, { ...resolved, normalizedArtists: result.normalizedArtists }, target({ title: "Origin of Trance - RAW", artists: combined }));
+    expect(patch.artists).toEqual(["GOALIEN", "JARALUCA", "AUTOFLOW", "BECKMANTRA", "AMØUR", "NOS", "KRYPTONIX"]);
+    expect(patch.title).toBeUndefined();
+    expect(stripOverriddenFields(patch, ["artists"]).artists).toBeUndefined();
+  });
+
   it("never proposes overridden fields — the caller (applySourceSyncPatch) strips them, but the patch itself still reflects the source's current value", () => {
     // buildSyncPatch itself is override-agnostic by design: stripping happens
     // one layer down (src/lib/override.ts) so this stays a pure "what does

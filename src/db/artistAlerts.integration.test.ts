@@ -488,4 +488,63 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     expect(mail[0].text).toContain("Black Coffee: TEST EVENT: Black Coffee");
     expect(mail[0].text).not.toContain("Opener Two");
   });
+
+  // ---- slash-separated lineups (2026-12-20) -------------------------------
+  it("a whole lineup stored as one entry: read-only check counts its followers, the split replaces it, and a rejected record never returns", async () => {
+    const { buildSlashArtistsReport, SLASH_ARTISTS_SQL, SLASH_LINEUP_EVENTS_SQL } = await import("./slashLineupArtists");
+    const { beginReadOnlyTransaction } = await import("./readOnlyTransaction");
+    const { artistIdentityKey } = await import("../lib/artistIdentity/lineupIdentity");
+    await admin.query("DELETE FROM event_artists; DELETE FROM events; DELETE FROM alert_subscribers; DELETE FROM artists");
+    const combined = "GOALIEN / JARALUCA / AUTOFLOW / BECKMANTRA / AMØUR / NOS / KRYPTONIX";
+    const combinedId = "art_4be04308-93a3-4c19-bfbc-2f76eaf9ee0a";
+
+    // The state before the fix: the combined artist, its appearance, a real "VE/RA", and two followers of the combined one.
+    await addEvent("oot", "Origin of Trance - RAW", [combined]);
+    await addEvent("vera", "VE/RA live", ["VE/RA"]);
+    await admin.query(`INSERT INTO artists (id, display_name, name_key, status) VALUES ($1, $2, $3, 'auto')`, [combinedId, combined, artistIdentityKey(combined)]);
+    await admin.query(
+      `INSERT INTO event_artists (event_id, name_key, artist_id, lineup_entry, display_name, confidence, reason, visible_since, confirmed_at) VALUES ('oot', $1, $2, $3, $3, 'high', 'distinctive name', now(), now())`,
+      [artistIdentityKey(combined), combinedId, combined],
+    );
+    await admin.query(`INSERT INTO alert_subscribers (id, email, status, manage_token_hash) VALUES ('sub_c', 'c@example.test', 'confirmed', 'h1'), ('sub_p', 'p@example.test', 'pending', 'h2')`);
+    await admin.query(`INSERT INTO alert_follows (subscriber_id, artist_id, active_since) VALUES ('sub_c', $1, now()), ('sub_p', $1, NULL)`, [combinedId]);
+    await appearances.reconcileArtistAppearances(); // creates VE/RA; the stored lineup still holds the combined entry here
+
+    // The read-only check, inside a verified read-only transaction.
+    const ro = new Client({ host: dir, port: PORT, user: "postgres", database: "postgres" });
+    await ro.connect();
+    let report;
+    try {
+      await beginReadOnlyTransaction(ro);
+      report = buildSlashArtistsReport((await ro.query(SLASH_ARTISTS_SQL)).rows, (await ro.query(SLASH_LINEUP_EVENTS_SQL)).rows);
+      await expect(ro.query("UPDATE artists SET status = 'rejected'")).rejects.toThrow(/read-only/);
+    } finally {
+      await ro.query("ROLLBACK").catch(() => {});
+      await ro.end();
+    }
+    expect(report.combined.map((r) => r.id)).toEqual([combinedId]);
+    expect(report.kept.map((r) => r.display_name)).toEqual(["VE/RA"]);
+    expect(report.totals).toMatchObject({ follows: 2, followsConfirmed: 1, followsUnconfirmed: 1, followsByUnconfirmedSubscribers: 1 });
+    expect(report.events.map((e) => [e.id, e.artistsLocked])).toEqual([["oot", false]]);
+
+    // The fix: the reconciler sees seven acts; the combined appearance is marked removed, not deleted.
+    await appearances.reconcileArtistAppearances();
+    const oot = (await admin.query("SELECT display_name, removed_at IS NOT NULL AS removed FROM event_artists WHERE event_id = 'oot' ORDER BY display_name")).rows;
+    expect(oot.filter((r) => !r.removed).map((r) => r.display_name)).toEqual(["AMØUR", "AUTOFLOW", "BECKMANTRA", "GOALIEN", "JARALUCA", "KRYPTONIX", "NOS"]);
+    expect(oot.filter((r) => r.removed).map((r) => r.display_name)).toEqual([combined]);
+    // Until it is cleaned up, the combined record is still listed (it has a past appearance) — hence step B.
+    expect((await appearances.listFollowableArtists()).some((a) => a.id === combinedId)).toBe(true);
+
+    // Cleanup as proposed (rejected, never deleted): it leaves the list and is never recreated,
+    // even though this event's stored lineup still holds the combined entry (as an admin-locked one would).
+    await admin.query(`UPDATE artists SET status = 'rejected' WHERE id = $1`, [combinedId]);
+    const again = await appearances.reconcileArtistAppearances();
+    expect(again.newArtists).toBe(0);
+    const listed = await appearances.listFollowableArtists();
+    expect(listed.some((a) => a.displayName.includes(" / "))).toBe(false);
+    expect(listed.map((a) => a.displayName)).toEqual(expect.arrayContaining(["GOALIEN", "KRYPTONIX", "VE/RA"]));
+    expect((await admin.query("SELECT count(*)::int AS n FROM artists WHERE display_name LIKE '% / %' AND status <> 'rejected'")).rows[0].n).toBe(0);
+    // Follower rows are left exactly as they were; nothing is moved automatically.
+    expect((await admin.query("SELECT count(*)::int AS n FROM alert_follows WHERE artist_id = $1", [combinedId])).rows[0].n).toBe(2);
+  });
 });

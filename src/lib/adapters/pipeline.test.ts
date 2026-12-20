@@ -1932,3 +1932,36 @@ describe("runIngestionPipeline — Billetto long-duration listing (QA 2026-12-19
     expect(result.decision).toBe("auto_publish");
   });
 });
+
+describe("slash-separated lineup entries (2026-12-20)", () => {
+  // Pumpehuset stored this whole lineup as ONE entry, which Artist Alerts
+  // then listed as one followable artist.
+  const originOfTrance = () =>
+    raw({
+      sourceId: "src-pumpehuset",
+      sourceUrl: "https://pumpehuset.dk/koncerter/origin-of-trance-raw/",
+      officialEventUrl: "https://pumpehuset.dk/koncerter/origin-of-trance-raw/",
+      title: "Origin of Trance - RAW",
+      venueName: "Pumpehuset",
+      artists: ["GOALIEN / JARALUCA / AUTOFLOW / BECKMANTRA / AMØUR / NOS / KRYPTONIX"],
+    });
+
+  it("stores Origin of Trance - RAW as seven individual acts, in order, with the title unchanged", () => {
+    const candidate = originOfTrance();
+    const result = runIngestionPipeline(candidate, { venues: VENUES, existingEvents: [] });
+    expect(result.normalizedArtists).toEqual(["GOALIEN", "JARALUCA", "AUTOFLOW", "BECKMANTRA", "AMØUR", "NOS", "KRYPTONIX"]);
+    expect(candidate.title).toBe("Origin of Trance - RAW");
+    // Shown exactly as before: the site joins lineup entries with " / ".
+    expect(result.normalizedArtists.join(" / ")).toBe("GOALIEN / JARALUCA / AUTOFLOW / BECKMANTRA / AMØUR / NOS / KRYPTONIX");
+  });
+
+  it("keeps names with an unspaced slash, B2B pairs and duo names as they are", () => {
+    const result = runIngestionPipeline(raw({ artists: ["VE/RA", "AC/DC", "A b2b B / Chase & Status"] }), { venues: VENUES, existingEvents: [] });
+    expect(result.normalizedArtists).toEqual(["VE/RA", "AC/DC", "A b2b B", "Chase & Status"]);
+  });
+
+  it("folds a split act that repeats another entry, and cleans each part like any entry", () => {
+    const result = runIngestionPipeline(raw({ artists: ["Kallax", "Chlär / Kallax / Efterfest: SKAI"] }), { venues: VENUES, existingEvents: [] });
+    expect(result.normalizedArtists).toEqual(["Kallax", "Chlär", "SKAI"]);
+  });
+});

@@ -3,7 +3,7 @@ import type { GenreSlug } from "../taxonomy";
 import { isSelectableGenre } from "../taxonomy";
 import type { Venue } from "../types";
 import { resolveVenue, dedupeArtistList } from "../normalize";
-import { cleanArtistEntry } from "../enrichment/artistNameClassification";
+import { cleanArtistEntry, splitSlashSeparatedLineup } from "../enrichment/artistNameClassification";
 import { isDenAndenSideRoomsEnabled, isDenAndenSideVenueName, isSmallRoomVenueName, MAIN_ROOM as DAS_MAIN_ROOM, structureDenAndenSideRooms } from "../denAndenSideRooms";
 import { findBestDuplicateMatch, decideDuplicateAction, type DuplicateCandidate } from "../dedup";
 import { findBestMovedEventMatch } from "../movedEventDetection";
@@ -450,7 +450,12 @@ export function runIngestionPipeline(raw: RawCandidateEvent, options: PipelineOp
   // entry that now repeats another. Conservative by design — see
   // cleanArtistEntry. Existing events pick this up through the ordinary sync
   // patch only, so an admin lock on artists still wins (override.ts).
-  raw.artists = raw.artists.map((a) => cleanArtistEntry(normalizeExtractedText(a, { singleLine: true })));
+  // A whole lineup a source puts in one field as "A / B / C" becomes one
+  // entry per act first (2026-12-20, see splitSlashSeparatedLineup), so every
+  // reader of `artists` — Artist Alerts, previews, dedup — sees single acts.
+  raw.artists = raw.artists
+    .flatMap((a) => splitSlashSeparatedLineup(normalizeExtractedText(a, { singleLine: true })))
+    .map((a) => cleanArtistEntry(a));
 
   // DEN ANDEN SIDE ROOMS (2026-10-27): the Culture Box room model for every
   // source's Den Anden Side candidates, at the same single choke point — see
