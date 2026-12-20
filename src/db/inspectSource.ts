@@ -1,5 +1,6 @@
 import { Client } from "pg";
 import { beginReadOnlyTransaction } from "./readOnlyTransaction";
+import { buildSlashArtistsReport, SLASH_ARTISTS_SQL, SLASH_LINEUP_EVENTS_SQL, type SlashArtistRow, type SlashLineupEventRow } from "./slashLineupArtists";
 import { getSourceHealth, describeSourceHealth } from "@/lib/sourceHealth";
 import { resolveVenue } from "@/lib/normalize";
 import { findBestDuplicateMatch, decideDuplicateAction, type DuplicateCandidate } from "@/lib/dedup";
@@ -3091,6 +3092,39 @@ async function modeGenreTaxonomyAudit(client: Client, _args: Record<string, stri
   console.log(JSON.stringify(dqByGenre.rows, null, 2));
 }
 
+/**
+ * "slash-lineup-artists" (2026-12-20): artists created from a whole lineup
+ * stored as one entry ("A / B / C"), and what depends on them — follows
+ * (confirmed / not yet confirmed), pending signups, alert deliveries — plus
+ * upcoming events whose stored lineup still holds such an entry. SELECT only,
+ * counts only: never selects an email or subscriber id (public repository).
+ * See src/db/slashLineupArtists.ts.
+ */
+async function modeSlashLineupArtists(client: Client, _args: Record<string, string | boolean>) {
+  const artistRows = (await client.query(SLASH_ARTISTS_SQL)).rows as SlashArtistRow[];
+  const eventRows = (await client.query(SLASH_LINEUP_EVENTS_SQL)).rows as SlashLineupEventRow[];
+  const report = buildSlashArtistsReport(artistRows, eventRows);
+
+  section(`Combined lineups stored as one artist (" / " with spaces): ${report.combined.length} (publicly listed: ${report.listed})`);
+  for (const r of report.combined) {
+    console.log(
+      `${r.id} | ${r.display_name} | status=${r.status}${r.merged_into_id ? ` merged_into=${r.merged_into_id}` : ""} | appearances=${r.appearances} (current ${r.current_appearances}, upcoming events ${r.upcoming_events}) | follows=${r.follows} (confirmed ${r.follows_confirmed}, unconfirmed ${r.follows_unconfirmed}; by unconfirmed subscribers ${r.follows_by_unconfirmed_subscribers}) | deliveries=${r.deliveries} (emailed ${r.deliveries_emailed})`,
+    );
+  }
+  const t = report.totals;
+  console.log(
+    `Totals: follows=${t.follows} (confirmed ${t.followsConfirmed}, unconfirmed ${t.followsUnconfirmed}; by unconfirmed subscribers ${t.followsByUnconfirmedSubscribers}); deliveries=${t.deliveries} (emailed ${t.deliveriesEmailed})`,
+  );
+
+  section(`Slash inside a real name — kept, not part of this fix: ${report.kept.length}`);
+  for (const r of report.kept) console.log(`${r.id} | ${r.display_name} | status=${r.status}`);
+
+  section(`Upcoming public events whose stored lineup still holds a " / " entry: ${report.events.length}`);
+  for (const e of report.events) {
+    console.log(`${e.id} | ${e.title} | ${e.start} | source=${e.sourceId ?? "(none)"} | artists admin-locked=${e.artistsLocked} | ${e.combinedEntries.join(" || ")}`);
+  }
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const mode = args.mode;
@@ -3128,6 +3162,7 @@ async function main() {
     "migration-status": modeMigrationStatus,
     "artist-genre-cache": modeArtistGenreCache,
     "review-discogs-measure": modeReviewDiscogsMeasure,
+    "slash-lineup-artists": modeSlashLineupArtists,
   };
 
   if (mode === "reachability") {
@@ -3149,7 +3184,7 @@ async function main() {
   const runner = runners[mode];
   if (!runner) {
     console.error(
-      `::error::Unknown --mode="${mode}". Valid modes: inventory, discovery-queue, source-links, health, lock-status, dedup-simulate, reachability, snapshot, venues, venue-events, discovery-queue-venues, venue-blocks, event-integrity, text-leakage-audit, cancellation-audit, link-role-audit, db-integrity, adapter-dry-run, admin-queue-audit, ignore-persistence-audit, genre-taxonomy-audit, youtube-preview-dry-run, soundcloud-discogs-dry-run, youtube-preview-backfill-plan, youtube-preview-backlog-projection, youtube-preview-cache-row, migration-status, artist-genre-cache, review-discogs-measure.`,
+      `::error::Unknown --mode="${mode}". Valid modes: inventory, discovery-queue, source-links, health, lock-status, dedup-simulate, reachability, snapshot, venues, venue-events, discovery-queue-venues, venue-blocks, event-integrity, text-leakage-audit, cancellation-audit, link-role-audit, db-integrity, adapter-dry-run, admin-queue-audit, ignore-persistence-audit, genre-taxonomy-audit, youtube-preview-dry-run, soundcloud-discogs-dry-run, youtube-preview-backfill-plan, youtube-preview-backlog-projection, youtube-preview-cache-row, migration-status, artist-genre-cache, review-discogs-measure, slash-lineup-artists.`,
     );
     process.exit(1);
   }

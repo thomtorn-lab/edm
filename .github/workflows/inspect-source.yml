@@ -65,6 +65,7 @@ on:
           - review-discogs-measure
           - artist-identity-audit
           - artist-identity-audit-check
+          - slash-lineup-artists
       source_id:
         description: 'Source id, e.g. "src-hangaren" (required for every mode except inventory/lock-status/reachability/db-integrity/venue-blocks/event-integrity/text-leakage-audit/cancellation-audit/link-role-audit/admin-queue-audit/ignore-persistence-audit/genre-taxonomy-audit with no source scoping; must match src-[a-z0-9-]+)'
         required: false

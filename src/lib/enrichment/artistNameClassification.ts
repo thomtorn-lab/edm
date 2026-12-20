@@ -180,3 +180,34 @@ export function cleanArtistEntry(raw: string): string {
   }
   return name;
 }
+
+/**
+ * " / " with whitespace on both sides: how a source writes a whole lineup in
+ * one field (2026-12-20, Pumpehuset "Origin of Trance - RAW": "GOALIEN /
+ * JARALUCA / AUTOFLOW / BECKMANTRA / AMØUR / NOS / KRYPTONIX" stored as ONE
+ * lineup entry, which Artist Alerts then listed as one followable artist).
+ * The site itself joins lineup entries with " / " (EventRow, event page), so
+ * such an entry can never be shown or followed as a single act anyway. A
+ * slash without spaces stays part of the name ("VE/RA", "AC/DC", country
+ * codes such as "CA/CO"); "&", "+", "x", "," and "b2b" are not touched here.
+ */
+const SLASH_LINEUP_SEPARATOR = /\s+(?:\/\s+)+/u;
+
+/** True when the entry is several acts joined by " / " (see SLASH_LINEUP_SEPARATOR). */
+export function isSlashSeparatedLineup(entry: string): boolean {
+  return SLASH_LINEUP_SEPARATOR.test(entry);
+}
+
+/**
+ * Splits one lineup entry on " / " into its acts, in order; any other entry
+ * is returned unchanged as the only element. Each part keeps everything else
+ * it contains (a "A b2b B" part stays one entry for the B2B rules).
+ */
+export function splitSlashSeparatedLineup(entry: string): string[] {
+  if (!SLASH_LINEUP_SEPARATOR.test(entry)) return [entry];
+  const parts = entry
+    .split(SLASH_LINEUP_SEPARATOR)
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+  return parts.length > 0 ? parts : [entry];
+}

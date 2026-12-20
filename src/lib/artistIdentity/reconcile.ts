@@ -1,4 +1,5 @@
 import { cleanArtistDisplayName } from "../enrichment/genreEnrichment";
+import { splitSlashSeparatedLineup } from "../enrichment/artistNameClassification";
 import { classifyAppearance, splitLineupEntry, type AppearanceBucket } from "./lineupIdentity";
 
 /**
@@ -126,14 +127,18 @@ export function reconcileAppearances(input: ReconcileInput): ReconcileResult {
   for (const ev of input.events) {
     const handles = linksByEvent.get(ev.id);
     const seen = new Set<string>();
-    for (const entry of ev.artists) {
+    // The same " / " lineup split the ingestion pipeline applies (src/lib/
+    // adapters/pipeline.ts), for lineups that never pass through it: an
+    // admin-locked or manually entered lineup. The stored lineup is unchanged.
+    const lineup = ev.artists.flatMap((entry) => splitSlashSeparatedLineup(entry));
+    for (const entry of lineup) {
       for (const part of splitLineupEntry(entry)) {
         const handle = handles?.get(part.name) ?? handles?.get(entry) ?? null;
         const c = classifyAppearance({
           entry,
           part,
           eventTitle: ev.title,
-          lineupSize: ev.artists.length,
+          lineupSize: lineup.length,
           hasSourceHandle: handle !== null,
           venueKeys: input.venueKeys,
         });

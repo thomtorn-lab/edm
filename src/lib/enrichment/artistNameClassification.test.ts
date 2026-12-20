@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanArtistEntry, classifyArtistName } from "./artistNameClassification";
+import { cleanArtistEntry, classifyArtistName, isSlashSeparatedLineup, splitSlashSeparatedLineup } from "./artistNameClassification";
 
 describe("classifyArtistName — legitimate artist names are never flagged", () => {
   // Real acts whose names look like the patterns below: duo names with a
@@ -160,3 +160,32 @@ const PROTECTED_FOR_CLEANING = [
   "BORIS BREJCHA", "Trentemøller", "Omar S", "Otto Knows", "Paul Van Dyk", "I HATE MODELS", "MEUTE",
   "¥ØU$UK€ ¥UK1MAT$U", "Infernal (DK)", "tonser",
 ];
+
+describe("splitSlashSeparatedLineup — 2026-12-20 whole lineup in one entry", () => {
+  it("splits the Pumpehuset Origin of Trance - RAW lineup into its seven acts, in order", () => {
+    const entry = "GOALIEN / JARALUCA / AUTOFLOW / BECKMANTRA / AMØUR / NOS / KRYPTONIX";
+    expect(isSlashSeparatedLineup(entry)).toBe(true);
+    expect(splitSlashSeparatedLineup(entry)).toEqual(["GOALIEN", "JARALUCA", "AUTOFLOW", "BECKMANTRA", "AMØUR", "NOS", "KRYPTONIX"]);
+  });
+
+  it("splits the other combined lineups found on /artists", () => {
+    expect(splitSlashSeparatedLineup("Chlär / Fadi Mohem / Kallax / Kameliia / Vera Grace")).toEqual(["Chlär", "Fadi Mohem", "Kallax", "Kameliia", "Vera Grace"]);
+    expect(splitSlashSeparatedLineup("hoelub / Zayac / jamadam")).toEqual(["hoelub", "Zayac", "jamadam"]);
+  });
+
+  it("keeps a slash without surrounding spaces as part of the name", () => {
+    for (const name of ["VE/RA", "AC/DC", "Lido Pimienta CA/CO", "Naghib Shanbehzadeh live IR/FR", "A/ B", "A /B"]) {
+      expect(isSlashSeparatedLineup(name)).toBe(false);
+      expect(splitSlashSeparatedLineup(name)).toEqual([name]);
+    }
+  });
+
+  it("keeps B2B pairs and duo names whole inside each part (they have their own rules)", () => {
+    expect(splitSlashSeparatedLineup("A b2b B / Chase & Status / C x D")).toEqual(["A b2b B", "Chase & Status", "C x D"]);
+  });
+
+  it("drops empty parts and never returns an empty list", () => {
+    expect(splitSlashSeparatedLineup("A /   / B")).toEqual(["A", "B"]);
+    expect(splitSlashSeparatedLineup(" / ")).toEqual([" / "]);
+  });
+});

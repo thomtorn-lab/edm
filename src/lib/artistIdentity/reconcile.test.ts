@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { artistIdentityKey } from "./lineupIdentity";
 import { normalizeSoundcloudUrl, reconcileAppearances, type ReconcileAppearance, type ReconcileArtist, type ReconcileInput } from "./reconcile";
 
 const T0 = new Date("2026-11-02T10:00:00Z");
@@ -121,6 +122,57 @@ describe("reconcileAppearances", () => {
     const r = run({ events: [{ id: "e1", title: "N", artists: ["Culture Box", "Chase & Status"] }], venueKeys: new Set(["culture box"]) });
     expect(byKey(r.upserts, "culture box").confidence).toBe("excluded");
     expect(byKey(r.upserts, "chase & status").confidence).toBe("review");
+  });
+});
+
+describe("reconcileAppearances — slash-separated lineups (2026-12-20)", () => {
+  const ORIGIN_OF_TRANCE = "GOALIEN / JARALUCA / AUTOFLOW / BECKMANTRA / AMØUR / NOS / KRYPTONIX";
+  const ACTS = ["GOALIEN", "JARALUCA", "AUTOFLOW", "BECKMANTRA", "AMØUR", "NOS", "KRYPTONIX"].map((n) => artistIdentityKey(n));
+
+  it("treats a stored whole-lineup entry (Origin of Trance - RAW) as seven individual artists, never one", () => {
+    const r = run({ events: [{ id: "e-oot", title: "Origin of Trance - RAW", artists: [ORIGIN_OF_TRANCE] }] });
+    expect(r.newArtists.map((a) => a.nameKey).sort()).toEqual([...ACTS].sort());
+    expect(r.newArtists.some((a) => a.displayName.includes(" / "))).toBe(false);
+    expect(byKey(r.upserts, "kryptonix")).toMatchObject({ lineupEntry: "KRYPTONIX", displayName: "KRYPTONIX", confidence: "high" });
+    expect(byKey(r.upserts, "nos").confidence).toBe("review"); // short name: the existing rules still apply to each part
+  });
+
+  it("marks the old combined appearance removed and links existing artists (Kallax) instead of duplicating them", () => {
+    const combinedKey = artistIdentityKey("Chlär / Fadi Mohem / Kallax / Kameliia / Vera Grace");
+    const combinedArtist = artist({ id: "art_combined", displayName: "Chlär / Fadi Mohem / Kallax / Kameliia / Vera Grace", nameKey: combinedKey });
+    const kallax = artist({ id: "art_kallax", displayName: "Kallax", nameKey: "kallax" });
+    const before: ReconcileAppearance = {
+      eventId: "e1", nameKey: combinedKey, artistId: "art_combined", lineupEntry: combinedArtist.displayName, displayName: combinedArtist.displayName,
+      confidence: "high", reason: "distinctive name", visibleSince: T0, confirmedAt: T0, removedAt: null,
+    };
+    const r = run({ events: [{ id: "e1", title: "Night", artists: [combinedArtist.displayName] }], artists: [combinedArtist, kallax], appearances: [before], now: T1 });
+    expect(byKey(r.upserts, combinedKey)).toMatchObject({ removedAt: T1, artistId: "art_combined" });
+    expect(byKey(r.upserts, "kallax")).toMatchObject({ artistId: "art_kallax", removedAt: null });
+    expect(r.newArtists.map((a) => a.nameKey).sort()).toEqual(["Chlär", "Fadi Mohem", "Kameliia", "Vera Grace"].map((n) => artistIdentityKey(n)).sort());
+  });
+
+  it("a rejected combined artist is never recreated, even when an admin-locked lineup still holds the combined entry", () => {
+    const rejected = artist({ id: "art_combined", displayName: ORIGIN_OF_TRANCE, nameKey: artistIdentityKey(ORIGIN_OF_TRANCE), status: "rejected" });
+    const r = run({ events: [{ id: "e-oot", title: "Origin of Trance - RAW", artists: [ORIGIN_OF_TRANCE] }], artists: [rejected] });
+    expect(r.upserts.some((u) => u.nameKey.includes("/"))).toBe(false);
+    expect(r.newArtists.some((a) => a.displayName.includes(" / "))).toBe(false);
+  });
+
+  it("keeps VE/RA whole, still splits B2B inside a part, and leaves admin decisions untouched", () => {
+    const confirmed: ReconcileAppearance = {
+      eventId: "e1", nameKey: "kryptonix", artistId: "art_k", lineupEntry: "KRYPTONIX", displayName: "KRYPTONIX",
+      confidence: "confirmed", reason: "admin confirmed", visibleSince: T0, confirmedAt: T0, removedAt: null,
+    };
+    const r = run({
+      events: [{ id: "e1", title: "Night", artists: ["VE/RA", "Aja Gulris b2b Nayz / KRYPTONIX"] }],
+      artists: [artist({ id: "art_k", displayName: "KRYPTONIX", nameKey: "kryptonix" })],
+      appearances: [confirmed],
+      now: T1,
+    });
+    expect(byKey(r.upserts, artistIdentityKey("VE/RA")).displayName).toBe("VE/RA");
+    expect(byKey(r.upserts, "aja gulris").lineupEntry).toBe("Aja Gulris b2b Nayz");
+    expect(byKey(r.upserts, "nayz")).toBeDefined();
+    expect(byKey(r.upserts, "kryptonix")).toMatchObject({ confidence: "confirmed", reason: "admin confirmed", artistId: "art_k" });
   });
 });
 
