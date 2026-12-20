@@ -547,4 +547,55 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     // Follower rows are left exactly as they were; nothing is moved automatically.
     expect((await admin.query("SELECT count(*)::int AS n FROM alert_follows WHERE artist_id = $1", [combinedId])).rows[0].n).toBe(2);
   });
+
+  // ---- one-off reject of the eight combined lineup records (2026-12-20) ----
+  it("slashLineupArtistReject: plan writes nothing, a follow blocks everything, apply only sets status and deletes nothing", async () => {
+    const { run, TARGETS } = await import("./slashLineupArtistReject");
+    await admin.query("DELETE FROM event_artists; DELETE FROM events; DELETE FROM alert_subscribers; DELETE FROM artists");
+    await addEvent("past", "Old night", ["x"]);
+    for (const t of TARGETS) {
+      await admin.query(`INSERT INTO artists (id, display_name, name_key, status) VALUES ($1, $2, $3, 'auto')`, [t.id, t.displayName, t.displayName.toLowerCase()]);
+      await admin.query(
+        `INSERT INTO event_artists (event_id, name_key, artist_id, lineup_entry, display_name, confidence, reason, visible_since) VALUES ('past', $1, $2, $3, $3, 'high', 'distinctive name', now())`,
+        [t.displayName.toLowerCase(), t.id, t.displayName],
+      );
+    }
+    await admin.query(`INSERT INTO artists (id, display_name, name_key, status) VALUES ('art_vera', 'VE/RA', 've/ra', 'auto')`);
+    const statuses = async () => (await admin.query("SELECT id, status FROM artists ORDER BY id")).rows;
+    const before = await statuses();
+    const client = () => new Client({ host: dir, port: PORT, user: "postgres", database: "postgres" });
+
+    const c1 = client();
+    await c1.connect();
+    expect(await run(c1, "plan")).toEqual({ written: 0, blocked: 0 });
+    await c1.end();
+    expect(await statuses()).toEqual(before);
+
+    // A pending signup's unconfirmed follow on one record blocks the whole run.
+    await admin.query(`INSERT INTO alert_subscribers (id, email, status, manage_token_hash) VALUES ('sub_p', 'p@example.test', 'pending', 'h')`);
+    await admin.query(`INSERT INTO alert_follows (subscriber_id, artist_id, active_since) VALUES ('sub_p', $1, NULL)`, [TARGETS[3].id]);
+    const c2 = client();
+    await c2.connect();
+    expect(await run(c2, "apply")).toEqual({ written: 0, blocked: 1 });
+    await c2.end();
+    expect(await statuses()).toEqual(before);
+
+    await admin.query("DELETE FROM alert_subscribers");
+    const c3 = client();
+    await c3.connect();
+    expect(await run(c3, "apply")).toEqual({ written: 8, blocked: 0 });
+    await c3.end();
+    const after = await statuses();
+    expect(after.filter((r) => r.status === "rejected").map((r) => r.id).sort()).toEqual(TARGETS.map((t) => t.id).sort());
+    expect(after.find((r) => r.id === "art_vera").status).toBe("auto");
+    expect((await admin.query("SELECT count(*)::int AS n FROM artists")).rows[0].n).toBe(9);
+    expect((await admin.query("SELECT count(*)::int AS n FROM event_artists WHERE event_id = 'past'")).rows[0].n).toBe(8);
+    expect((await appearances.listFollowableArtists()).some((a) => a.displayName.includes(" / "))).toBe(false);
+
+    // Running it again is a no-op.
+    const c4 = client();
+    await c4.connect();
+    expect(await run(c4, "apply")).toEqual({ written: 0, blocked: 0 });
+    await c4.end();
+  });
 });
