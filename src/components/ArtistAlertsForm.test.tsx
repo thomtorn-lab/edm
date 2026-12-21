@@ -63,6 +63,33 @@ describe("ArtistAlertsForm (signup)", () => {
     expect(screen.getByText("daria kolosova (request) ×")).toBeTruthy();
   });
 
+  it("Follow adds the artist, clears the search and does not open the request form", () => {
+    render(<ArtistAlertsForm mode="signup" artists={artists} />);
+    const search = screen.getByLabelText("Find artists") as HTMLInputElement;
+    fireEvent.change(search, { target: { value: "Daria Kolosova" } });
+    fireEvent.click(screen.getByRole("button", { name: "Follow" }));
+    expect(screen.getByRole("button", { name: "Remove Daria Kolosova" })).toBeTruthy();
+    expect(search.value).toBe("");
+    expect(screen.queryByLabelText("Artist name")).toBeNull();
+    expect(screen.getByRole("button", { name: "Get alerts (1)" })).toBeTruthy();
+    fireEvent.change(search, { target: { value: "aaron" } });
+    fireEvent.click(screen.getByRole("button", { name: "Follow" }));
+    expect(screen.getByRole("button", { name: "Get alerts (2)" })).toBeTruthy();
+    expect(screen.queryByLabelText("Artist name")).toBeNull();
+  });
+
+  it("does not open the request form for a search that only finds an artist already chosen", () => {
+    render(<ArtistAlertsForm mode="signup" artists={artists} />);
+    const search = screen.getByLabelText("Find artists");
+    fireEvent.change(search, { target: { value: "daria" } });
+    fireEvent.click(screen.getByRole("button", { name: "Follow" }));
+    fireEvent.change(search, { target: { value: "daria" } });
+    expect(screen.queryByRole("button", { name: "Follow" })).toBeNull();
+    expect(screen.queryByLabelText("Artist name")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Request an artist/ }));
+    expect(screen.getByLabelText("Artist name")).toBeTruthy();
+  });
+
   it("opens the request form by itself when a search finds nothing", () => {
     render(<ArtistAlertsForm mode="signup" artists={artists} />);
     fireEvent.change(screen.getByLabelText("Find artists"), { target: { value: "Nobody Known" } });
