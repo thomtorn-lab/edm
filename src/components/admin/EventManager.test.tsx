@@ -1144,3 +1144,42 @@ describe("EventManager — genre storage (2026-11-02): edits start from the show
     expect(body.patch).not.toHaveProperty("subgenres");
   });
 });
+
+describe("EventManager — search", () => {
+  afterEach(cleanup);
+
+  const events = [
+    makeEvent({ id: "e-1", title: "Kaj - Din ven i solen", artists: ["Kaj"] }),
+    makeEvent({ id: "e-2", title: "Warehouse Night", artists: ["Ben Klock"], slug: "warehouse-night-e-2" }),
+  ];
+
+  it("shows a search field and filters by title, artist and venue with the public search logic", () => {
+    render(<EventManager events={events} venues={VENUES} />);
+    const input = screen.getByPlaceholderText("Search events...");
+    expect(screen.getByText("Kaj - Din ven i solen")).toBeTruthy();
+    expect(screen.getByText("Warehouse Night")).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: "klock" } });
+    expect(screen.queryByText("Kaj - Din ven i solen")).toBeNull();
+    expect(screen.getByText("Warehouse Night")).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: "culture box" } });
+    expect(screen.getByText("Kaj - Din ven i solen")).toBeTruthy();
+    expect(screen.getByText("Warehouse Night")).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: "nothing matches this" } });
+    expect(screen.getByText("No events match your search.")).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: "" } });
+    expect(screen.getByText("Kaj - Din ven i solen")).toBeTruthy();
+    expect(screen.getByText("Warehouse Night")).toBeTruthy();
+  });
+
+  it("finds an event by its exact ID (admin only; the public search is unchanged)", () => {
+    render(<EventManager events={events} venues={VENUES} />);
+    const input = screen.getByPlaceholderText("Search events...");
+    fireEvent.change(input, { target: { value: " E-2 " } });
+    expect(screen.queryByText("Kaj - Din ven i solen")).toBeNull();
+    expect(screen.getByText("Warehouse Night")).toBeTruthy();
+  });
+});
