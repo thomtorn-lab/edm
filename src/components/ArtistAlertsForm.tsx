@@ -79,7 +79,10 @@ export default function ArtistAlertsForm(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [artists, query, selected]);
 
-  const nothingFound = query.trim().length >= 2 && matches.length === 0;
+  // "Nothing found" means no artist on the site matches, not that every match
+  // is already chosen or followed: otherwise picking the last match with
+  // Follow would open the request form as if the artist did not exist.
+  const nothingFound = useMemo(() => query.trim().length >= 2 && artistsMatching(artists, query).length === 0, [artists, query]);
   const showRequest = requestOpen || nothingFound || requestName !== "";
   const chosenCount = selected.length + requests.length;
   const [requestError, setRequestError] = useState<string | null>(null);
@@ -292,7 +295,15 @@ export default function ArtistAlertsForm(
                 <button
                   type="button"
                   className={QUIET_BUTTON}
-                  onClick={() => (props.mode === "manage" ? saveManage({ add: [a.id] }) : setSelected([...selected, a]))}
+                  onClick={() => {
+                    if (props.mode === "manage") {
+                      void saveManage({ add: [a.id] });
+                      return;
+                    }
+                    setSelected([...selected, a]);
+                    setQuery("");
+                    setRequestError(null);
+                  }}
                 >
                   Follow
                 </button>
