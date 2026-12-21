@@ -1174,4 +1174,12 @@ describe("EventManager — search", () => {
     expect(screen.getByText("Kaj - Din ven i solen")).toBeTruthy();
     expect(screen.getByText("Warehouse Night")).toBeTruthy();
   });
+
+  it("finds an event by its exact ID (admin only; the public search is unchanged)", () => {
+    render(<EventManager events={events} venues={VENUES} />);
+    const input = screen.getByPlaceholderText("Search events...");
+    fireEvent.change(input, { target: { value: " E-2 " } });
+    expect(screen.queryByText("Kaj - Din ven i solen")).toBeNull();
+    expect(screen.getByText("Warehouse Night")).toBeTruthy();
+  });
 });

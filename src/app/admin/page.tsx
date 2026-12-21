@@ -74,7 +74,26 @@ export default async function AdminPage() {
         Admin
       </h1>
 
-      <section className="mt-10">
+      <nav aria-label="Admin sections" className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
+        <a href="#all-events" className="hover:text-text-primary">All events</a>
+        <a href="#add-event" className="hover:text-text-primary">Add event from URL</a>
+        <a href="#discovery-queue" className="hover:text-text-primary">Discovery queue</a>
+        <a href="#data-quality" className="hover:text-text-primary">Data quality</a>
+        <a href="#source-health" className="hover:text-text-primary">Source health</a>
+      </nav>
+
+      <section id="all-events" className="mt-8">
+        <h2 className="text-sm font-semibold text-text-primary">All events</h2>
+        <p className="mt-1 text-xs text-text-secondary">
+          Edit, correct, hide or unhide any published event. Edited fields are protected from being
+          overwritten by a later automated sync.
+        </p>
+        <div className="mt-3">
+          <EventManager events={allEvents} venues={venues} withheldDescriptions={withheldDescriptions} />
+        </div>
+      </section>
+
+      <section id="add-event" className="mt-12">
         <h2 className="text-sm font-semibold text-text-primary">Add event from URL</h2>
         <p className="mt-1 text-xs text-text-secondary">
           Paste an official venue, promoter, RA or Facebook event URL. The system attempts best-effort
@@ -119,18 +138,7 @@ export default async function AdminPage() {
         </div>
       </section>
 
-      <section className="mt-12">
-        <h2 className="text-sm font-semibold text-text-primary">All events</h2>
-        <p className="mt-1 text-xs text-text-secondary">
-          Edit, correct, hide or unhide any published event. Edited fields are protected from being
-          overwritten by a later automated sync.
-        </p>
-        <div className="mt-3">
-          <EventManager events={allEvents} venues={venues} withheldDescriptions={withheldDescriptions} />
-        </div>
-      </section>
-
-      <section className="mt-12">
+      <section id="source-health" className="mt-12">
         <h2 className="text-sm font-semibold text-text-primary">Source health</h2>
         <p className="mt-1 text-xs text-text-secondary">
           A broken source never fails silently and is never mistaken for a venue going quiet.

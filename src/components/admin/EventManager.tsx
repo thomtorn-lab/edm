@@ -34,9 +34,12 @@ export default function EventManager({
 }) {
   const [query, setQuery] = useState("");
   // Same free-text search as the public event list (src/lib/search.ts):
-  // title, artists, venue name/aliases and shown genres. Filtering keeps the
-  // server's order.
-  const shown = query.trim() ? events.filter((event) => eventMatchesQuery(event, event.venue, query)) : events;
+  // title, artists, venue name/aliases and shown genres — plus, in admin
+  // only, an exact event ID. Filtering keeps the server's order.
+  const q = query.trim().toLowerCase();
+  const shown = q
+    ? events.filter((event) => event.id.toLowerCase() === q || eventMatchesQuery(event, event.venue, query))
+    : events;
   return (
     <>
       <input
@@ -47,7 +50,7 @@ export default function EventManager({
         aria-label="Search events"
         className="search-field mb-3 w-full rounded-full border border-border-strong bg-surface-1 px-3.5 py-1.5 text-xs text-text-primary placeholder:text-text-tertiary focus:border-text-secondary sm:w-64"
       />
-      {shown.length === 0 && query.trim() ? (
+      {shown.length === 0 && q ? (
         <p className="text-sm text-text-secondary">No events match your search.</p>
       ) : (
         <ul>
