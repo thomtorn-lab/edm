@@ -7,6 +7,7 @@ import type { AdminUnpublishReason, Venue } from "@/lib/types";
 import { copenhagenDateTimeInputToIso, formatRowDateLabel, formatTimeLabel, toCopenhagenDateTimeInput } from "@/lib/format";
 import { isValidHttpUrl } from "@/lib/urlValidation";
 import { eventGenreTags } from "@/lib/taxonomy";
+import { eventMatchesQuery } from "@/lib/search";
 import { EventFieldEditorTop, EventFieldEditorBottom } from "./EventFieldEditor";
 import EventYoutubePanel from "./EventYoutubePanel";
 import EventSoundcloudPanel from "./EventSoundcloudPanel";
@@ -31,12 +32,31 @@ export default function EventManager({
   /** Latest withheld source description per event id (getWithheldDescriptionsAdmin). */
   withheldDescriptions?: Record<string, string>;
 }) {
+  const [query, setQuery] = useState("");
+  // Same free-text search as the public event list (src/lib/search.ts):
+  // title, artists, venue name/aliases and shown genres. Filtering keeps the
+  // server's order.
+  const shown = query.trim() ? events.filter((event) => eventMatchesQuery(event, event.venue, query)) : events;
   return (
-    <ul>
-      {events.map((event) => (
-        <EventRow key={event.id} event={event} venues={venues} withheldDescription={withheldDescriptions[event.id] ?? null} />
-      ))}
-    </ul>
+    <>
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search events..."
+        aria-label="Search events"
+        className="search-field mb-3 w-full rounded-full border border-border-strong bg-surface-1 px-3.5 py-1.5 text-xs text-text-primary placeholder:text-text-tertiary focus:border-text-secondary sm:w-64"
+      />
+      {shown.length === 0 && query.trim() ? (
+        <p className="text-sm text-text-secondary">No events match your search.</p>
+      ) : (
+        <ul>
+          {shown.map((event) => (
+            <EventRow key={event.id} event={event} venues={venues} withheldDescription={withheldDescriptions[event.id] ?? null} />
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
