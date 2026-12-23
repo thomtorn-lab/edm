@@ -293,8 +293,8 @@ export function expandGenreLockGroup(fields: readonly string[]): string[] {
 /**
  * Old public filter values that name a SET of genres rather than one
  * genre. Each keeps exactly the meaning it had before the genre revision;
- * none is offered as a filter option (an active one shows as a hidden
- * option only). "ambient-experimental" also covers the legacy stored value.
+ * none is offered as a filter option (an active one is only shown so it
+ * can be removed). "ambient-experimental" also covers the legacy stored value.
  */
 export const LEGACY_GENRE_FILTERS = {
   "garage-bass": { label: "UK Garage & Dubstep", genres: ["garage", "dubstep"] },

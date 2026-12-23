@@ -16,6 +16,7 @@ import { eventMatchesQuery } from "@/lib/search";
 import {
   ADMISSION_FILTERS as ADMISSION_FILTERS_ORDER,
   EXPLORER_DATE_MODES,
+  GENRE_FILTER_ORDER,
   parseExplorerFilters,
   serializeExplorerFilters,
   updateListReturnUrl,
@@ -25,8 +26,8 @@ import {
 } from "@/lib/explorerFilters";
 import { admissionStatus } from "@/lib/freeBefore";
 import { TIME_OF_DAY_LABEL, TIME_OF_DAY_PERIODS, matchesTimeOfDay, type TimeOfDayPeriod } from "@/lib/timeOfDay";
-import { genreFilterLabel, isLegacyGenreFilter, matchesGenreSelection, type GenreFilterValue } from "@/lib/taxonomy";
-import { renderGenreOptions } from "./GenreOptions";
+import { eventMatchesGenres } from "@/lib/newsletter/genreMatching";
+import { genreFilterLabel, genresByVisualGroup, isLegacyGenreFilter, type GenreFilterValue } from "@/lib/taxonomy";
 import EventRow from "./EventRow";
 import EmptyState from "./EmptyState";
 import ArtistAlertsPrompt, { useArtistLookup } from "./ArtistAlertsPrompt";
@@ -51,6 +52,11 @@ const DATE_MODES = EXPLORER_DATE_MODES;
 
 const ADMISSION_LABEL: Record<AdmissionFilter, string> = { free: "Free Entry", "free-before": "Free Before" };
 const ADMISSION_OPTIONS = (Object.keys(ADMISSION_LABEL) as AdmissionFilter[]).map((value) => ({ value, label: ADMISSION_LABEL[value] }));
+// The public genre list: the admin's genres under the same visual headings.
+const GENRE_GROUPS = genresByVisualGroup().map(({ group, genres }) => ({
+  legend: group.label,
+  options: genres.map((g) => ({ value: g.slug as GenreFilterValue, label: g.label })),
+}));
 const TIME_OF_DAY_INFO = "Shows events happening during the selected time, including those starting earlier or ending later.";
 const TIME_OF_DAY_OPTIONS = TIME_OF_DAY_PERIODS.map((value) => ({ value, label: TIME_OF_DAY_LABEL[value] }));
 
@@ -61,7 +67,7 @@ function toggleIn<T>(list: readonly T[], value: T, order: readonly T[]): T[] {
 }
 
 /**
- * Multi-select checkbox group (Admission, Time of Day), shared by the mobile
+ * Multi-select checkbox group (Genre, Admission, Time of Day), shared by the mobile
  * Filters sheet and the desktop Filters panel. Nothing checked means no
  * filter; each box is unchecked on its own or via Clear filters.
  */
@@ -71,6 +77,7 @@ function CheckboxGroup<T extends string>({
   selected,
   onToggle,
   info,
+  dense = false,
 }: {
   legend: string;
   options: { value: T; label: string }[];
@@ -78,10 +85,17 @@ function CheckboxGroup<T extends string>({
   onToggle: (value: T) => void;
   /** Optional explanation behind a small info icon after the heading (hover, focus or tap). */
   info?: string;
+  /** Tighter rows and a subheading-style legend, for the long genre list. */
+  dense?: boolean;
 }) {
   return (
     <fieldset>
-      <legend className="relative mb-1.5 flex items-center gap-1 text-xs font-semibold text-text-secondary">
+      <legend
+        className={
+          "relative flex items-center gap-1 font-semibold " +
+          (dense ? "text-[11px] uppercase tracking-wide text-text-tertiary" : "mb-1.5 text-xs text-text-secondary")
+        }
+      >
         {legend}
         {info && (
           <Tooltip
@@ -106,12 +120,14 @@ function CheckboxGroup<T extends string>({
             <label
               key={o.value}
               className={
-                "inline-flex min-h-[2.75rem] cursor-pointer items-center gap-2 text-sm font-semibold transition-colors " +
+                "inline-flex cursor-pointer items-center gap-2 font-semibold transition-colors " +
+                (dense ? "min-h-10 text-sm leading-tight sm:min-h-7 sm:text-xs " : "min-h-[2.75rem] text-sm ") +
                 (checked ? "text-accent-strong" : "text-text-secondary hover:text-text-primary")
               }
             >
               <input
                 type="checkbox"
+                value={o.value}
                 checked={checked}
                 onChange={() => onToggle(o.value)}
                 className="h-4 w-4 shrink-0 accent-accent"
@@ -122,6 +138,87 @@ function CheckboxGroup<T extends string>({
         })}
       </div>
     </fieldset>
+  );
+}
+
+/**
+ * The genre filter (multi-select), shared by the mobile Filters sheet and
+ * the desktop Filters panel: a control that looks like the Venue select and
+ * unfolds the genre checkboxes in place, so the panel stays as compact as
+ * before until it is needed. Each box is an explicit, independent choice — a
+ * main genre matches its subgenres (matchesGenreSelection) without ticking
+ * them. Visual headings are legends only. A legacy set from an old link
+ * ("garage-bass", ...) gets a box only while it is selected, so it can be
+ * seen and removed but never newly chosen.
+ */
+function GenreFilter({
+  id,
+  selected,
+  onChange,
+  className,
+  textClassName,
+  valueClassName,
+  listClassName = "",
+}: {
+  id: string;
+  selected: GenreFilterValue[];
+  onChange: (value: GenreFilterValue[]) => void;
+  className: string;
+  textClassName: string;
+  valueClassName: string;
+  listClassName?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const label = selected.length > 0 ? selected.map(genreFilterLabel).join(", ") : "All genres";
+  const legacyOptions = selected.filter(isLegacyGenreFilter).map((value) => ({ value: value as GenreFilterValue, label: genreFilterLabel(value) }));
+  const toggle = (value: GenreFilterValue) => onChange(toggleIn(selected, value, GENRE_FILTER_ORDER));
+  return (
+    <div>
+      <span id={`${id}-label`} className="mb-1.5 block text-xs font-semibold text-text-secondary">Genre</span>
+      <button
+        id={id}
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-controls={`${id}-options`}
+        aria-labelledby={`${id}-label ${id}-value`}
+        title={label}
+        className={`flex w-full items-center gap-3 text-left ${textClassName} ${className}`}
+      >
+        <span id={`${id}-value`} className={`min-w-0 flex-1 truncate ${valueClassName}`}>{label}</span>
+        <svg
+          viewBox="0 0 9 6"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          className={`-mr-3 h-1.5 w-[9px] shrink-0 ${open ? "rotate-180" : ""} ${valueClassName}`}
+          aria-hidden="true"
+        >
+          <path d="M1 1l3.5 3.5L8 1" strokeLinecap="square" />
+        </svg>
+      </button>
+      <div id={`${id}-options`} role="group" aria-label="Genres" aria-describedby={`${id}-help`} hidden={!open}>
+        <div className="mt-2 flex items-center justify-between gap-3 text-[11px] leading-4">
+          <p id={`${id}-help`} className="text-text-tertiary">Main genres include their subgenres</p>
+          <button
+            type="button"
+            aria-pressed={selected.length === 0}
+            onClick={() => onChange([])}
+            className={"-my-2 shrink-0 py-2 font-medium " + (selected.length === 0 ? "text-text-tertiary" : "text-accent hover:text-accent-strong")}
+          >
+            All genres
+          </button>
+        </div>
+        <div className={`mt-2 flex flex-col gap-2 ${listClassName}`}>
+          {legacyOptions.length > 0 && (
+            <CheckboxGroup dense legend="From your link" options={legacyOptions} selected={selected} onToggle={toggle} />
+          )}
+          {GENRE_GROUPS.map((g) => (
+            <CheckboxGroup key={g.legend} dense legend={g.legend} options={g.options} selected={selected} onToggle={toggle} />
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -149,7 +246,7 @@ function applyFilters(
   upcoming: HomepageEvent[],
   now: Date,
   mode: Mode,
-  genre: GenreFilterValue | "all",
+  genres: GenreFilterValue[],
   venueId: string | "all",
   query: string,
   admission: readonly AdmissionFilter[],
@@ -159,7 +256,7 @@ function applyFilters(
     if (mode === "tonight" && !isTonight(e, now)) return false;
     if (mode === "weekend" && !isThisWeekend(e, now)) return false;
     if (mode === "next-weekend" && !isNextWeekend(e, now)) return false;
-    if (genre !== "all" && !matchesGenreSelection(e.subgenres, genre)) return false;
+    if (!eventMatchesGenres(e.subgenres, genres)) return false;
     if (venueId !== "all" && e.venue.id !== venueId) return false;
     if (!eventMatchesQuery(e, e.venue, query)) return false;
     if (admission.length > 0) {
@@ -314,7 +411,7 @@ function EventExplorerList({
   const searchParams = useSearchParams();
   const [initialUrlFilters] = useState(() => parseExplorerFilters(searchParams));
   const [mode, setMode] = useState<Mode>(initialUrlFilters.mode);
-  const [genre, setGenre] = useState<GenreFilterValue | "all">(initialUrlFilters.genre);
+  const [genres, setGenres] = useState<GenreFilterValue[]>(initialUrlFilters.genres ?? []);
   // The URL names a venue by slug; it only selects a venue that actually
   // has an upcoming event in this list (the same set the venue dropdown
   // offers), otherwise it's ignored like any other invalid value.
@@ -343,7 +440,7 @@ function EventExplorerList({
   // "Show N events" is tapped; closing/cancelling any other way just
   // discards them, since the next open re-seeds from the (untouched) real
   // values anyway.
-  const [draftGenre, setDraftGenre] = useState<GenreFilterValue | "all">("all");
+  const [draftGenres, setDraftGenres] = useState<GenreFilterValue[]>([]);
   const [draftVenueId, setDraftVenueId] = useState<string | "all">("all");
   const [draftAdmission, setDraftAdmission] = useState<AdmissionFilter[]>([]);
   const [draftTimeOfDay, setDraftTimeOfDay] = useState<TimeOfDayPeriod[]>([]);
@@ -527,8 +624,8 @@ function EventExplorerList({
   }, [upcoming]);
 
   const filtered = useMemo(
-    () => applyFilters(upcoming, now, mode, genre, venueId, query, admission, timeOfDay),
-    [upcoming, now, mode, genre, venueId, query, admission, timeOfDay]
+    () => applyFilters(upcoming, now, mode, genres, venueId, query, admission, timeOfDay),
+    [upcoming, now, mode, genres, venueId, query, admission, timeOfDay]
   );
 
   const groups = useMemo(() => groupByMonth(filtered), [filtered]);
@@ -550,12 +647,12 @@ function EventExplorerList({
   // reconciliation must stay completely untouched while the sheet is open,
   // reacting only once the draft is actually committed on tap.
   const draftFiltered = useMemo(
-    () => applyFilters(upcoming, now, mode, draftGenre, draftVenueId, query, draftAdmission, draftTimeOfDay),
-    [upcoming, now, mode, draftGenre, draftVenueId, query, draftAdmission, draftTimeOfDay]
+    () => applyFilters(upcoming, now, mode, draftGenres, draftVenueId, query, draftAdmission, draftTimeOfDay),
+    [upcoming, now, mode, draftGenres, draftVenueId, query, draftAdmission, draftTimeOfDay]
   );
 
   const hasActiveFilters =
-    mode !== "all" || genre !== "all" || venueId !== "all" || query.trim() !== "" || admission.length > 0 || timeOfDay.length > 0;
+    mode !== "all" || genres.length > 0 || venueId !== "all" || query.trim() !== "" || admission.length > 0 || timeOfDay.length > 0;
 
   // Empty search result (2026-12-07). Upcoming events the search text alone
   // matches, ignoring every other filter: if the list is empty but this is
@@ -563,7 +660,7 @@ function EventExplorerList({
   // while the list is empty.
   const trimmedQuery = query.trim();
   const searchOnlyCount = useMemo(
-    () => (filtered.length === 0 && trimmedQuery !== "" ? applyFilters(upcoming, now, "all", "all", "all", trimmedQuery, [], []).length : 0),
+    () => (filtered.length === 0 && trimmedQuery !== "" ? applyFilters(upcoming, now, "all", [], "all", trimmedQuery, [], []).length : 0),
     [filtered.length, trimmedQuery, upcoming, now]
   );
   // Nothing upcoming matches the search at all: ask whether it names an artist.
@@ -572,13 +669,13 @@ function EventExplorerList({
 
   // The committed filter values as one comparable key — see its use in the
   // month reconciliation effect below.
-  const filterKey = JSON.stringify([mode, genre, venueId, query, admission, timeOfDay]);
+  const filterKey = JSON.stringify([mode, genres, venueId, query, admission, timeOfDay]);
   const lastFilterKeyRef = useRef(filterKey);
 
   // The current list URL ("/" or "/?when=…&q=…"), mirrored from the
   // committed filter state — never the mobile drawer's uncommitted drafts.
   const venueSlug = venueId === "all" ? null : (upcoming.find((e) => e.venue.id === venueId)?.venue.slug ?? null);
-  const listSearch = serializeExplorerFilters({ mode, genre, venueSlug, query, admission, timeOfDay });
+  const listSearch = serializeExplorerFilters({ mode, genres, venueSlug, query, admission, timeOfDay });
   const listUrl = listSearch ? `/?${listSearch}` : "/";
 
   // Reports the committed filters to the EventExplorer wrapper, which
@@ -596,12 +693,12 @@ function EventExplorerList({
   // nothing is fetched. Query keys this list doesn't own (utm_* etc.) and
   // the #month-… hash are carried over unchanged.
   useEffect(() => {
-    const search = serializeExplorerFilters({ mode, genre, venueSlug, query, admission, timeOfDay }, window.location.search);
+    const search = serializeExplorerFilters({ mode, genres, venueSlug, query, admission, timeOfDay }, window.location.search);
     const current = window.location.search.replace(/^\?/, "");
     if (search === current) return;
     const url = `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`;
     window.history.replaceState(null, "", url);
-  }, [mode, genre, venueSlug, query, admission, timeOfDay]);
+  }, [mode, genres, venueSlug, query, admission, timeOfDay]);
 
   // Keeps an existing "← All events" record pointing at this list's
   // CURRENT view: after back from an event and a filter change, the list's
@@ -919,14 +1016,14 @@ function EventExplorerList({
   }, [groups]);
 
   const activeDrawerFilterCount =
-    (genre !== "all" ? 1 : 0) + (venueId !== "all" ? 1 : 0) + admission.length + timeOfDay.length;
+    genres.length + (venueId !== "all" ? 1 : 0) + admission.length + timeOfDay.length;
   const draftDrawerFilterCount =
-    (draftGenre !== "all" ? 1 : 0) + (draftVenueId !== "all" ? 1 : 0) + draftAdmission.length + draftTimeOfDay.length;
+    draftGenres.length + (draftVenueId !== "all" ? 1 : 0) + draftAdmission.length + draftTimeOfDay.length;
 
   /** Drops every filter but the search ("Show N events" in the empty state). */
   function clearFiltersKeepSearch() {
     setMode("all");
-    setGenre("all");
+    setGenres([]);
     setUnknownGenre(null);
     setVenueId("all");
     setAdmission([]);
@@ -935,7 +1032,7 @@ function EventExplorerList({
 
   function clearFilters() {
     setMode("all");
-    setGenre("all");
+    setGenres([]);
     setUnknownGenre(null);
     setVenueId("all");
     setQuery("");
@@ -990,7 +1087,7 @@ function EventExplorerList({
   // stale draft from a previous open-without-applying session never leaks
   // into a new one.
   function openMobileFilters() {
-    setDraftGenre(genre);
+    setDraftGenres(genres);
     setDraftVenueId(venueId);
     setDraftAdmission(admission);
     setDraftTimeOfDay(timeOfDay);
@@ -1003,48 +1100,17 @@ function EventExplorerList({
   // ever happens once the sheet is already closing, never while it's still
   // open and covering/scroll-locking the page underneath.
   function applyMobileFilters() {
-    if (draftGenre !== genre) changeGenre(draftGenre);
+    if (draftGenres.join() !== genres.join()) changeGenres(draftGenres);
     setVenueId(draftVenueId);
     setAdmission(draftAdmission);
     setTimeOfDay(draftTimeOfDay);
     setMobileFiltersOpen(false);
   }
 
-  // Options are exactly the admin's genre list, under the same visual
-  // headings (renderGenreOptions). Selecting a main genre (Techno, House, ...)
-  // also shows its subgenres; every other option is exact — see
-  // matchesGenreSelection. A legacy set from an old link ("garage-bass",
-  // "hardstyle-hardcore", "ambient-experimental") gets a hidden option only
-  // while it is the selected value, so the select shows what is applied
-  // without offering the set as a choice.
-  const genreOptions = (selected: GenreFilterValue | "all") => (
-    <>
-      <option value="all">All genres</option>
-      {isLegacyGenreFilter(selected) && (
-        <option value={selected} hidden>{genreFilterLabel(selected)}</option>
-      )}
-      {renderGenreOptions()}
-    </>
-  );
-
-  function changeGenre(value: GenreFilterValue | "all") {
-    setGenre(value);
+  function changeGenres(value: GenreFilterValue[]) {
+    setGenres(value);
     setUnknownGenre(null);
   }
-
-  const genreSelect = (id: string, wrapperClassName?: string) => (
-    <FilterSelect
-      id={id}
-      wrapperClassName={wrapperClassName}
-      value={genre}
-      onChange={(e) => changeGenre(e.target.value as GenreFilterValue | "all")}
-      className={selectClasses(genre !== "all")}
-      textClassName={selectTextClasses}
-      valueClassName={selectValueClasses(genre !== "all")}
-    >
-      {genreOptions(genre)}
-    </FilterSelect>
-  );
 
   const venueSelect = (id: string, wrapperClassName?: string) => (
     <FilterSelect
@@ -1178,10 +1244,16 @@ function EventExplorerList({
                 className="absolute left-0 top-full z-40 mt-2 w-[22rem] rounded border border-border bg-surface-1 p-4 shadow-2xl"
               >
                 <div className="flex flex-col gap-4">
-                  <div>
-                    <label htmlFor="genre-filter" className="mb-1.5 block text-xs font-semibold text-text-secondary">Genre</label>
-                    {genreSelect("genre-filter", "w-full")}
-                  </div>
+                  <GenreFilter
+                    id="genre-filter"
+                    selected={genres}
+                    onChange={changeGenres}
+                    className={selectClasses(genres.length > 0)}
+                    textClassName={selectTextClasses}
+                    valueClassName={genres.length > 0 ? "text-accent-strong" : ""}
+                    // 31rem: the rest of the panel plus the sticky bar above it, so the whole panel fits the viewport.
+                    listClassName="max-h-[clamp(7rem,100dvh_-_31rem,14rem)] overflow-y-auto overscroll-contain"
+                  />
                   <div>
                     <label htmlFor="venue-filter" className="mb-1.5 block text-xs font-semibold text-text-secondary">Venue</label>
                     {venueSelect("venue-filter", "w-full")}
@@ -1266,8 +1338,10 @@ function EventExplorerList({
           className="mx-auto mt-3 flex max-w-6xl items-start justify-between gap-3 px-4 text-xs text-text-secondary sm:px-6"
         >
           <p>
-            The genre &ldquo;{unknownGenre}&rdquo; from this link isn&rsquo;t recognised, so all genres are shown.
-            Pick a genre from the Genre filter to narrow the list.
+            The genre &ldquo;{unknownGenre}&rdquo; from this link isn&rsquo;t recognised, so{" "}
+            {genres.length > 0
+              ? "it was left out. The other genres from the link still apply."
+              : "all genres are shown. Pick a genre from the Genre filter to narrow the list."}
           </p>
           <button
             type="button"
@@ -1312,24 +1386,16 @@ function EventExplorerList({
 
             <div className="flex-1 overflow-y-auto px-4 pb-4">
               <div className="flex flex-col gap-4">
-                <div>
-                  <label htmlFor="genre-filter-mobile" className="mb-1.5 block text-xs font-semibold text-text-secondary">
-                    Genre
-                  </label>
-                  {/* text-base, not text-sm — same iOS auto-zoom fix as the
-                      mobile search input above. */}
-                  <FilterSelect
-                    id="genre-filter-mobile"
-                    value={draftGenre}
-                    onChange={(e) => setDraftGenre(e.target.value as GenreFilterValue | "all")}
-                    className={sheetSelectClasses}
-                    textClassName={sheetSelectTextClasses}
-                    valueClassName="text-text-primary"
-                    wrapperClassName="w-full"
-                  >
-                    {genreOptions(draftGenre)}
-                  </FilterSelect>
-                </div>
+                {/* text-base, not text-sm — same iOS auto-zoom fix as the
+                    mobile search input above. */}
+                <GenreFilter
+                  id="genre-filter-mobile"
+                  selected={draftGenres}
+                  onChange={setDraftGenres}
+                  className={sheetSelectClasses}
+                  textClassName={sheetSelectTextClasses}
+                  valueClassName="text-text-primary"
+                />
 
                 <div>
                   <label htmlFor="venue-filter-mobile" className="mb-1.5 block text-xs font-semibold text-text-secondary">
@@ -1373,7 +1439,7 @@ function EventExplorerList({
                 <button
                   type="button"
                   onClick={() => {
-                    setDraftGenre("all");
+                    setDraftGenres([]);
                     setDraftVenueId("all");
                     setDraftAdmission([]);
                     setDraftTimeOfDay([]);

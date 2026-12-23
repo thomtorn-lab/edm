@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { checkedGenres, genreBoxes, pickOnlyGenre } from "./genreFilterTestHelpers";
 import EventExplorer from "./EventExplorer";
 import type { EventWithVenue } from "@/lib/queries";
 import { GENRES, type GenreSlug } from "@/lib/taxonomy";
@@ -324,8 +325,8 @@ describe("EventExplorer — Filters button active state (Round 15)", () => {
   it("turns purple (reusing the existing accent token) with only Genre active, and the Genre select itself picks up the same accent", () => {
     render(<EventExplorer events={[EVENT_A, EVENT_B]} serverNow="2026-08-01T12:00:00.000Z" />);
     vi.runOnlyPendingTimers();
-    const genreSelect = screen.getByLabelText("Genre") as HTMLSelectElement;
-    selectSecondOption(genreSelect);
+    const genreControl = screen.getByLabelText("Genre");
+    pickOnlyGenre("techno");
     const btn = filtersButton();
     expect(btn.textContent).toBe("Filters · 1");
     expect(btn.className).toContain("border-accent");
@@ -335,8 +336,8 @@ describe("EventExplorer — Filters button active state (Round 15)", () => {
     // Desktop has no single wrapping "Filters" control — the Genre/Venue
     // selects themselves are the desktop equivalent, so each carries the
     // same active-state accent individually when it has a real selection.
-    expect(genreSelect.className).toContain("border-accent");
-    expect(genreSelect.className).toContain("text-accent-strong");
+    expect(genreControl.className).toContain("border-accent");
+    expect(genreControl.className).toContain("text-accent-strong");
     const venueSelect = screen.getByLabelText("Venue") as HTMLSelectElement;
     expect(venueSelect.className).not.toContain("border-accent");
   });
@@ -352,38 +353,38 @@ describe("EventExplorer — Filters button active state (Round 15)", () => {
     expect(btn.getAttribute("aria-pressed")).toBe("true");
     expect(venueSelect.className).toContain("border-accent");
     expect(venueSelect.className).toContain("text-accent-strong");
-    const genreSelect = screen.getByLabelText("Genre") as HTMLSelectElement;
-    expect(genreSelect.className).not.toContain("border-accent");
+    const genreControl = screen.getByLabelText("Genre");
+    expect(genreControl.className).not.toContain("border-accent");
   });
 
   it("stays purple with both Genre and Venue active, reflecting the count, and both selects carry the accent", () => {
     render(<EventExplorer events={[EVENT_A, EVENT_B]} serverNow="2026-08-01T12:00:00.000Z" />);
     vi.runOnlyPendingTimers();
-    const genreSelect = screen.getByLabelText("Genre") as HTMLSelectElement;
+    const genreControl = screen.getByLabelText("Genre");
     const venueSelect = screen.getByLabelText("Venue") as HTMLSelectElement;
-    selectSecondOption(genreSelect);
+    pickOnlyGenre("techno");
     selectSecondOption(venueSelect);
     const btn = filtersButton();
     expect(btn.textContent).toBe("Filters · 2");
     expect(btn.className).toContain("border-accent");
-    expect(genreSelect.className).toContain("border-accent");
+    expect(genreControl.className).toContain("border-accent");
     expect(venueSelect.className).toContain("border-accent");
   });
 
   it("returns to neutral once Genre and Venue are cleared back to 'all', including the selects themselves", () => {
     render(<EventExplorer events={[EVENT_A, EVENT_B]} serverNow="2026-08-01T12:00:00.000Z" />);
     vi.runOnlyPendingTimers();
-    const genreSelect = screen.getByLabelText("Genre") as HTMLSelectElement;
+    const genreControl = screen.getByLabelText("Genre");
     const venueSelect = screen.getByLabelText("Venue") as HTMLSelectElement;
-    selectSecondOption(genreSelect);
+    pickOnlyGenre("techno");
     selectSecondOption(venueSelect);
-    fireEvent.change(genreSelect, { target: { value: "all" } });
+    pickOnlyGenre("all");
     fireEvent.change(venueSelect, { target: { value: "all" } });
     const btn = filtersButton();
     expect(btn.textContent).toBe("Filters");
     expect(btn.className).not.toContain("border-accent");
     expect(btn.getAttribute("aria-pressed")).toBe("false");
-    expect(genreSelect.className).not.toContain("border-accent");
+    expect(genreControl.className).not.toContain("border-accent");
     expect(venueSelect.className).not.toContain("border-accent");
   });
 });
@@ -414,8 +415,7 @@ describe("EventExplorer — genre display integrity + filter inheritance (2026-0
   const ALL_EVENTS = [DEEP_HOUSE_EVENT, MELODIC_TECHNO_EVENT, INDUSTRIAL_EVENT, TRANCE_EVENT];
 
   function selectGenre(value: string) {
-    const genreSelect = screen.getByLabelText("Genre") as HTMLSelectElement;
-    fireEvent.change(genreSelect, { target: { value } });
+    pickOnlyGenre(value);
   }
 
   // Several genre labels used below ("House", "Techno", "Hard Techno",
@@ -425,7 +425,7 @@ describe("EventExplorer — genre display integrity + filter inheritance (2026-0
   // list — these helpers exclude <option> elements (and FilterSelect's
   // visible copy of the selected one, [data-select-value]) so assertions only
   // see real event-card content.
-  const ignoreOptions = { ignore: "option, [data-select-value], script, style, [data-mobile-only], [data-mobile-only] *" };
+  const ignoreOptions = { ignore: "option, [data-select-value], #genre-filter *, #genre-filter-options *, script, style, [data-mobile-only], [data-mobile-only] *" };
   const cardText = (text: string) => screen.getByText(text, ignoreOptions);
   const queryCardText = (text: string) => screen.queryByText(text, ignoreOptions);
   const allCardText = (text: string) => screen.getAllByText(text, ignoreOptions);
@@ -527,20 +527,21 @@ describe("EventExplorer — genre display integrity + filter inheritance (2026-0
     expect(GENRES).toHaveLength(27);
     for (const g of GENRES) {
       selectGenre(g.slug);
+      // Read once per genre: every listed event links to its own page.
+      const listed = new Set(Array.from(document.querySelectorAll('li a[href^="/events/"]'), (a) => a.getAttribute("href")));
       for (const other of GENRES) {
-        const shown = queryCardText(`Night of ${other.slug}`) !== null;
+        const shown = listed.has(`/events/evt-${other.slug}`);
         expect(shown, `${g.slug} filter, ${other.slug} event`).toBe(other.slug === g.slug || other.parent === g.slug);
       }
     }
     // 27 genre filters × a re-render each; since the 2026-11-24 mobile redesign
     // every row also renders its mobile layout, so this heavy test needs more
-    // than the 5s default (≈6s locally, was ≈2.6s).
+    // than the 5s default.
   }, 15_000);
 
-  it("the drawn selected label (FilterSelect overlay) shows the chosen genre — grouped options included, not the 'All genres' fallback", () => {
+  it("the genre control's label shows the chosen genre — grouped options included, not the 'All genres' fallback", () => {
     render(<EventExplorer events={ALL_EVENTS} serverNow="2026-08-01T12:00:00.000Z" />);
-    const select = screen.getByLabelText("Genre") as HTMLSelectElement;
-    const shownLabel = () => select.parentElement!.querySelector("[data-select-value]")!.textContent;
+    const shownLabel = () => screen.getByLabelText("Genre").textContent;
     expect(shownLabel()).toBe("All genres");
     selectGenre("techno");
     expect(shownLabel()).toBe("Techno");
@@ -550,11 +551,12 @@ describe("EventExplorer — genre display integrity + filter inheritance (2026-0
 
   it("the genre options sit under the visual group headings, which are never selectable values", () => {
     render(<EventExplorer events={ALL_EVENTS} serverNow="2026-08-01T12:00:00.000Z" />);
-    const select = screen.getByLabelText("Genre") as HTMLSelectElement;
-    const groups = Array.from(select.querySelectorAll("optgroup"));
-    expect(groups.map((g) => g.label)).toEqual(["Techno", "House & Disco", "Trance", "Bass & Breaks", "Hard Dance", "Electro & Experimental", "Other"]);
-    expect(Array.from(groups[3].querySelectorAll("option")).map((o) => o.textContent)).toEqual(["Drum & Bass", "Jungle", "Breakbeat", "UK Garage", "Dubstep"]);
-    expect(Array.from(groups[4].querySelectorAll("option")).map((o) => o.textContent)).toEqual(["Hardstyle", "Rawstyle", "Hardcore"]);
+    const groups = Array.from(document.querySelectorAll("#genre-filter-options fieldset"));
+    const labels = (group: Element) => Array.from(group.querySelectorAll("label")).map((l) => l.textContent);
+    expect(groups.map((g) => g.querySelector("legend")!.textContent)).toEqual(["Techno", "House & Disco", "Trance", "Bass & Breaks", "Hard Dance", "Electro & Experimental", "Other"]);
+    expect(document.querySelectorAll("#genre-filter-options legend input, #genre-filter-options legend button")).toHaveLength(0);
+    expect(labels(groups[3])).toEqual(["Drum & Bass", "Jungle", "Breakbeat", "UK Garage", "Dubstep"]);
+    expect(labels(groups[4])).toEqual(["Hardstyle", "Rawstyle", "Hardcore"]);
   });
 
   it("an event tagged with an unrelated genre (Trance) is unaffected by the Techno/House filter change", () => {
@@ -583,9 +585,7 @@ describe("EventExplorer — genre display integrity + filter inheritance (2026-0
   // EventRow.tsx's `genres.map((g) => g.shortLabel).join(" · ")`.
   it("the genre filter offers exactly the admin genre list, in the same order", () => {
     render(<EventExplorer events={ALL_EVENTS} serverNow="2026-08-01T12:00:00.000Z" />);
-    const genreSelect = screen.getByLabelText("Genre") as HTMLSelectElement;
-    const values = Array.from(genreSelect.options).map((o) => o.value);
-    expect(values).toEqual(["all", ...GENRES.map((g) => g.slug)]);
+    expect(genreBoxes().map((b) => b.value)).toEqual(GENRES.map((g) => g.slug));
   });
 
   it("a precise subgenre filter (Deep House) shows only events tagged with it", () => {
@@ -637,9 +637,9 @@ describe("EventExplorer — Genre/Venue and Search focus treatment (Round 16)", 
   it("Genre and Venue selects carry the accent-select hook that neutralizes the sitewide purple focus-visible ring", () => {
     render(<EventExplorer events={[EVENT_A, EVENT_B]} serverNow="2026-08-01T12:00:00.000Z" />);
     vi.runOnlyPendingTimers();
-    const genreSelect = screen.getByLabelText("Genre") as HTMLSelectElement;
+    const genreControl = screen.getByLabelText("Genre");
     const venueSelect = screen.getByLabelText("Venue") as HTMLSelectElement;
-    expect(genreSelect.className).toContain("accent-select");
+    expect(genreControl.className).toContain("accent-select");
     expect(venueSelect.className).toContain("accent-select");
   });
 
@@ -684,11 +684,11 @@ describe("EventExplorer — mobile iOS auto-zoom fix (2026-09-12): mobile text i
     vi.runOnlyPendingTimers();
     openMobileDrawer();
 
-    const genreSelect = document.getElementById("genre-filter-mobile") as HTMLSelectElement;
+    const genreControl = document.getElementById("genre-filter-mobile") as HTMLElement;
     const venueSelect = document.getElementById("venue-filter-mobile") as HTMLSelectElement;
 
-    expect(genreSelect.className).toContain("text-base");
-    expect(genreSelect.className).not.toMatch(/\btext-sm\b/);
+    expect(genreControl.className).toContain("text-base");
+    expect(genreControl.className).not.toMatch(/\btext-sm\b/);
     expect(venueSelect.className).toContain("text-base");
     expect(venueSelect.className).not.toMatch(/\btext-sm\b/);
   });
@@ -698,11 +698,11 @@ describe("EventExplorer — mobile iOS auto-zoom fix (2026-09-12): mobile text i
     vi.runOnlyPendingTimers();
 
     const desktopSearch = screen.getByPlaceholderText("Search events, artists, venues");
-    const genreSelect = screen.getByLabelText("Genre") as HTMLSelectElement;
+    const genreControl = screen.getByLabelText("Genre");
     const venueSelect = screen.getByLabelText("Venue") as HTMLSelectElement;
 
     expect(desktopSearch.className).toContain("text-xs");
-    expect(genreSelect.className).toContain("text-xs");
+    expect(genreControl.className).toContain("text-xs");
     expect(venueSelect.className).toContain("text-xs");
   });
 });
@@ -882,8 +882,7 @@ describe("EventExplorer — filter + month-navigation context behavior (2026-09-
   afterEach(cleanup);
 
   function selectGenre(value: string) {
-    const genreSelect = screen.getByLabelText("Genre") as HTMLSelectElement;
-    fireEvent.change(genreSelect, { target: { value } });
+    pickOnlyGenre(value);
   }
 
   function activeMonthLabel(): string {
@@ -1294,11 +1293,8 @@ describe("EventExplorer — filter + month-navigation context behavior (2026-09-
     function openMobileDrawer() {
       fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
     }
-    function mobileGenreSelect(): HTMLSelectElement {
-      return document.getElementById("genre-filter-mobile") as HTMLSelectElement;
-    }
     function selectMobileGenre(value: string) {
-      fireEvent.change(mobileGenreSelect(), { target: { value } });
+      pickOnlyGenre(value, "genre-filter-mobile");
     }
     function tapShowEvents() {
       fireEvent.click(screen.getByRole("button", { name: /^Show/ }));
@@ -1353,7 +1349,7 @@ describe("EventExplorer — filter + month-navigation context behavior (2026-09-
       expect(activeMonthLabel()).toBe("Nov");
 
       openMobileDrawer();
-      expect(mobileGenreSelect().value).toBe("all");
+      expect(checkedGenres("genre-filter-mobile")).toEqual([]);
     });
 
     it("4. FILTER ORIGIN: filtering from November to the calendar-closest match (October) leaves the origin captured as November, not overwritten by the temporary move", () => {
@@ -1628,11 +1624,8 @@ describe("EventExplorer — filter + month-navigation context behavior (2026-09-
     function openMobileDrawer() {
       fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
     }
-    function mobileGenreSelect(): HTMLSelectElement {
-      return document.getElementById("genre-filter-mobile") as HTMLSelectElement;
-    }
     function selectMobileGenre(value: string) {
-      fireEvent.change(mobileGenreSelect(), { target: { value } });
+      pickOnlyGenre(value, "genre-filter-mobile");
     }
     function tapShowEvents() {
       fireEvent.click(screen.getByRole("button", { name: /^Show/ }));
@@ -1711,11 +1704,8 @@ describe("EventExplorer — filter + month-navigation context behavior (2026-09-
     function openMobileDrawer() {
       fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
     }
-    function mobileGenreSelect(): HTMLSelectElement {
-      return document.getElementById("genre-filter-mobile") as HTMLSelectElement;
-    }
     function selectMobileGenre(value: string) {
-      fireEvent.change(mobileGenreSelect(), { target: { value } });
+      pickOnlyGenre(value, "genre-filter-mobile");
     }
     function tapShowEvents() {
       fireEvent.click(screen.getByRole("button", { name: /^Show/ }));

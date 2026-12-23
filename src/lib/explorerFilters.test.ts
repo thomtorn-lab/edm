@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_EXPLORER_URL_FILTERS,
+  GENRE_FILTER_ORDER,
   LIST_RETURN_MAX_AGE_MS,
   isSafeListUrl,
   parseExplorerFilters,
@@ -19,7 +20,7 @@ describe("parseExplorerFilters", () => {
   it("reads every supported filter", () => {
     expect(parse("when=weekend&genre=house&venue=culture-box&q=tim%20andresen")).toEqual({
       mode: "weekend",
-      genre: "house",
+      genres: ["house"],
       venueSlug: "culture-box",
       query: "tim andresen",
     });
@@ -34,7 +35,6 @@ describe("parseExplorerFilters", () => {
   it("ignores invalid values instead of failing — the rest of the view still applies", () => {
     expect(parse("when=yesterday&genre=polka&venue=Not%20A%20Slug&q=x")).toEqual({
       mode: "all",
-      genre: "all",
       venueSlug: null,
       query: "x",
       unknownGenre: "polka",
@@ -43,7 +43,7 @@ describe("parseExplorerFilters", () => {
 
   it("reports an unknown genre instead of silently dropping it, and never writes it back to the URL", () => {
     const filters = parse("genre=Polka&when=weekend");
-    expect(filters.genre).toBe("all");
+    expect(filters.genres).toBeUndefined();
     expect(filters.unknownGenre).toBe("Polka");
     expect(serializeExplorerFilters(filters)).toBe("when=weekend");
     expect(parse("genre=all").unknownGenre).toBeUndefined();
@@ -51,15 +51,42 @@ describe("parseExplorerFilters", () => {
   });
 
   it("keeps the two legacy group links working, and round-trips them", () => {
-    expect(parse("genre=garage-bass").genre).toBe("garage-bass");
-    expect(parse("genre=hardstyle-hardcore").genre).toBe("hardstyle-hardcore");
+    expect(parse("genre=garage-bass").genres).toEqual(["garage-bass"]);
+    expect(parse("genre=hardstyle-hardcore").genres).toEqual(["hardstyle-hardcore"]);
     expect(parse("genre=garage-bass").unknownGenre).toBeUndefined();
     expect(serializeExplorerFilters(parse("genre=hardstyle-hardcore"))).toBe("genre=hardstyle-hardcore");
   });
 
   it("accepts every admin genre, including precise subgenres", () => {
-    expect(parse("genre=deep-house").genre).toBe("deep-house");
-    expect(parse("genre=industrial").genre).toBe("industrial");
+    expect(parse("genre=deep-house").genres).toEqual(["deep-house"]);
+    expect(parse("genre=industrial").genres).toEqual(["industrial"]);
+  });
+
+  it("reads several genres — main genres and subgenres alike — in one canonical order, each once", () => {
+    const filters = parse("genre=disco,deep-house,techno,hard-techno,techno");
+    expect(filters.genres).toEqual(["techno", "hard-techno", "deep-house", "disco"]);
+    expect(filters.unknownGenre).toBeUndefined();
+    expect(serializeExplorerFilters(filters)).toBe("genre=techno%2Chard-techno%2Cdeep-house%2Cdisco");
+    expect(parse(serializeExplorerFilters(filters))).toEqual(filters);
+  });
+
+  it("keeps the recognised genres of a partly unknown list and reports the rest", () => {
+    const filters = parse("genre=polka,techno,all,,schlager");
+    expect(filters.genres).toEqual(["techno"]);
+    expect(filters.unknownGenre).toBe("polka, schlager");
+    expect(serializeExplorerFilters(filters)).toBe("genre=techno");
+  });
+
+  it("combines aliases and legacy sets with other genres", () => {
+    const filters = parse("genre=house,garage,garage-bass");
+    expect(filters.genres).toEqual(["garage-bass", "house", "garage"]);
+    expect(serializeExplorerFilters(filters)).toBe("genre=garage-bass%2Chouse%2Cuk-garage");
+  });
+
+  it("every genre selected at once still round-trips and fits a list-return URL", () => {
+    const search = serializeExplorerFilters({ ...DEFAULT_EXPLORER_URL_FILTERS, genres: [...GENRE_FILTER_ORDER] });
+    expect(parse(search).genres).toEqual(GENRE_FILTER_ORDER);
+    expect(isSafeListUrl(`/?${search}`)).toBe(true);
   });
 
   it("caps an absurdly long search query", () => {
@@ -74,7 +101,7 @@ describe("serializeExplorerFilters", () => {
 
   it("writes the filters in a fixed order", () => {
     expect(
-      serializeExplorerFilters({ mode: "weekend", genre: "house", venueSlug: "culture-box", query: "tim andresen" }),
+      serializeExplorerFilters({ mode: "weekend", genres: ["house"], venueSlug: "culture-box", query: "tim andresen" }),
     ).toBe("when=weekend&genre=house&venue=culture-box&q=tim+andresen");
   });
 
@@ -86,14 +113,14 @@ describe("serializeExplorerFilters", () => {
   it("keeps query keys it doesn't own (e.g. campaign tracking) and replaces the ones it does", () => {
     expect(
       serializeExplorerFilters(
-        { ...DEFAULT_EXPLORER_URL_FILTERS, genre: "techno" },
+        { ...DEFAULT_EXPLORER_URL_FILTERS, genres: ["techno"] },
         "?utm_source=newsletter&genre=house&q=old",
       ),
     ).toBe("utm_source=newsletter&genre=techno");
   });
 
   it("round-trips through parse", () => {
-    const filters = { mode: "next-weekend" as const, genre: "drum-and-bass" as const, venueSlug: "kb18", query: "æøå & co" };
+    const filters = { mode: "next-weekend" as const, genres: ["drum-and-bass" as const], venueSlug: "kb18", query: "æøå & co" };
     expect(parseExplorerFilters(new URLSearchParams(serializeExplorerFilters(filters)))).toEqual(filters);
   });
 });
