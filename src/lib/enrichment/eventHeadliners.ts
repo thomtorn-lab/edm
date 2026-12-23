@@ -163,7 +163,7 @@ export function splitDescription(description: string | null, artists: string[]):
         rooms.push({ room: lines[0], artists: [] });
         continue;
       }
-      const names = lines[1].split(/\s*,\s*/).filter(Boolean);
+      const names = lines[1].split(/\s*,\s*|\s+b2b\s+/i).filter(Boolean);
       if (names.length > 0 && names.every((n) => lineup.has(fold(n)))) {
         rooms.push({ room: lines[0], artists: names });
         continue;

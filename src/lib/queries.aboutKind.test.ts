@@ -20,7 +20,7 @@ const chain = () => ({
 });
 vi.mock("@/db/client", () => ({ db: { select: () => chain() } }));
 
-const { getPublishedEventsWithVenue, getEventBySlugWithVenue, getEventsForVenue } = await import("./queries");
+const { getPublishedEventsWithVenue, getEventBySlugWithVenue, getEventsForVenue, getUpcomingPublishedEventsForList } = await import("./queries");
 
 const DANISH = "Den amerikanske artist WITCHZ står klar til at forvandle Pumpehuset til et univers af dybe baslinjer.";
 const PRACTICAL = "Doors open at 20:00. Cloakroom is mandatory, tickets at the door, age limit 18+ and contact info@vega.dk.";
@@ -84,5 +84,20 @@ describe("public event queries: Danish About text is not shown publicly (QA 2026
       ["pool-en", EN_PLACE, "about"],
       ["da-practical", DANISH_PRACTICAL, "practical"],
     ]);
+  });
+});
+
+describe("Culture Box B2B pairs survive a hidden About text (2026-12-23)", () => {
+  const night = () =>
+    eventRow("nye", `${DANISH}\n\nRed Box\nRYAN DANK B2B MADURA, RÓS`, { canonicalSourceId: "src-culture-box", artists: ["RYAN DANK", "MADURA", "RÓS"] });
+  it("event page, venue page and event lists read the pair from the stored text; artists stay individual", async () => {
+    for (const read of [
+      async () => (await getEventBySlugWithVenue("nye"))!,
+      async () => (await getEventsForVenue("v1"))[0],
+      async () => (await getUpcomingPublishedEventsForList(new Date("2026-11-13T12:00:00Z")))[0],
+    ]) {
+      queue = [[night()], [VENUE_ROW]];
+      expect(await read()).toMatchObject({ description: null, artists: ["RYAN DANK", "MADURA", "RÓS"], lineupEntries: ["RYAN DANK B2B MADURA", "RÓS"] });
+    }
   });
 });

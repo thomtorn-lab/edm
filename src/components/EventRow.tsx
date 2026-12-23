@@ -159,9 +159,11 @@ export default function EventRow({
   // The lineup is hidden only when every artist (b2b/vs/x entries split) is
   // already named in the title (2026-11-22) — the event page uses the same
   // rule, so a lineup is shown or hidden identically in both places.
+  // lineupEntries: the same names with Culture Box B2B pairs joined (src/lib/b2bLineup.ts).
+  const lineupEntries = event.lineupEntries ?? event.artists;
   const lineup =
     event.artists.length > 0 && !lineupDuplicatesTitle(title, event.artists)
-      ? event.artists.map((a) => formatLineupEntry(a)).join(" / ")
+      ? lineupEntries.map((a) => formatLineupEntry(a)).join(" / ")
       : "";
   // Single source of truth for this row's own event-detail URL (mobile/video
   // affordance polish, 2026-09-26) — reused by both the title link and the
@@ -174,7 +176,7 @@ export default function EventRow({
   // A lineup that is only "TBA" reads "Lineup: TBA", so it isn't mistaken for a name.
   const lineupIsTba = event.artists.length === 1 && event.artists[0].trim().toUpperCase() === "TBA";
   const mobileLineup = lineup
-    ? (lineupIsTba ? "Lineup: " : "") + event.artists.map((a) => formatLineupEntry(a, { mobile: true })).join("\u00a0/ ")
+    ? (lineupIsTba ? "Lineup: " : "") + lineupEntries.map((a) => formatLineupEntry(a, { mobile: true })).join("\u00a0/ ")
     : "";
   // Mobile actions: Tickets (primary) first, then Official Event / Source
   // (secondary) — same links, same rules as desktop, only the order differs.
