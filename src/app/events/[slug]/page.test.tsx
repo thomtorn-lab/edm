@@ -1423,3 +1423,16 @@ describe("Event detail page — link-preview metadata (shared buildShareMetadata
     expect(m.openGraph?.description).not.toMatch(/—\s+at|\s{2}/);
   });
 });
+
+describe("Event detail page — Culture Box B2B pairs (2026-12-23)", () => {
+  afterEach(cleanup);
+  it("shows the pair in the lineup without an About text, and still looks SoundCloud and video up by individual artists", async () => {
+    const artists = ["RYAN DANK", "MADURA", "ARTO", "MAX FINNEY", "RÓS"];
+    await renderPage(
+      makeEvent({ title: "CULTURE BOX NEW YEAR’S EVE", description: null, artists, lineupEntries: ["RYAN DANK B2B MADURA", "ARTO B2B MAX FINNEY", "RÓS"] }),
+    );
+    expect(screen.getByText("Ryan Dank b2b Madura / Arto b2b Max Finney / Rós")).toBeTruthy();
+    expect(getSoundcloudLinksForLineup).toHaveBeenLastCalledWith(expect.anything(), artists);
+    expect(vi.mocked(getEventYoutubePreview).mock.lastCall![0].artists).toEqual(artists);
+  });
+});

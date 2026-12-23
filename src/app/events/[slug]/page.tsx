@@ -150,7 +150,7 @@ export default async function EventDetailPage({ params }: PageProps<"/events/[sl
       </h1>
 
       {showArtistPreview && (
-        <p className="mt-3 text-lg text-text-secondary">{event.artists.map((a) => formatLineupEntry(a)).join(" / ")}</p>
+        <p className="mt-3 text-lg text-text-secondary">{(event.lineupEntries ?? event.artists).map((a) => formatLineupEntry(a)).join(" / ")}</p>
       )}
 
       {/* Core event facts plus the primary outbound actions, inside one

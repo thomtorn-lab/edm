@@ -3,6 +3,7 @@ import { genreConfidenceForEvidence } from "../classification";
 import { deterministicGenreFromText, maskLineupNamesWithGenreKeywords } from "./deterministicGenreMapping";
 import { decodeHtmlEntities, htmlToText, extractLowestDkkAmount } from "./htmlExtraction";
 import { extractLineupNames } from "./cultureBoxLineupNames";
+import { joinB2bEntries } from "../b2bLineup";
 import type { RawCandidateEvent, SourceAdapter } from "./types";
 import { acceptedLinksByCandidate, classifyLineupLinks, type LineupLinkObservation } from "./cultureBoxSoundcloudLinks";
 import type { GenreSlug } from "../taxonomy";
@@ -108,6 +109,8 @@ interface RoomBlock {
   roomName: string;
   showcaseTitle: string | null;
   artists: string[];
+  /** The same names for the title and room line only, with B2B pairs kept together ("A B2B B"). Never stored as artists. */
+  lineupEntries: string[];
   /** Every lineup anchor's text and href, for the SoundCloud profile links (see cultureBoxSoundcloudLinks.ts). */
   lineupLinks: { name: string; href: string }[];
 }
@@ -147,7 +150,13 @@ function parseRoomBlocks(articleHtml: string): { blocks: RoomBlock[]; skippedBlo
     // lineupLinks stays anchors-only: the SoundCloud completeness check counts anchors.
     const artists = extractLineupNames(pHtml);
 
-    blocks.push({ roomName, showcaseTitle, artists, lineupLinks: extractLineupLinks(pHtml) });
+    blocks.push({
+      roomName,
+      showcaseTitle,
+      artists,
+      lineupEntries: joinB2bEntries(artists, htmlToText(pHtml)),
+      lineupLinks: extractLineupLinks(pHtml),
+    });
   }
   return { blocks, skippedBlocks };
 }
@@ -233,7 +242,7 @@ export function parseCultureBoxEventsHtml(html: string, sourceUrl = CULTURE_BOX_
         room.showcaseTitle
           ? `${room.roomName}: ${room.showcaseTitle}`
           : room.artists.length > 0
-            ? `${room.roomName}: ${room.artists.join(", ")}`
+            ? `${room.roomName}: ${room.lineupEntries.join(", ")}`
             : room.roomName;
       // Both rooms routinely run the SAME night-wide showcase under one name
       // (real evidence: "Black Box: HYGGELIT SHOWCASE · Red Box: HYGGELIT
@@ -247,7 +256,7 @@ export function parseCultureBoxEventsHtml(html: string, sourceUrl = CULTURE_BOX_
       // the TITLE — the room-separated lineup breakdown in `description`
       // below is built independently and always keeps every room distinct.
       const roomIdentity = (room: RoomBlock): string | null =>
-        room.showcaseTitle ?? (room.artists.length > 0 ? room.artists.join(", ") : null);
+        room.showcaseTitle ?? (room.artists.length > 0 ? room.lineupEntries.join(", ") : null);
       const normalizeIdentity = (text: string): string =>
         text
           .normalize("NFKD")
@@ -264,7 +273,7 @@ export function parseCultureBoxEventsHtml(html: string, sourceUrl = CULTURE_BOX_
       const title = sharedIdentity ?? roomBlocks.map(roomTitle).join(" · ");
       const artists = roomBlocks.flatMap((room) => room.artists);
       const description = roomBlocks
-        .map((room) => `${room.roomName}\n${room.artists.length > 0 ? room.artists.join(", ") : "Lineup TBA"}`)
+        .map((room) => `${room.roomName}\n${room.artists.length > 0 ? room.lineupEntries.join(", ") : "Lineup TBA"}`)
         .join("\n\n");
 
       // Genre evidence: a keyword match against the venue's OWN text about a

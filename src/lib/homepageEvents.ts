@@ -41,6 +41,8 @@ export type EventRowVenue = Pick<Venue, "id" | "slug" | "name" | "address" | "al
 
 export interface EventRowEvent extends EventRowFields {
   venue: EventRowVenue;
+  /** Lineup as displayed, only when it differs from `artists` (B2B pairs joined) — see src/lib/b2bLineup.ts. */
+  lineupEntries?: string[];
   /** Set by the homepage only (VIDEO indicator) — see EventRow. */
   hasArtistPreview?: boolean;
   /** AUDIO indicator: set by every page that lists events (homepage, venue and genre pages) via getSoundcloudAvailabilityForEvents — see EventRow. */
@@ -57,7 +59,7 @@ export function toHomepageEvent(
   // Structural: a full EventRecord + Venue still fits, and so does the
   // narrower list projection the homepage now reads (ListEvent in
   // src/lib/queries.ts) — only the fields copied below are required.
-  event: EventRowFields & Pick<EventRecord, "primaryGenre"> & { venue: EventRowVenue },
+  event: EventRowFields & Pick<EventRecord, "primaryGenre"> & { venue: EventRowVenue; lineupEntries?: string[] },
   hasArtistPreview: boolean,
   hasAudioLinks = false,
 ): HomepageEvent {
@@ -67,6 +69,7 @@ export function toHomepageEvent(
     title: event.title,
     description: event.description,
     artists: event.artists,
+    ...(event.lineupEntries && { lineupEntries: event.lineupEntries }),
     startDatetime: event.startDatetime,
     endDatetime: event.endDatetime,
     subVenue: event.subVenue,

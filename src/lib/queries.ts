@@ -28,6 +28,7 @@ import { cachedVideoMeetsContentRules } from "./enrichment/youtubePreviewMatchin
 import { ADMIN_SOUNDCLOUD_SOURCE_ID, matchStoredLinksByIdentityKey, selectLineupSoundcloudLinks, selectReusedSoundcloudProfiles, withManualLinksLast } from "./soundcloudLinks";
 import { discogsCacheKey, verifiedDiscogsProfile } from "./soundcloudEvidence/discogsSoundcloud";
 import { classifyAboutText, isDanishAboutText, type AboutKind } from "./aboutContent";
+import { lineupEntriesFor } from "./b2bLineup";
 import { isPastEvent } from "./datetime";
 import { resolveEventOverride, type EventOverrideRow } from "./eventYoutubeOverride";
 import type { DiscoveryQueueItem, DiscoveryQueueStatus, EventRecord, Source, Venue } from "./types";
@@ -44,6 +45,8 @@ export interface EventWithVenue extends EventRecord {
    * src/lib/aboutContent.ts. Classified from the ORIGINAL stored text.
    */
   aboutKind?: AboutKind | null;
+  /** Set by the public queries from the stored text, only when it differs from `artists` — see src/lib/b2bLineup.ts. */
+  lineupEntries?: string[];
 }
 
 /**
@@ -166,7 +169,10 @@ async function attachVenue(eventRows: (typeof events.$inferSelect)[]): Promise<E
  * call this.
  */
 function withAboutKind(list: EventWithVenue[]): EventWithVenue[] {
-  return list.map((e) => {
+  return list.map((event) => {
+    // Read before the description may be blanked below.
+    const lineupEntries = lineupEntriesFor(event);
+    const e = lineupEntries ? { ...event, lineupEntries } : event;
     const aboutKind = classifyAboutText(e.description);
     if (aboutKind === "empty" || isDanishAboutText(e.description)) return { ...e, description: null, aboutKind: null };
     return { ...e, aboutKind };
@@ -228,7 +234,7 @@ export function upcomingCandidateCondition(now: Date): SQL {
  * per event: the EventRow fields plus primaryGenre, with the five venue
  * fields EventRow shows.
  */
-export type ListEvent = EventRowFields & { primaryGenre: GenreSlug; venue: EventRowVenue };
+export type ListEvent = EventRowFields & { primaryGenre: GenreSlug; venue: EventRowVenue; lineupEntries?: string[] };
 
 const listEventColumns = {
   id: events.id,
@@ -292,12 +298,14 @@ export async function getUpcomingPublishedEventsForList(now: Date, venueIds?: re
   for (const row of rows) {
     const venue = venueById.get(row.venueId);
     if (!venue) continue; // an event with no resolvable venue never reaches the public site
+    const lineupEntries = lineupEntriesFor(row); // from the stored description, before it may be blanked below
     result.push({
       id: row.id,
       slug: row.slug,
       title: row.title,
       description: classifyAboutText(row.description) === "empty" || isDanishAboutText(row.description) ? null : row.description,
       artists: row.artists,
+      ...(lineupEntries && { lineupEntries }),
       startDatetime: row.startDatetime.toISOString(),
       endDatetime: row.endDatetime?.toISOString() ?? null,
       subVenue: row.subVenue,
