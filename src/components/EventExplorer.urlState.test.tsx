@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import EventExplorer from "./EventExplorer";
 import type { HomepageEvent } from "@/lib/homepageEvents";
 import type { GenreSlug } from "@/lib/taxonomy";
 import { LIST_RETURN_STORAGE_KEY } from "@/lib/explorerFilters";
+import { checkedGenres, genreBox, genreBoxes, pickOnlyGenre } from "./genreFilterTestHelpers";
 
 /**
  * URL-backed homepage filters (homepage search/navigation work,
@@ -114,7 +115,7 @@ describe("EventExplorer — initial filters from the URL", () => {
     const [mobileSearch, desktopSearch] = screen.getAllByRole("searchbox") as HTMLInputElement[];
     expect(mobileSearch.value).toBe("tim");
     expect(desktopSearch.value).toBe("tim");
-    expect((document.getElementById("genre-filter") as HTMLSelectElement).value).toBe("house");
+    expect(checkedGenres()).toEqual(["house"]);
     expect((document.getElementById("venue-filter") as HTMLSelectElement).value).toBe("v-culture-box");
     for (const button of screen.getAllByRole("button", { name: "Tonight" })) {
       expect(button.getAttribute("aria-pressed")).toBe("true");
@@ -130,7 +131,7 @@ describe("EventExplorer — initial filters from the URL", () => {
   it("ignores a venue slug that has no upcoming event in the list, keeping the other filters", () => {
     renderAt("/?venue=gone-venue&genre=house");
     expect((document.getElementById("venue-filter") as HTMLSelectElement).value).toBe("all");
-    expect((document.getElementById("genre-filter") as HTMLSelectElement).value).toBe("house");
+    expect(checkedGenres()).toEqual(["house"]);
     expect(titles()).toHaveLength(2);
   });
 
@@ -199,7 +200,7 @@ describe("EventExplorer — genre links (main genres include subgenres, legacy s
   it("?genre=garage and ?genre=uk-garage both select UK Garage, and the URL is written back as uk-garage", () => {
     renderGenresAt("/?genre=garage");
     expect(listed()).toEqual(["Garage Night"]);
-    expect((document.getElementById("genre-filter") as HTMLSelectElement).value).toBe("garage");
+    expect(checkedGenres()).toEqual(["garage"]);
     expect(window.location.search).toBe("?genre=uk-garage");
     cleanup();
     renderGenresAt("/?genre=uk-garage");
@@ -210,8 +211,7 @@ describe("EventExplorer — genre links (main genres include subgenres, legacy s
   it("the legacy ?genre=ambient-experimental link covers Ambient, Experimental and the legacy stored value", () => {
     renderGenresAt("/?genre=ambient-experimental");
     expect(listed()).toEqual(["Ambient Night", "Experimental Night", "Legacy Ambient Night"]);
-    const select = document.getElementById("genre-filter") as HTMLSelectElement;
-    expect(Array.from(select.options).find((o) => o.value === "ambient-experimental")!.hidden).toBe(true);
+    expect(checkedGenres()).toEqual(["ambient-experimental"]);
     expect(notice()).toBeNull();
   });
 
@@ -239,12 +239,9 @@ describe("EventExplorer — genre links (main genres include subgenres, legacy s
   it("the legacy ?genre=garage-bass link keeps its group meaning (Dubstep + Garage) without offering the group as a choice", () => {
     renderGenresAt("/?genre=garage-bass");
     expect(listed()).toEqual(["Dubstep Night", "Garage Night"]);
-    const select = document.getElementById("genre-filter") as HTMLSelectElement;
-    expect(select.value).toBe("garage-bass");
-    const legacyOption = Array.from(select.options).find((o) => o.value === "garage-bass")!;
-    expect(legacyOption.hidden).toBe(true);
-    expect(legacyOption.textContent).toBe("UK Garage & Dubstep");
-    expect(select.parentElement!.querySelector("[data-select-value]")!.textContent).toBe("UK Garage & Dubstep");
+    expect(checkedGenres()).toEqual(["garage-bass"]);
+    expect(genreBox("garage-bass").closest("label")!.textContent).toBe("UK Garage & Dubstep");
+    expect(document.getElementById("genre-filter-value")!.textContent).toBe("UK Garage & Dubstep");
     expect(window.location.search).toBe("?genre=garage-bass");
     expect(notice()).toBeNull();
   });
@@ -254,19 +251,21 @@ describe("EventExplorer — genre links (main genres include subgenres, legacy s
     expect(listed()).toEqual(["Hardcore Night", "Hardstyle Night", "Rawstyle Night"]);
   });
 
-  it("picking a real genre after a legacy link drops the legacy group from the options", () => {
+  it("a legacy link's set combines with other picks and, once unticked, is no longer a choice", () => {
     renderGenresAt("/?genre=hardstyle-hardcore");
-    const select = document.getElementById("genre-filter") as HTMLSelectElement;
-    fireEvent.change(select, { target: { value: "hardcore" } });
+    fireEvent.click(genreBox("jungle"));
+    expect(listed()).toEqual(["Hardcore Night", "Hardstyle Night", "Jungle Night", "Rawstyle Night"]);
+    expect(window.location.search).toBe("?genre=hardstyle-hardcore%2Cjungle");
+    pickOnlyGenre("hardcore");
     expect(listed()).toEqual(["Hardcore Night"]);
-    expect(Array.from(select.options).some((o) => o.value === "hardstyle-hardcore")).toBe(false);
+    expect(genreBoxes().some((b) => b.value === "hardstyle-hardcore")).toBe(false);
     expect(window.location.search).toBe("?genre=hardcore");
   });
 
-  it("without a legacy link, no legacy set is an option — only All genres plus the admin's 27 genres", () => {
+  it("without a legacy link, no legacy set is a choice — only the admin's 27 genres", () => {
     renderGenresAt("/");
-    const values = Array.from((document.getElementById("genre-filter") as HTMLSelectElement).options).map((o) => o.value);
-    expect(values).toHaveLength(28);
+    const values = genreBoxes().map((b) => b.value);
+    expect(values).toHaveLength(27);
     expect(values).not.toContain("garage-bass");
     expect(values).not.toContain("hardstyle-hardcore");
     expect(values).not.toContain("ambient-experimental");
@@ -276,7 +275,7 @@ describe("EventExplorer — genre links (main genres include subgenres, legacy s
     renderGenresAt("/?genre=polka&when=weekend");
     expect(notice()?.textContent).toContain("“polka”");
     expect(notice()?.textContent).toContain("isn’t recognised");
-    expect((document.getElementById("genre-filter") as HTMLSelectElement).value).toBe("all");
+    expect(checkedGenres()).toEqual([]);
     // the other filters from the link still apply
     for (const button of screen.getAllByRole("button", { name: "This weekend" })) {
       expect(button.getAttribute("aria-pressed")).toBe("true");
@@ -289,15 +288,102 @@ describe("EventExplorer — genre links (main genres include subgenres, legacy s
     expect(notice()).toBeNull();
     cleanup();
     renderGenresAt("/?genre=polka");
-    fireEvent.change(document.getElementById("genre-filter")!, { target: { value: "industrial" } });
+    pickOnlyGenre("industrial");
     expect(notice()).toBeNull();
     expect(listed()).toEqual(["Industrial Night", "Techno Industrial Night"]);
+  });
+
+  it("several genres from the URL combine with OR across groups, each event once, and every box is restored", () => {
+    renderGenresAt("/?genre=techno,industrial,jungle");
+    // Techno Industrial Night matches two of the picks but is listed once.
+    expect(listed()).toEqual(["Hypnotic Night", "Industrial Night", "Jungle Night", "Melodic Night", "Techno Industrial Night", "Techno Night"]);
+    expect(checkedGenres()).toEqual(["techno", "jungle", "industrial"]);
+    expect(document.getElementById("genre-filter-value")!.textContent).toBe("Techno, Jungle, Industrial");
+    expect(notice()).toBeNull();
+  });
+
+  it("a main genre never ticks its subgenres; main and subgenre are added and removed independently", () => {
+    renderGenresAt("/");
+    fireEvent.click(genreBox("techno"));
+    expect(checkedGenres()).toEqual(["techno"]);
+    fireEvent.click(genreBox("melodic-techno"));
+    expect(checkedGenres()).toEqual(["techno", "melodic-techno"]);
+    expect(listed()).toEqual(["Hypnotic Night", "Melodic Night", "Techno Industrial Night", "Techno Night"]);
+    expect(document.querySelector('[aria-controls="desktop-filters-panel"]')!.textContent).toBe("More Filters · 2");
+    fireEvent.click(genreBox("techno"));
+    expect(checkedGenres()).toEqual(["melodic-techno"]);
+    expect(listed()).toEqual(["Melodic Night"]);
+    expect(window.location.search).toBe("?genre=melodic-techno");
+  });
+
+  it("the picking order never changes the URL", () => {
+    renderGenresAt("/");
+    fireEvent.click(genreBox("ambient"));
+    fireEvent.click(genreBox("melodic-techno"));
+    fireEvent.click(genreBox("jungle"));
+    expect(window.location.search).toBe("?genre=melodic-techno%2Cjungle%2Cambient");
+  });
+
+  it("genres combine with other filter categories with AND", () => {
+    renderGenresAt("/?genre=techno,jungle&q=jungle");
+    expect(listed()).toEqual(["Jungle Night"]);
+  });
+
+  it("a partly unknown link keeps its known genres and reports only the unknown one", () => {
+    renderGenresAt("/?genre=jungle,polka");
+    expect(listed()).toEqual(["Jungle Night"]);
+    expect(notice()?.textContent).toContain("“polka”");
+    expect(notice()?.textContent).toContain("it was left out");
+    expect(notice()?.textContent).not.toContain("all genres are shown");
+    expect(window.location.search).toBe("?genre=jungle");
+  });
+
+  it("All genres clears only the genres, keeping the other filters", () => {
+    renderGenresAt("/?genre=techno,jungle&q=night");
+    fireEvent.click(within(document.getElementById("genre-filter-options")!).getByText("All genres"));
+    expect(checkedGenres()).toEqual([]);
+    expect(window.location.search).toBe("?q=night");
+  });
+
+  it("the genre list unfolds from its control and carries the main-genre hint", () => {
+    renderGenresAt("/");
+    const trigger = document.getElementById("genre-filter")!;
+    const list = document.getElementById("genre-filter-options")!;
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(list.hidden).toBe(true);
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(list.hidden).toBe(false);
+    expect(document.getElementById("genre-filter-help")!.textContent).toBe("Main genres include their subgenres");
+  });
+
+  it("mobile: several draft genres apply together on Show N events; closing discards, Clear all empties", () => {
+    renderGenresAt("/");
+    const open = () => fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
+    open();
+    fireEvent.click(genreBox("jungle", "genre-filter-mobile"));
+    fireEvent.click(genreBox("dubstep", "genre-filter-mobile"));
+    expect(window.location.search).toBe("");
+    expect(screen.getByRole("button", { name: "Show 2 events" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close filters" }));
+    expect(listed()).toHaveLength(GENRE_EVENTS.length);
+    open();
+    expect(checkedGenres("genre-filter-mobile")).toEqual([]);
+    fireEvent.click(genreBox("jungle", "genre-filter-mobile"));
+    fireEvent.click(genreBox("dubstep", "genre-filter-mobile"));
+    fireEvent.click(screen.getByRole("button", { name: "Show 2 events" }));
+    expect(listed()).toEqual(["Dubstep Night", "Jungle Night"]);
+    expect(screen.getByRole("button", { name: /^Filters/ }).textContent).toBe("Filters · 2");
+    open();
+    expect(checkedGenres("genre-filter-mobile")).toEqual(["jungle", "dubstep"]);
+    fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
+    expect(checkedGenres("genre-filter-mobile")).toEqual([]);
   });
 
   it("mobile: the filters sheet uses the same exact match", () => {
     renderGenresAt("/");
     fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
-    fireEvent.change(document.getElementById("genre-filter-mobile")!, { target: { value: "melodic-techno" } });
+    pickOnlyGenre("melodic-techno", "genre-filter-mobile");
     fireEvent.click(screen.getByRole("button", { name: /^Show \d+ events?$/ }));
     expect(listed()).toEqual(["Melodic Night"]);
     expect(window.location.search).toBe("?genre=melodic-techno");
@@ -308,7 +394,7 @@ describe("EventExplorer — mirroring filters into the URL", () => {
   it("writes a changed filter with replaceState, never pushState, keeping unrelated params and the month hash", () => {
     renderAt("/?utm_source=newsletter#month-2026-09");
     const pushState = vi.spyOn(window.history, "pushState");
-    fireEvent.change(document.getElementById("genre-filter")!, { target: { value: "house" } });
+    pickOnlyGenre("house");
     expect(window.location.pathname + window.location.search + window.location.hash).toBe(
       "/?utm_source=newsletter&genre=house#month-2026-09",
     );
@@ -346,7 +432,7 @@ describe("EventExplorer — mirroring filters into the URL", () => {
   it("does not write the mobile drawer's uncommitted draft into the URL — only once applied", () => {
     renderAt("/");
     fireEvent.click(screen.getByRole("button", { name: "Filters" }));
-    fireEvent.change(document.getElementById("genre-filter-mobile")!, { target: { value: "house" } });
+    pickOnlyGenre("house", "genre-filter-mobile");
     expect(window.location.search).toBe("");
     fireEvent.click(screen.getByRole("button", { name: /^Show \d+ events?$/ }));
     expect(window.location.search).toBe("?genre=house");
@@ -385,7 +471,7 @@ describe("EventExplorer — remembering the list for '← All events'", () => {
   it("keeps an existing record pointing at the list's current view after a filter change (what browser back would show)", () => {
     renderAt("/?genre=house");
     fireEvent.click(screen.getByRole("link", { name: /Tonight House Night/ }));
-    fireEvent.change(document.getElementById("genre-filter")!, { target: { value: "techno" } });
+    pickOnlyGenre("techno");
     const record = JSON.parse(window.sessionStorage.getItem(LIST_RETURN_STORAGE_KEY)!);
     expect(record.listUrl).toBe("/?genre=techno");
     expect(record.eventPath).toBe(`/events/${TONIGHT_HOUSE_CB.slug}`);
@@ -412,7 +498,7 @@ describe("EventExplorer — URL changes that don't remount the list", () => {
     const { rerender } = renderAt("/?genre=house&q=night");
     expect(titles()).toHaveLength(2);
     navigateWithoutRemount(rerender, "/");
-    expect((document.getElementById("genre-filter") as HTMLSelectElement).value).toBe("all");
+    expect(checkedGenres()).toEqual([]);
     expect((screen.getAllByRole("searchbox")[1] as HTMLInputElement).value).toBe("");
     expect(titles()).toHaveLength(3);
     expect(window.location.search).toBe("");
@@ -452,14 +538,14 @@ describe("EventExplorer — URL changes that don't remount the list", () => {
 
   it("does not remount when the router reports the list's own write", () => {
     const { rerender } = renderAt("/");
-    const genreSelect = document.getElementById("genre-filter") as HTMLSelectElement;
-    fireEvent.change(genreSelect, { target: { value: "house" } });
+    const houseBox = genreBox("house");
+    fireEvent.click(houseBox);
     mockSearchParams = new URLSearchParams(window.location.search);
     act(() => {
       rerender(<EventExplorer events={EVENTS} serverNow={SERVER_NOW} />);
     });
-    expect(genreSelect.isConnected).toBe(true);
-    expect(genreSelect.value).toBe("house");
+    expect(houseBox.isConnected).toBe(true);
+    expect(houseBox.checked).toBe(true);
   });
 });
 

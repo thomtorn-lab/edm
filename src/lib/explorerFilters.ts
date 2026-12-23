@@ -1,4 +1,4 @@
-import { genreFilterUrlValue, parseGenreFilterUrlValue, type GenreFilterValue } from "./taxonomy";
+import { GENRES, LEGACY_GENRE_FILTERS, genreFilterUrlValue, parseGenreFilterUrlValue, type GenreFilterValue, type LegacyGenreFilter } from "./taxonomy";
 import { parseTimeOfDayList, type TimeOfDayPeriod } from "./timeOfDay";
 
 /**
@@ -7,7 +7,7 @@ import { parseTimeOfDayList, type TimeOfDayPeriod } from "./timeOfDay";
  * query string, so browser back/forward from an event page, a reload, and a
  * shared link all restore the same view:
  *
- *   /?when=weekend&genre=house&venue=culture-box&q=tim
+ *   /?when=weekend&genre=techno,deep-house&venue=culture-box&q=tim
  *
  * The page's canonical stays "/" (see src/app/page.tsx), so these views are
  * never indexed as separate pages. Unknown or invalid values are ignored
@@ -24,17 +24,31 @@ export const EXPLORER_DATE_MODES = ["tonight", "weekend", "next-weekend"] as con
 export const ADMISSION_FILTERS = ["free", "free-before"] as const;
 export type AdmissionFilter = (typeof ADMISSION_FILTERS)[number];
 
+/**
+ * Every value the genre filter can hold, in canonical order (stable URLs):
+ * the legacy sets from old links first, then the selectable genres.
+ */
+export const GENRE_FILTER_ORDER: readonly GenreFilterValue[] = [
+  ...(Object.keys(LEGACY_GENRE_FILTERS) as LegacyGenreFilter[]),
+  ...GENRES.map((g) => g.slug),
+];
+
 /** Filter state as the URL carries it. `venueSlug` is resolved to a venue id by EventExplorer against the venues it actually lists. */
 export interface ExplorerUrlFilters {
   mode: ExplorerMode;
-  genre: GenreFilterValue | "all";
+  /**
+   * Selected genres, combined with OR; omitted/empty = all genres. Holds
+   * exactly what was picked: a main genre matches its subgenres without
+   * listing them. URL: `genre=techno,deep-house`.
+   */
+  genres?: GenreFilterValue[];
   venueSlug: string | null;
   query: string;
   /**
-   * A `genre` value the URL carried that is no known genre (a typo or a
-   * genre since removed). The filter then falls back to all genres, and
-   * EventExplorer says so on screen rather than silently listing
-   * everything. Never written back to the URL.
+   * The `genre` value(s) the URL carried that are no known genre (a typo or
+   * a genre since removed), comma-separated. The recognised genres still
+   * apply — all genres if there are none — and EventExplorer says so on
+   * screen. Never written back to the URL.
    */
   unknownGenre?: string;
   /** Admission checkboxes; omitted/empty = no admission filter. URL: `admission=free,free-before`. */
@@ -45,7 +59,6 @@ export interface ExplorerUrlFilters {
 
 export const DEFAULT_EXPLORER_URL_FILTERS: ExplorerUrlFilters = {
   mode: "all",
-  genre: "all",
   venueSlug: null,
   query: "",
 };
@@ -65,11 +78,12 @@ export function parseExplorerFilters(params: ParamsLike | null | undefined): Exp
     ? (rawMode as ExplorerMode)
     : "all";
 
-  const rawGenre = params.get(KEYS.genre);
+  const rawGenres = (params.get(KEYS.genre) ?? "").split(",").map((v) => v.trim()).filter((v) => v !== "" && v !== "all");
   // A genre's public urlSlug (or alias) resolves to its internal id; the
   // three legacy sets resolve to themselves (see taxonomy.ts).
-  const genre = parseGenreFilterUrlValue(rawGenre) ?? "all";
-  const unknownGenre = rawGenre && rawGenre !== "all" && genre === "all" ? rawGenre.slice(0, 100) : undefined;
+  const parsedGenres = rawGenres.map((v) => parseGenreFilterUrlValue(v));
+  const genres = GENRE_FILTER_ORDER.filter((g) => parsedGenres.includes(g));
+  const unknownGenre = rawGenres.filter((_, i) => parsedGenres[i] === null).join(", ").slice(0, 100);
 
   const rawVenue = params.get(KEYS.venue)?.trim() ?? "";
   const venueSlug = /^[a-z0-9-]{1,100}$/.test(rawVenue) ? rawVenue : null;
@@ -82,9 +96,9 @@ export function parseExplorerFilters(params: ParamsLike | null | undefined): Exp
 
   return {
     mode,
-    genre,
     venueSlug,
     query,
+    ...(genres.length > 0 ? { genres } : {}),
     ...(unknownGenre ? { unknownGenre } : {}),
     ...(admission.length > 0 ? { admission } : {}),
     ...(timeOfDay.length > 0 ? { timeOfDay } : {}),
@@ -100,7 +114,7 @@ export function serializeExplorerFilters(filters: ExplorerUrlFilters, current = 
   const params = new URLSearchParams(current);
   for (const key of Object.values(KEYS)) params.delete(key);
   if (filters.mode !== "all") params.set(KEYS.mode, filters.mode);
-  if (filters.genre !== "all") params.set(KEYS.genre, genreFilterUrlValue(filters.genre));
+  if (filters.genres?.length) params.set(KEYS.genre, filters.genres.map(genreFilterUrlValue).join(","));
   if (filters.venueSlug) params.set(KEYS.venue, filters.venueSlug);
   if (filters.admission?.length) params.set(KEYS.admission, filters.admission.join(","));
   if (filters.timeOfDay?.length) params.set(KEYS.time, filters.timeOfDay.join(","));

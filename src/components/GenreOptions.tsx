@@ -3,9 +3,9 @@ import { genresByVisualGroup, type GenreDef } from "@/lib/taxonomy";
 
 /**
  * The selectable genres as <optgroup>s under their visual headings, in the
- * taxonomy's display order — shared by the admin genre selects and the
- * public genre filter so both always list the same genres in the same
- * order. Headings are presentation only (an <optgroup> is never a value).
+ * taxonomy's display order, for the admin genre selects. The public genre
+ * filter (EventExplorer) lists the same genres in the same order as
+ * checkboxes, from the same genresByVisualGroup. Headings are presentation only (an <optgroup> is never a value).
  * `include` narrows the list (e.g. valid secondary genres); a group left
  * empty is omitted.
  *
