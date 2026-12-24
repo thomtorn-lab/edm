@@ -16,6 +16,7 @@ const d = (o: Partial<PendingDelivery> & { eventId: string }): PendingDelivery =
 describe("planEmail", () => {
   it("defaults: 2h hold, at most 2 emails a day", () => {
     expect(timing.holdMs).toBe(2 * 3_600_000);
+    expect(timing.approvalWindowMs).toBe(72 * 3_600_000);
     expect(timing.maxEmailsPerDay).toBe(2);
     expect(alertTiming({ ALERT_HOLD_MINUTES: "30", ALERT_MAX_EMAILS_PER_DAY: "1" })).toMatchObject({ holdMs: 30 * 60_000, maxEmailsPerDay: 1 });
   });

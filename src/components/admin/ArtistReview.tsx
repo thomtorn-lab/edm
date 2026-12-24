@@ -11,6 +11,9 @@ export interface ReviewAppearance {
   eventTitle: string;
   eventSlug: string;
   start: string;
+  venueName: string;
+  /** Confirmed subscribers following this artist. */
+  followers: number;
 }
 
 export interface RequestedArtist {
@@ -22,7 +25,7 @@ export interface RequestedArtist {
   existing: { id: string; displayName: string; profileUrl: string | null }[];
 }
 
-const BUTTON = "rounded border border-border-strong px-2 py-1 text-xs uppercase tracking-wide text-text-secondary hover:text-text-primary disabled:opacity-40";
+const BUTTON = "rounded border border-border-strong px-2 py-1 text-xs uppercase tracking-wide text-text-secondary hover:text-text-primary disabled:opacity-40 aria-pressed:text-text-primary aria-pressed:border-text-primary";
 
 /** Artist Alerts admin review: appearances in review, and artists subscribers asked for. Only alertable after a decision here. */
 export default function ArtistReview({ appearances, requests }: { appearances: ReviewAppearance[]; requests: RequestedArtist[] }) {
@@ -30,6 +33,10 @@ export default function ArtistReview({ appearances, requests }: { appearances: R
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [linkTo, setLinkTo] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
+  // Only appearances with followers can alert anyone, so they are shown by default; the full queue is one click away.
+  const [showAll, setShowAll] = useState(false);
+  const followed = appearances.filter((a) => a.followers > 0);
+  const shown = showAll ? appearances : followed;
 
   async function act(key: string, body: Record<string, unknown>) {
     setError(null);
@@ -84,17 +91,22 @@ export default function ArtistReview({ appearances, requests }: { appearances: R
       </section>
       <section>
         <h2 className="text-sm font-semibold uppercase tracking-wide text-text-secondary">Appearances to review ({appearances.length})</h2>
-        <p className="mt-1 text-xs text-text-tertiary">Confirming within 2 hours of the event being listed still alerts followers; later confirmations only make the identity reusable.</p>
+        <p className="mt-1 text-xs text-text-tertiary">Confirming within 72 hours of the event being listed still alerts followers; later confirmations only make the identity reusable.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button className={BUTTON} aria-pressed={!showAll} onClick={() => setShowAll(false)}>With followers ({followed.length})</button>
+          <button className={BUTTON} aria-pressed={showAll} onClick={() => setShowAll(true)}>All ({appearances.length})</button>
+        </div>
+        {shown.length === 0 && <p className="mt-3 text-sm text-text-tertiary">{showAll ? "Nothing to review." : "No appearances with followers to review."}</p>}
         <ul className="mt-3">
-          {appearances.map((a) => {
+          {shown.map((a) => {
             const key = `${a.eventId}|${a.nameKey}`;
             return (
               <li key={key} className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2 text-sm">
                 <span>
-                  <strong>{a.displayName}</strong> <span className="text-text-tertiary">— {a.reason}</span>
+                  <strong>{a.displayName}</strong> <span className="text-text-tertiary">— {a.reason} · {a.followers} follower(s)</span>
                   <br />
                   <a href={`/events/${a.eventSlug}`} className="text-xs text-text-tertiary underline">
-                    {a.eventTitle} · {a.start.slice(0, 10)}
+                    {a.eventTitle} · {a.venueName} · {a.start.slice(0, 10)}
                   </a>
                 </span>
                 <span className="flex gap-2">

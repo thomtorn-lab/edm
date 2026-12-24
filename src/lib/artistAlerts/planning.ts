@@ -11,7 +11,7 @@ export interface PendingDelivery {
   eventId: string;
   createdAt: Date;
   startDatetime: Date;
-  /** Event still publicly listed and not cancelled. */
+  /** Event still publicly listed, not cancelled and not postponed. */
   eventPublic: boolean;
   /** The appearance is still in the lineup with alertable confidence. */
   appearanceAlertable: boolean;

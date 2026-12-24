@@ -1,6 +1,6 @@
 import { cleanArtistDisplayName } from "../enrichment/genreEnrichment";
 import { splitSlashSeparatedLineup } from "../enrichment/artistNameClassification";
-import { classifyAppearance, splitLineupEntry, type AppearanceBucket } from "./lineupIdentity";
+import { artistIdentityKey, classifyAppearance, splitLineupEntry, type AppearanceBucket } from "./lineupIdentity";
 
 /**
  * State-based reconciliation of lineup appearances (Artist Alerts, G1 rules
@@ -16,7 +16,11 @@ import { classifyAppearance, splitLineupEntry, type AppearanceBucket } from "./l
  * - a distinctive name with exactly one matching artist -> high;
  * - an event title stored as the artist, or a short/generic name -> high only
  *   when the artist's identity is already documented elsewhere (verified, or
- *   backed by a source profile link), otherwise review;
+ *   backed by a source profile link, including one from an event listed
+ *   before Artist Alerts existed), otherwise review. Two different profiles
+ *   for the name are a conflict and always review;
+ * - a short name whose digits make it longer than four characters (CF682) is
+ *   distinctive here; the shared short-name rule itself is unchanged;
  * - event words, label shapes, possible multi-act entries -> review;
  * - several artists sharing the name, conflicting profiles, or a requested
  *   artist matched by name only -> review.
@@ -77,6 +81,12 @@ export interface ReconcileResult {
 
 const ALERTABLE: ReadonlySet<Confidence> = new Set(["high", "confirmed"]);
 
+/** The shared short-name rule counts letters only; here digits count too, so "CF682" is not a short name. */
+const SHORT_NAME_MAX_CHARACTERS = 4;
+function isDistinctiveWithDigits(name: string): boolean {
+  return name.replace(/[^\p{L}\p{N}]/gu, "").length > SHORT_NAME_MAX_CHARACTERS;
+}
+
 export function isAlertableConfidence(c: string): boolean {
   return ALERTABLE.has(c as Confidence);
 }
@@ -121,6 +131,22 @@ export function reconcileAppearances(input: ReconcileInput): ReconcileResult {
   }
   for (const art of artists) if (art.status === "verified") documented.add(art.id);
 
+  // Every stored source link by identity key, past events included (the same
+  // reuse the event pages do). `profiles` holds all of them, so a conflict is
+  // always seen; `documents` leaves out links on appearances an admin rejected
+  // or that are themselves in review.
+  const undecided = new Set(input.appearances.filter((a) => a.confidence === "rejected" || a.confidence === "review").map((a) => `${a.eventId}|${a.nameKey}`));
+  const linkedByKey = new Map<string, { profiles: Set<string>; documents: boolean }>();
+  for (const l of input.soundcloudLinks) {
+    if (splitLineupEntry(l.artistName).length !== 1) continue;
+    const key = artistIdentityKey(l.artistName);
+    if (!key) continue;
+    if (!linkedByKey.has(key)) linkedByKey.set(key, { profiles: new Set(), documents: false });
+    const linked = linkedByKey.get(key)!;
+    linked.profiles.add(normalizeSoundcloudUrl(l.url) ?? l.url);
+    if (!undecided.has(`${l.eventId}|${key}`)) linked.documents = true;
+  }
+
   const candidatesFor = (key: string) => artists.filter((a) => a.nameKey === key && a.mergedIntoId === null && a.status !== "rejected");
 
   const upserts: ReconcileAppearance[] = [];
@@ -160,7 +186,7 @@ export function reconcileAppearances(input: ReconcileInput): ReconcileResult {
           confidence = "excluded";
           reason = c.bucket;
         } else {
-          const decided = decide(c.bucket, c.key, displayName, handle);
+          const decided = decide(c.bucket, c.key, displayName, handle, c.titleCopy);
           artistId = decided.artistId;
           confidence = decided.confidence;
           reason = decided.reason;
@@ -188,7 +214,7 @@ export function reconcileAppearances(input: ReconcileInput): ReconcileResult {
   }
   return { newArtists, verifiedArtistIds, upserts };
 
-  function decide(bucket: AppearanceBucket, key: string, displayName: string, handle: string | null): { artistId: string | null; confidence: Confidence; reason: string } {
+  function decide(bucket: AppearanceBucket, key: string, displayName: string, handle: string | null, titleCopy: boolean): { artistId: string | null; confidence: Confidence; reason: string } {
     const candidates = candidatesFor(key);
     if (candidates.length > 1) return { artistId: null, confidence: "review", reason: "several artists share this name" };
 
@@ -227,10 +253,18 @@ export function reconcileAppearances(input: ReconcileInput): ReconcileResult {
       case "distinct":
         return { artistId: artist.id, confidence: "high", reason: "distinctive name" };
       case "short_generic":
-      case "title_copy":
-        return documented.has(artist.id)
+      case "title_copy": {
+        const linked = linkedByKey.get(key);
+        if (new Set([...(linked?.profiles ?? []), ...(profiles ?? [])]).size > 1) {
+          return { artistId: artist.id, confidence: "review", reason: "artist has conflicting profile links" };
+        }
+        if (bucket === "short_generic" && !titleCopy && isDistinctiveWithDigits(displayName)) {
+          return { artistId: artist.id, confidence: "high", reason: "distinctive name" };
+        }
+        return documented.has(artist.id) || linked?.documents
           ? { artistId: artist.id, confidence: "high", reason: `${bucket}: identity documented elsewhere` }
           : { artistId: artist.id, confidence: "review", reason: `${bucket}: identity not documented` };
+      }
       default:
         return { artistId: artist.id, confidence: "review", reason: bucket };
     }

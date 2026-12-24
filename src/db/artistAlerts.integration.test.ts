@@ -227,12 +227,115 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     await alerts.confirmArtistAlerts(confirmTokenOf(r), at(-10));
     await runAt(1);
     expect((await admin.query("SELECT confidence FROM event_artists WHERE name_key='enna'")).rows[0].confidence).toBe("review");
-    // Confirmed 5h after it became visible: outside the 2h hold.
+    // Confirmed 73h after it became visible: outside the 72h approval window.
     await appearances.decideAppearance("s1", "enna", "confirmed");
-    await admin.query("UPDATE event_artists SET confirmed_at = $1 WHERE name_key='enna'", [at(5)]);
-    await runAt(6);
-    await runAt(10);
+    await admin.query("UPDATE event_artists SET confirmed_at = $1 WHERE name_key='enna'", [at(73)]);
+    await runAt(73.5);
+    await runAt(77);
     expect(sent).toHaveLength(0);
+  });
+
+  describe("72h approval window", () => {
+    // ENNA (short name, in review) is followed from hour -1; "Window Night" is listed at hour 0.
+    async function setup() {
+      sent.length = 0;
+      await admin.query("DELETE FROM event_artists; DELETE FROM events; DELETE FROM alert_subscribers; DELETE FROM artists");
+      await addEvent("w0", "Earlier Night", ["ENNA", "Host"], { start: evStart(900) });
+      await runAt(-2);
+      await subscribe("window@example.test", ["enna"], [], -1);
+      await addEvent("w1", "Window Night", ["ENNA", "Host"], { start: evStart(600) });
+      await runAt(0);
+    }
+    async function confirmAt(eventId: string, hours: number) {
+      await appearances.decideAppearance(eventId, "enna", "confirmed");
+      await admin.query("UPDATE event_artists SET confirmed_at = $1 WHERE event_id = $2 AND name_key = 'enna'", [at(hours), eventId]);
+    }
+    const alertsFor = (title: string) => sent.filter((m) => m.text.includes(title)).length;
+
+    it.each([[5], [47], [71]])("an approval %ih after listing alerts exactly once, however often the job runs", async (h) => {
+      await setup();
+      await confirmAt("w1", h);
+      for (const d of [0.1, 0.1, 0.6, 12, 24, 48]) await runAt(h + d);
+      expect(alertsFor("Window Night")).toBe(1);
+      expect(alertsFor("Earlier Night")).toBe(0); // listed before the follow
+    });
+
+    it("an approval within the 2h hold still waits for the hold", async () => {
+      await setup();
+      await confirmAt("w1", 1);
+      await runAt(1.5);
+      expect(sent).toHaveLength(0);
+      await runAt(2.5);
+      expect(alertsFor("Window Night")).toBe(1);
+    });
+
+    it("an old late approval, made when it could not alert, is never sent afterwards", async () => {
+      await setup();
+      await confirmAt("w1", 5); // e.g. before this rule was deployed: no run acted on it
+      await runAt(24);
+      await runAt(200);
+      expect(sent).toHaveLength(0);
+    });
+
+    it("an identity the rules accept late, without an admin decision, does not alert", async () => {
+      await setup();
+      await admin.query("INSERT INTO event_soundcloud_links (event_id, source_id, artist_name, url) VALUES ('w0', 'src-a', 'ENNA', 'https://soundcloud.com/enna')");
+      await runAt(24);
+      await runAt(25);
+      expect((await admin.query("SELECT confidence FROM event_artists WHERE event_id = 'w1' AND name_key = 'enna'")).rows[0].confidence).toBe("high");
+      expect(sent).toHaveLength(0);
+    });
+
+    it("confirming the artist on one event also alerts for another recent listing it releases from review", async () => {
+      await setup();
+      await addEvent("w2", "Second Night", ["ENNA", "Host"], { start: evStart(650) });
+      await runAt(20);
+      await confirmAt("w1", 25);
+      for (const h of [25.2, 25.7, 48]) await runAt(h);
+      expect(alertsFor("Window Night")).toBe(1);
+      expect(alertsFor("Second Night")).toBe(1);
+    });
+
+    it.each([
+      ["cancelled", "cancelled = true"],
+      ["unpublished", "published = false"],
+      ["unpublished by an admin", "admin_unpublish_reason = 'x'"],
+      ["cancelled by the source", "source_cancelled_at = now()"],
+      ["postponed", "postponed = true"],
+      ["over", "start_datetime = '" + at(20).toISOString() + "'"],
+      ["starting within 6h", "start_datetime = '" + at(45).toISOString() + "'"],
+    ])("no alert when the event is %s by the time it is approved", async (_name, change) => {
+      await setup();
+      await admin.query(`UPDATE events SET ${change} WHERE id = 'w1'`);
+      await confirmAt("w1", 40);
+      for (const h of [40.1, 45, 60]) await runAt(h);
+      expect(alertsFor("Window Night")).toBe(0);
+    });
+
+    it.each(["cancelled", "postponed"])("drops a planned alert when the event is %s before sending hours", async (column) => {
+      await setup();
+      await confirmAt("w1", 11);
+      await runAt(12); // midnight in Copenhagen: planned, not sent
+      expect((await admin.query("SELECT status FROM alert_deliveries")).rows).toEqual([{ status: "pending" }]);
+      await admin.query(`UPDATE events SET ${column} = true WHERE id = 'w1'`);
+      await runAt(22);
+      expect(sent).toHaveLength(0);
+      expect((await admin.query("SELECT status FROM alert_deliveries")).rows).toEqual([{ status: "dropped" }]);
+    });
+
+    it("the review queue lists every public appearance in review, with venue and confirmed followers", async () => {
+      await setup();
+      await addEvent("w3", "Cancelled Night", ["ENNA", "Host"], { start: evStart(700) });
+      await runAt(1);
+      await admin.query("UPDATE events SET cancelled = true WHERE id = 'w3'");
+      const queue = await appearances.listReviewAppearances(at(2));
+      expect(queue.map((q) => [q.eventId, q.nameKey, q.venueName, q.followers]).sort()).toEqual([
+        ["w0", "enna", "Club A", 1],
+        ["w0", "host", "Club A", 0],
+        ["w1", "enna", "Club A", 1],
+        ["w1", "host", "Club A", 0],
+      ]);
+    });
   });
 
   it("a requested artist verified later alerts only for appearances after verification", async () => {

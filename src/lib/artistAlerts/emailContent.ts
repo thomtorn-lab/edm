@@ -208,14 +208,14 @@ export function buildAdminRequestEmail(input: { requests: { displayName: string;
 }
 
 /** To the site's own inbox when a followed artist's new appearance needs an admin (e.g. a short name). */
-export function buildAdminReviewEmail(input: { items: { eventTitle: string; displayName: string; reason: string | null }[]; holdMinutes?: number }): EmailContent {
+export function buildAdminReviewEmail(input: { items: { eventTitle: string; displayName: string; reason: string | null }[]; approvalHours: number }): EmailContent {
   const lines = input.items.map((i) => `- ${i.displayName} at ${i.eventTitle}${i.reason ? ` (${i.reason})` : ""}`);
   const text = [
     "A followed artist was just listed, but the match needs a check before anyone is alerted:",
     "",
     ...lines,
     "",
-    `Confirm or reject within ${input.holdMinutes ?? 120} minutes, or followers won't get an alert for it: ${SITE_URL}/admin/artists`,
+    `Confirm or reject within ${input.approvalHours} hours, or followers won't get an alert for it: ${SITE_URL}/admin/artists`,
   ].join("\n");
   return { subject: `Artist check needed: ${[...new Set(input.items.map((i) => i.displayName))].join(", ")}`, html: "", text };
 }

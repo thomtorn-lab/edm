@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, gt, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { db } from "./client";
-import { alertFollows, artists, eventArtists, events, eventSoundcloudLinks, soundcloudLinkBlocks, venues } from "./schema";
+import { alertFollows, alertSubscribers, artists, eventArtists, events, eventSoundcloudLinks, soundcloudLinkBlocks, venues } from "./schema";
 import { artistIdentityKey } from "../lib/artistIdentity/lineupIdentity";
 import { reconcileAppearances, type ReconcileAppearance, type ReconcileArtist, type Confidence } from "../lib/artistIdentity/reconcile";
 import { ADMIN_SOUNDCLOUD_SOURCE_ID } from "../lib/soundcloudLinks";
@@ -126,7 +126,7 @@ async function reconcileInTransaction(tx: Tx, now: Date, followedReview: Followe
 
   if (followedReview) {
     // Newly public appearances in review whose artist someone follows: the
-    // admin has the safety hold to confirm them, so tell them now (2026-11-06,
+    // admin has the approval window to confirm them, so tell them now (2026-11-06,
     // the Ayla event: a short name stays in review until confirmed).
     const seen = new Set(appearanceRows.filter((a) => a.visibleSince).map((a) => `${a.eventId}|${a.nameKey}`));
     const fresh = result.upserts.filter((u) => u.confidence === "review" && !u.removedAt && u.artistId && u.visibleSince && !seen.has(`${u.eventId}|${u.nameKey}`));
@@ -184,7 +184,7 @@ async function upsertAppearance(tx: Tx, u: ReconcileAppearance, now: Date) {
     });
 }
 
-/** Admin: confirm or reject one appearance (the review queue). Confirming sets confirmedAt now; the alert engine still only alerts if that is within the safety hold after visibility. */
+/** Admin: confirm or reject one appearance (the review queue). Confirming sets confirmedAt now; the alert engine still only alerts if that is within the approval window after visibility. */
 export async function decideAppearance(eventId: string, nameKey: string, decision: "confirmed" | "rejected", artistId?: string): Promise<boolean> {
   const now = new Date();
   const rows = await db
@@ -201,7 +201,11 @@ export async function decideAppearance(eventId: string, nameKey: string, decisio
   return rows.length > 0;
 }
 
-/** Appearances waiting for an admin, on events still upcoming. */
+/**
+ * The full review queue: appearances waiting for an admin, on publicly listed
+ * events still upcoming. `followers` counts confirmed subscribers with an
+ * active follow — the admin page shows those with followers first by default.
+ */
 export async function listReviewAppearances(now: Date = new Date()) {
   return db
     .select({
@@ -214,10 +218,13 @@ export async function listReviewAppearances(now: Date = new Date()) {
       eventTitle: events.title,
       eventSlug: events.slug,
       startDatetime: events.startDatetime,
+      venueName: venues.name,
+      followers: sql<number>`(SELECT count(*) FROM ${alertFollows} f JOIN ${alertSubscribers} s ON s.id = f.subscriber_id WHERE f.artist_id = ${eventArtists.artistId} AND f.active_since IS NOT NULL AND s.status = 'confirmed')::int`,
     })
     .from(eventArtists)
     .innerJoin(events, eq(events.id, eventArtists.eventId))
-    .where(and(eq(eventArtists.confidence, "review"), isNull(eventArtists.removedAt), gt(events.startDatetime, now)))
+    .innerJoin(venues, eq(venues.id, events.venueId))
+    .where(and(eq(eventArtists.confidence, "review"), isNull(eventArtists.removedAt), gt(events.startDatetime, now), publicUpcomingEventCondition(now)))
     .orderBy(events.startDatetime);
 }
 

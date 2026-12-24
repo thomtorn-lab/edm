@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { isShortGenericArtistName } from "../enrichment/genreEnrichment";
+import { discogsLookupCandidates } from "../soundcloudEvidence/discogsSoundcloud";
 import { artistIdentityKey } from "./lineupIdentity";
 import { normalizeSoundcloudUrl, reconcileAppearances, type ReconcileAppearance, type ReconcileArtist, type ReconcileInput } from "./reconcile";
 
@@ -173,6 +175,63 @@ describe("reconcileAppearances — slash-separated lineups (2026-12-20)", () => 
     expect(byKey(r.upserts, "aja gulris").lineupEntry).toBe("Aja Gulris b2b Nayz");
     expect(byKey(r.upserts, "nayz")).toBeDefined();
     expect(byKey(r.upserts, "kryptonix")).toMatchObject({ confidence: "confirmed", reason: "admin confirmed", artistId: "art_k" });
+  });
+});
+
+describe("reconcileAppearances — reuse of stored source links and digits in names (2026-12-24)", () => {
+  const link = (eventId: string, artistName: string, handle: string) => ({ eventId, artistName, url: `https://soundcloud.com/${handle}` });
+  const night = (...artists: string[]) => [{ id: "new", title: "Night", artists: [...artists, "Other Act"] }];
+
+  it("a single source profile from an event without an appearance row documents a short name and a title copy", () => {
+    expect(byKey(run({ events: night("NILU"), soundcloudLinks: [link("old", "Nilu", "nilu")] }).upserts, "nilu")).toMatchObject({ confidence: "high", reason: "short_generic: identity documented elsewhere" });
+    const title = run({ events: [{ id: "new", title: "Orbital", artists: ["Orbital"] }], soundcloudLinks: [link("old", "Orbital", "orbitalband")] });
+    expect(byKey(title.upserts, "orbital")).toMatchObject({ confidence: "high", reason: "title_copy: identity documented elsewhere" });
+  });
+
+  it("the same profile linked on several events is one profile", () => {
+    const r = run({ events: night("NILU"), soundcloudLinks: [link("o1", "NILU", "Nilu"), link("o2", "Nilu", "nilu")] });
+    expect(byKey(r.upserts, "nilu").confidence).toBe("high");
+  });
+
+  it("never approves on conflicting past profiles (LELE / LeLe), even for an artist an admin confirmed elsewhere", () => {
+    const soundcloudLinks = [link("o1", "LELE", "user-442274348"), link("o2", "LeLe", "user-339333395")];
+    const conflict = { confidence: "review", reason: "artist has conflicting profile links" };
+    expect(byKey(run({ events: night("lele"), soundcloudLinks }).upserts, "lele")).toMatchObject(conflict);
+    const verified = artist({ id: "art_l", displayName: "LELE", nameKey: "lele", status: "verified" });
+    expect(byKey(run({ events: night("lele"), artists: [verified], soundcloudLinks }).upserts, "lele")).toMatchObject(conflict);
+    const digits = run({ events: night("FA999"), soundcloudLinks: [link("o1", "FA999", "one"), link("o2", "FA999", "two")] });
+    expect(byKey(digits.upserts, "fa999")).toMatchObject(conflict);
+  });
+
+  it("a link on an appearance the admin rejected never documents the name, but still counts as a conflict", () => {
+    const art = artist({ id: "art_n", displayName: "NILU", nameKey: "nilu" });
+    const rejected: ReconcileAppearance = {
+      eventId: "o1", nameKey: "nilu", artistId: "art_n", lineupEntry: "NILU", displayName: "NILU",
+      confidence: "rejected", reason: "admin rejected", visibleSince: T0, confirmedAt: null, removedAt: null,
+    };
+    const only = run({ events: night("NILU"), artists: [art], appearances: [rejected], soundcloudLinks: [link("o1", "NILU", "wrong")] });
+    expect(byKey(only.upserts, "nilu").confidence).toBe("review");
+    const both = run({ events: night("NILU"), artists: [art], appearances: [rejected], soundcloudLinks: [link("o1", "NILU", "wrong"), link("o2", "NILU", "right")] });
+    expect(byKey(both.upserts, "nilu")).toMatchObject({ confidence: "review", reason: "artist has conflicting profile links" });
+  });
+
+  it("a B2B link documents neither side", () => {
+    const r = run({ events: night("NAT"), soundcloudLinks: [link("old", "NAT b2b YOON", "natyoon")] });
+    expect(byKey(r.upserts, "nat").confidence).toBe("review");
+  });
+
+  it("digits count towards the name length; four characters or fewer still need review", () => {
+    const r = run({ events: night("CF682", "TR1BU", "Arvy", "B12", "Ea R") });
+    expect(byKey(r.upserts, "cf682")).toMatchObject({ confidence: "high", reason: "distinctive name" });
+    expect(byKey(r.upserts, "tr1bu").confidence).toBe("high");
+    for (const key of ["arvy", "b12", "ea r"]) expect(byKey(r.upserts, key).confidence).toBe("review");
+    // An event title stored as the artist is never approved on its shape alone.
+    expect(byKey(run({ events: [{ id: "e", title: "CF682", artists: ["CF682"] }] }).upserts, "cf682").confidence).toBe("review");
+  });
+
+  it("the shared short-name rule (Discogs, SoundCloud lookups) still counts letters only", () => {
+    expect(isShortGenericArtistName("CF682")).toBe(true);
+    expect(discogsLookupCandidates([{ title: "Night", artists: ["CF682", "Other Act"] }], new Set())).toEqual(["Other Act"]);
   });
 });
 

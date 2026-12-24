@@ -744,8 +744,9 @@ export const artists = pgTable(
  * publicly listed event, and never reset — a later republish or a lineup
  * entry that disappears and returns is not "new". `confirmedAt` is when the
  * appearance first reached confidence high/confirmed. An alert needs
- * confirmedAt within the safety hold after visibleSince, so a late admin
- * confirmation never produces a historical alert.
+ * confirmedAt within the safety hold after visibleSince, or an admin approval
+ * within the approval window that was just made (planDeliveries in
+ * src/db/artistAlerts.ts), so an old confirmation never produces a historical alert.
  */
 export const eventArtists = pgTable(
   "event_artists",

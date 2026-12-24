@@ -45,6 +45,14 @@ function intSetting(name: string, fallback: number, env: Record<string, string |
 export interface AlertTiming {
   /** Safety hold between an appearance becoming public and its alert. */
   holdMs: number;
+  /** How long after an appearance became public an admin's confirmation still alerts. Separate from the hold above. */
+  approvalWindowMs: number;
+  /**
+   * A confirmation later than the hold is only acted on this soon after it was
+   * made. Runs are every 30 minutes; the limit keeps old late confirmations
+   * (made when they could not alert) from ever being sent afterwards.
+   */
+  lateApprovalGraceMs: number;
   /** At most this many alert emails per subscriber in any 24 hours. */
   maxEmailsPerDay: number;
   /** Never alert about an event starting sooner than this. */
@@ -58,6 +66,8 @@ export interface AlertTiming {
 export function alertTiming(env: Record<string, string | undefined> = process.env): AlertTiming {
   return {
     holdMs: intSetting("ALERT_HOLD_MINUTES", 120, env) * 60_000,
+    approvalWindowMs: 72 * 3_600_000,
+    lateApprovalGraceMs: 6 * 3_600_000,
     maxEmailsPerDay: intSetting("ALERT_MAX_EMAILS_PER_DAY", 2, env),
     minLeadMs: 6 * 3_600_000,
     maxDeliveryAgeMs: 72 * 3_600_000,
