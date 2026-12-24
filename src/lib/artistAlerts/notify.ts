@@ -37,10 +37,10 @@ export async function sendRequestResultEmails(result: ResolvedRequest, mode: Art
   return sent;
 }
 
-/** One email to the site's inbox when followed artists' appearances become public in review — confirm within the hold, or they never alert. */
+/** One email to the site's inbox when followed artists' appearances become public in review — confirm within the approval window, or they never alert. */
 export async function notifyAdminOfFollowedReview(items: FollowedReviewAppearance[]): Promise<void> {
   if (items.length === 0) return;
-  const content = buildAdminReviewEmail({ items, holdMinutes: Math.round(alertTiming().holdMs / 60_000) });
+  const content = buildAdminReviewEmail({ items, approvalHours: Math.round(alertTiming().approvalWindowMs / 3_600_000) });
   try {
     await sendEmail({ subject: content.subject, text: content.text });
   } catch (err) {

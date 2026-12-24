@@ -371,12 +371,21 @@ export async function listRequestedArtists() {
 
 /**
  * Creates one pending delivery per (subscriber, event) for every followed
- * appearance that became publicly visible after the follow started, was
- * confirmed within the safety hold, and whose hold has passed. The primary
- * key makes this a no-op for anything already delivered or dropped.
+ * appearance that became publicly visible after the follow started and whose
+ * hold has passed, when it was either
+ * - confirmed (by the rules or an admin) within the safety hold, or
+ * - approved by an admin within the approval window (72h), directly or by
+ *   confirming the same artist on another event after this one was listed,
+ *   and only just now (lateApprovalGraceMs), so nothing decided long ago is
+ *   sent afterwards. An identity the rules themselves accept late (new
+ *   evidence, changed rules) never alerts.
+ * Postponed events (no confirmed new date) are left out until they have one.
+ * The primary key makes this a no-op for anything already delivered or dropped.
  */
 export async function planDeliveries(now: Date, timing: AlertTiming): Promise<number> {
   const holdSeconds = Math.round(timing.holdMs / 1000);
+  const approvalSeconds = Math.round(timing.approvalWindowMs / 1000);
+  const lateApprovalSince = new Date(now.getTime() - timing.lateApprovalGraceMs);
   const minLead = new Date(now.getTime() + timing.minLeadMs);
   const result = await db.execute(sql`
     INSERT INTO alert_deliveries (subscriber_id, event_id, artist_id, status, created_at)
@@ -391,9 +400,24 @@ export async function planDeliveries(now: Date, timing: AlertTiming): Promise<nu
       AND ea.visible_since IS NOT NULL
       AND ea.confirmed_at IS NOT NULL
       AND ea.visible_since >= f.active_since
-      AND ea.confirmed_at <= ea.visible_since + make_interval(secs => ${holdSeconds})
+      AND (
+        ea.confirmed_at <= ea.visible_since + make_interval(secs => ${holdSeconds})
+        OR (
+          ea.confirmed_at <= ea.visible_since + make_interval(secs => ${approvalSeconds})
+          AND ea.confirmed_at >= ${lateApprovalSince}
+          AND (
+            ea.confidence = 'confirmed'
+            OR EXISTS (
+              SELECT 1 FROM event_artists admin_ok
+              WHERE admin_ok.artist_id = ea.artist_id AND admin_ok.confidence = 'confirmed'
+                AND admin_ok.confirmed_at >= ea.visible_since AND admin_ok.confirmed_at <= ea.confirmed_at
+            )
+          )
+        )
+      )
       AND ea.visible_since + make_interval(secs => ${holdSeconds}) <= ${now}
       AND e.published = true AND e.cancelled = false AND e.admin_unpublish_reason IS NULL AND e.source_cancelled_at IS NULL
+      AND e.postponed = false
       AND e.start_datetime > ${minLead}
     ORDER BY f.subscriber_id, ea.event_id, ea.visible_since
     ON CONFLICT (subscriber_id, event_id) DO NOTHING
@@ -465,7 +489,7 @@ export async function sendPendingAlerts(now: Date, timing: AlertTiming, mode: Ar
       slug: events.slug,
       startDatetime: events.startDatetime,
       venueName: venues.name,
-      eventPublic: sql<boolean>`(${publicUpcomingEventCondition(now)})`,
+      eventPublic: sql<boolean>`(${publicUpcomingEventCondition(now)} AND ${events.postponed} = false)`,
       // The name as this event bills it (e.g. "Black Coffee"), not as a requester typed it; falls back to the stored artist name.
       artistName: sql<string>`COALESCE((SELECT ea.display_name FROM event_artists ea WHERE ea.event_id = ${alertDeliveries.eventId} AND ea.artist_id = ${alertDeliveries.artistId} AND ea.removed_at IS NULL ORDER BY (ea.confidence IN ('high', 'confirmed')) DESC, ea.name_key LIMIT 1), ${artists.displayName})`,
       appearanceAlertable: sql<boolean>`EXISTS (SELECT 1 FROM event_artists ea WHERE ea.event_id = ${alertDeliveries.eventId} AND ea.artist_id = ${alertDeliveries.artistId} AND ea.removed_at IS NULL AND ea.confidence IN ('high', 'confirmed'))`,
