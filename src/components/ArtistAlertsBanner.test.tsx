@@ -35,10 +35,13 @@ describe("ArtistAlertsBanner", () => {
     expect(mobile.textContent).not.toContain("·");
   });
 
-  it("draws the header divider below the banner, and the header hides its own (2026-12-25)", () => {
+  it("is a full-width band whose bottom border replaces the header divider (2026-12-25)", () => {
     const { container } = render(<ArtistAlertsBanner />);
     const wrapper = container.querySelector("[data-header-banner]") as HTMLElement;
-    expect(wrapper.className.split(/\s+/)).toEqual(expect.arrayContaining(["border-b", "border-border"]));
+    expect(wrapper.className).toBe("");
+    const classes = wrapper.querySelector("a")!.className.split(/\s+/);
+    expect(classes).toContain("border-y");
+    expect(classes).not.toContain("border");
     const { container: header } = render(<Header />);
     expect(header.querySelector("header")!.className).toContain("[body:has([data-header-banner])_&]:border-transparent");
   });
