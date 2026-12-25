@@ -55,7 +55,7 @@ Use `qa-snapshot.json` only when something is not in the worklist (e.g. the chan
 
 | Category | What the check covers |
 |---|---|
-| `source_facts` | Event facts, lineup, date/time, venue, cancellation, electronic relevance (incl. the ABOUT text) — against the official source |
+| `source_facts` | Event facts, lineup, date/time, venue, cancellation, electronic relevance (incl. the ABOUT text) — against the official source. Also the video shown on the event page (see "Video check") |
 | `music_genre` | Independent musical genre verification of the artists |
 | `links` | Official/ticket/RA/Facebook/other links and their destinations |
 | `duplicates` | Whether the event duplicates another listing |
@@ -65,6 +65,20 @@ Use `qa-snapshot.json` only when something is not in the worklist (e.g. the chan
 
 A check reopens automatically (back to `pending`) when that category's fingerprint changes in a new snapshot,
 or when its `next_check_at` passes. Completed, unchanged checks are kept with their evidence.
+
+### Video check (part of `source_facts`)
+
+Video data is not in the snapshot or the worklist, so check the video on the event page itself (`page_url`, "Get a taste").
+
+- Check it whenever you verify an event externally. Prioritise new events and events whose lineup has changed.
+- The video must be attributable to at least one correctly identified artist in the event's lineup: the right artist,
+  not just the same name. If the lineup itself is wrong, check the video against the correct lineup.
+- No video on the page is not an error.
+- Report a wrong video as a concrete issue in the event's `source_facts` result, with id `source_facts-<event_id>-video`.
+  State the video title shown, why it is wrong, and the recommended action (remove or replace). If the artist's
+  identity cannot be settled, say that it needs clarification instead of calling it a confirmed error.
+- A corrected video alone does not reopen the check. Set `next_check_at` when you report one, and close the issue with
+  `resolved_issue_ids` once the page is correct.
 
 ## Result file format
 
