@@ -169,4 +169,33 @@ describe("free entry for the whole event, stated in the description", () => {
     expect(status("Techno all night", 0)).toEqual({ kind: "free" });
     expect(status("Techno all night")).toBeNull();
   });
+
+  it("the event's own admission terms outrank a stored price of 0", () => {
+    for (const text of [
+      "Door: 120 DKK",
+      "00.00-06.00 120kr\n06.00-END. 100kr",
+      "Entry: Get a free RA ticket. It holds your spot in the queue, and you pay 100 kr at the door.",
+      "Presale via RA",
+      "Sorry, not free entry",
+      "Free entry for members",
+      "Free entry with guest list",
+      "Free entry for the first 50 guests",
+      "Free entry before 23:00 for guest list",
+      "Free before 23:00. Saturday: free before 22:00",
+    ]) expect(status(text, 0), text).toBeNull();
+    expect(status("Free entry until 22.00, 75kr after 22.00", 0)).toEqual({ kind: "free-before", time: "22:00" });
+  });
+
+  it("a stored price of 0 stays FREE when the description documents nothing else", () => {
+    for (const text of [
+      "Som altid er der fri entré, vi åbner kl. 15.00 og musikken starter kl. 15.00.",
+      "Reasonable prices at the bar and free admission",
+      "Free entry\nWardrobe 30 DKK",
+      "Beer 40 kr",
+      "Free entry, no tickets needed",
+      "Free entry, first come first served",
+      "DJ sets from 22 to 04, 21+",
+      "We have free entrance all night, so come early to secure your spot on the floor!",
+    ]) expect(status(text, 0), text).toEqual({ kind: "free" });
+  });
 });

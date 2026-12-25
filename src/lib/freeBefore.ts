@@ -17,7 +17,7 @@ import type { EventRecord } from "./types";
  *   event starts. A range covering the whole event is FREE; one that opens
  *   later in the night is left out.
  *
- * FREE needs price 0, or a description that plainly states free entry for
+ * FREE needs price 0 (with no other terms in the description), or a description that plainly states free entry for
  * the whole event ("Free entrance - ALL NIGHT", "Admission: Free entry") and
  * no admission price, ticket tier or condition — see statesFreeEvent.
  *
@@ -123,15 +123,37 @@ const NEUTRAL_TAIL = /^\s*(?:$|[,;:)–—-]|[^\p{L}\d\s(]|(?:all\s+(?:night|day
 const LIMITED = /\d|(?<!\p{L})(?:if|when|hvis|når|first|før|første|before|until|till|after|afterparty|after-party|from|between|efter|efterfest|fra|mellem|indtil|not|no|never|ikke|unless|except|undtagen|only|kun|or|eller|vip|early|late|tickets?|billet(?:ter)?|holders?|volunteers?|frivillige|kids|children|børn|under|win|vind|friends)(?!\p{L})/iu;
 const COME_EARLY = /(?<!\p{L})(?:come|arrive|kom)\s+(?:early|tidligt)(?!\p{L})/giu;
 
+function pricesAdmission(statements: string[]): boolean {
+  return statements.some((s) => TICKET_TIER.test(s) || (PRICE.test(s) && !(NOT_ADMISSION.test(s) && !GETTING_IN.test(s))));
+}
+
+/** Free entry stated for some guests or part of the time only (narrower than LIMITED: this must be a documented condition, not just an unclear sentence). */
+const CONDITION =
+  /guest\s*-?\s*list|gæsteliste|invit|(?<!\p{L})(?:members?|medlem\p{L}*|rsvp|sign[\s-]?up|tilmeld\p{L}*|registr\p{L}*|students?|studerende|if|hvis|first(?!\s+(?:come|served))|første|only|kun|before|until|till|after|før|indtil|efter|under|(?:not|no|ikke)\s+(?:free|gratis|fri)|unless|except|undtagen)(?!\p{L})/iu;
+
+/**
+ * True when the description itself documents that admission is not simply
+ * free: an admission price, a ticket tier, or free entry limited to some
+ * guests or part of the time. It then outranks a stored price of 0, which
+ * can come from an aggregator's bare "free" label.
+ */
+function documentsAdmissionTerms(description: string): boolean {
+  const statements = description.split(STATEMENT_BREAK);
+  if (pricesAdmission(statements)) return true;
+  return statements.some((s) => {
+    const rest = s.replace(COME_EARLY, " ");
+    return s.search(FREE_ENTRY_ANY) !== -1 && CONDITION.test(rest);
+  });
+}
+
 /**
  * True only when every mention of free entry is a plain, unlimited statement
  * and nothing in the text prices or tiers admission. One limited mention, or
  * one admission price anywhere, leaves the event unknown.
  */
 function statesFreeEvent(description: string): boolean {
-  if (TICKET_TIER.test(description)) return false;
   const statements = description.split(STATEMENT_BREAK);
-  if (statements.some((s) => PRICE.test(s) && !(NOT_ADMISSION.test(s) && !GETTING_IN.test(s)))) return false;
+  if (pricesAdmission(statements)) return false;
   let stated = false;
   for (const statement of statements) {
     if (FREE_LABEL.test(statement)) {
@@ -203,7 +225,9 @@ export function detectFreeBefore(event: AdmissionInput): string | null {
  * The one admission status shown and filtered on, never both:
  * 1. what the description states (a Free Before time is more precise than a
  *    bare price of 0, so it wins over FREE);
- * 2. FREE when priceFrom = 0.
+ * 2. FREE when priceFrom = 0, unless the description documents other
+ *    admission terms (documentsAdmissionTerms) or an untrustworthy
+ *    free-before statement — the event's own text outranks the stored 0.
  * A stored price above 0 contradicts a bare "free entry" and rules it out.
  */
 export function admissionStatus(event: AdmissionInput & Pick<EventRecord, "priceFrom">): AdmissionStatus | null {
@@ -212,5 +236,6 @@ export function admissionStatus(event: AdmissionInput & Pick<EventRecord, "price
     if (stated.kind === "free" && event.priceFrom != null && event.priceFrom > 0) return null;
     return stated;
   }
-  return isFreeAdmission(event) ? { kind: "free" } : null;
+  if (stated === "ambiguous" || !isFreeAdmission(event)) return null;
+  return documentsAdmissionTerms(event.description ?? "") ? null : { kind: "free" };
 }

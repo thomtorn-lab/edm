@@ -58,13 +58,13 @@ export default async function HomePage() {
     <div>
       {/* Artist Alerts entry point: homepage only, whenever /artists takes signups. */}
       {artistAlerts && <ArtistAlertsBanner />}
-      <div className="mx-auto max-w-6xl px-4 pb-4 pt-4 sm:px-6 sm:pt-8">
+      <div className="mx-auto max-w-6xl px-4 pb-2 pt-4 sm:px-6 sm:pt-8">
         <h1 className="font-display text-2xl font-extrabold uppercase leading-none tracking-tight text-text-primary sm:text-[2rem]">
           Electronic music in Copenhagen
         </h1>
         <p className="mt-1.5 max-w-xl text-pretty text-sm text-text-secondary">
-          A continuously updated, curated guide. Independent. Non-commercial. Built for the love of
-          electronic music.
+          A curated, up-to-date guide. Independent. Non-commercial. Built for the love of electronic
+          music.
         </p>
         {/* Newsletter signup (2026-10-05) — placed here, above
             EventExplorer's own sticky filter bar, deliberately: it costs
