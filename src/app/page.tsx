@@ -62,7 +62,7 @@ export default async function HomePage() {
         <h1 className="font-display text-2xl font-extrabold uppercase leading-none tracking-tight text-text-primary sm:text-[2rem]">
           Electronic music in Copenhagen
         </h1>
-        <p className="mt-1.5 max-w-xl text-sm text-text-secondary">
+        <p className="mt-1.5 max-w-xl text-pretty text-sm text-text-secondary">
           A continuously updated, curated guide. Independent. Non-commercial. Built for the love of
           electronic music.
         </p>
