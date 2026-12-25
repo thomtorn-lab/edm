@@ -63,8 +63,8 @@ export default async function HomePage() {
           Electronic music in Copenhagen
         </h1>
         <p className="mt-1.5 max-w-xl text-sm text-text-secondary">
-          Techno, house, trance, drum &amp; bass and more — a continuously updated,
-          curated guide to electronic music in Copenhagen.
+          A continuously updated, curated guide. Independent. Non-commercial. Built for the love of
+          electronic music.
         </p>
         {/* Newsletter signup (2026-10-05) — placed here, above
             EventExplorer's own sticky filter bar, deliberately: it costs
