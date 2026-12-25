@@ -20,25 +20,25 @@ describe("ArtistAlertsBanner", () => {
     const { container } = render(<ArtistAlertsBanner />);
     const desktop = container.querySelector("a > span.md\\:flex") as HTMLElement;
     expect(desktop.className.split(/\s+/)).toEqual(expect.arrayContaining(["hidden", "md:flex", "md:min-h-[50px]", "md:py-0"]));
-    expect(desktop.textContent).toBe("Artist AlertsFind artists →Get email alerts for new events with artists you follow.");
+    expect(desktop.textContent).toBe("Artist AlertsFind artists Get email alerts for new events with artists you follow.");
   });
 
-  it("shows ARTIST ALERTS over the call-to-action text below md, with the arrow centred on both rows (2026-11-25)", () => {
+  it("shows heading, short text and arrow on one line below md (2026-12-25)", () => {
     const { container } = render(<ArtistAlertsBanner />);
     const mobile = container.querySelector("a > span.md\\:hidden") as HTMLElement;
-    expect(mobile.textContent).toBe("Artist Alerts→Find artists to follow and get event alerts.");
-    const [heading, arrow, text] = Array.from(mobile.children) as HTMLElement[];
+    expect(mobile.className.split(/\s+/)).toContain("flex");
+    const [heading, text, arrow] = Array.from(mobile.children) as HTMLElement[];
+    expect(mobile.children).toHaveLength(3);
     expect(heading.textContent).toBe("Artist Alerts");
+    expect(text.textContent).toBe("Follow artists. Get alerts.");
+    expect(arrow.tagName.toLowerCase()).toBe("svg");
     expect(arrow.getAttribute("aria-hidden")).toBe("true");
-    expect(arrow.className.split(/\s+/)).toEqual(expect.arrayContaining(["row-span-2", "self-center"]));
-    expect(text.textContent).toBe("Find artists to follow and get event alerts.");
-    expect(mobile.textContent).not.toContain("·");
   });
 
-  it("is a full-width band whose bottom border replaces the header divider (2026-12-25)", () => {
+  it("keeps its own top and bottom border, with the header divider below it (2026-12-25)", () => {
     const { container } = render(<ArtistAlertsBanner />);
     const wrapper = container.querySelector("[data-header-banner]") as HTMLElement;
-    expect(wrapper.className).toBe("");
+    expect(wrapper.className.split(/\s+/)).toEqual(expect.arrayContaining(["border-b", "border-border", "pb-3"]));
     const classes = wrapper.querySelector("a")!.className.split(/\s+/);
     expect(classes).toContain("border-y");
     expect(classes).not.toContain("border");
