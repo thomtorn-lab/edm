@@ -31,12 +31,14 @@ function BannerArrow({ className }: { className: string }) {
  * divider sits below the banner (12px, 16px from sm; page.tsx matches it
  * above the headline) and closes the header section: this wrapper draws it,
  * and Header.tsx hides its line while data-header-banner is on the page. The
+ * negative top margin takes up part of the header's bottom padding, so the
+ * space from the logo's letters to the banner equals the space below it. The
  * content uses the page's side padding (16/24px), so it lines up with the
  * logo and the page text.
  */
 export default function ArtistAlertsBanner() {
   return (
-    <div data-header-banner className="border-b border-border pb-3 sm:pb-4">
+    <div data-header-banner className="-mt-[7px] border-b border-border pb-3 sm:-mt-[3px] sm:pb-4">
       <Link
         href="/artists"
         className="block border-y border-border-strong bg-accent/10 transition-colors md:hover:bg-accent/15"
