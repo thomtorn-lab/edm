@@ -248,6 +248,22 @@ describe("tests 11-15: link-role classification (classifyOffersUrl)", () => {
     });
   });
 
+  it("an empty or missing offers price is unknown, never 0; an explicit 0 and a real price are kept", () => {
+    const priceOf = (offers: Record<string, unknown>) =>
+      parseEventJsonLd(
+        `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@type": "Event", name: "X", startDate: "2026-10-03T22:00:00+02:00", location: { "@type": "Place", name: "Jolene" }, offers: { "@type": "Offer", ...offers } })}</script>`,
+        "https://hvaderpaa.dk/da/event/1/",
+      )!.priceFrom;
+    expect(priceOf({ price: "" })).toBeNull();
+    expect(priceOf({ price: "  " })).toBeNull();
+    expect(priceOf({ price: null })).toBeNull();
+    expect(priceOf({ lowPrice: "" })).toBeNull();
+    expect(priceOf({})).toBeNull();
+    expect(priceOf({ price: "0" })).toBe(0);
+    expect(priceOf({ price: 0 })).toBe(0);
+    expect(priceOf({ price: "120.00" })).toBe(120);
+  });
+
   it("null/absent offers.url yields neither field populated, never guessed", () => {
     expect(classifyOffersUrl(null)).toEqual({ ticketUrl: null, residentAdvisorUrl: null });
   });

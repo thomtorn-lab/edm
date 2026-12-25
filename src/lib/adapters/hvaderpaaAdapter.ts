@@ -373,7 +373,8 @@ export function parseEventJsonLd(html: string, eventUrl: string, venueDescriptio
   let priceFrom: number | null = null;
   if (offers) {
     const rawPrice = offers.price ?? offers.lowPrice;
-    if (typeof rawPrice === "string" || typeof rawPrice === "number") {
+    // An empty price is unknown, never 0 (Number("") is 0, which would publish the event as FREE).
+    if ((typeof rawPrice === "string" && rawPrice.trim() !== "") || typeof rawPrice === "number") {
       const parsed = Number(rawPrice);
       if (!Number.isNaN(parsed)) priceFrom = parsed;
     }

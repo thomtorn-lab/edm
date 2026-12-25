@@ -101,3 +101,14 @@ describe("buildEventJsonLd — eventStatus (event lifecycle/status handling, 202
     expect(jsonLd.eventStatus).toBe("https://schema.org/EventScheduled");
   });
 });
+
+describe("buildEventJsonLd — price", () => {
+  const price = (description: string | null, priceFrom: number | null) =>
+    buildEventJsonLd(event({ description, priceFrom, ticketUrl: "https://tickets.example/1" }), "https://example.com/e").offers?.price;
+
+  it("keeps a stored price, but not a 0 the event's own text contradicts", () => {
+    expect(price("Techno all night", 0)).toBe(0);
+    expect(price("Techno all night", 120)).toBe(120);
+    expect(price("Door: 120 DKK", 0)).toBeUndefined();
+  });
+});

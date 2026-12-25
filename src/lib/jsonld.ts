@@ -1,3 +1,4 @@
+import { admissionStatus } from "./freeBefore";
 import type { EventWithVenue } from "./queries";
 
 /**
@@ -5,12 +6,14 @@ import type { EventWithVenue } from "./queries";
  * rendered on the page (spec section 52) — no invented fields.
  */
 export function buildEventJsonLd(event: EventWithVenue, canonicalUrl: string) {
+  // A stored 0 that the event's own text contradicts is not a price to publish.
+  const price = event.priceFrom === 0 && admissionStatus(event) === null ? null : event.priceFrom;
   const offers =
-    event.ticketUrl || event.priceFrom != null
+    event.ticketUrl || price != null
       ? {
           "@type": "Offer",
           url: event.ticketUrl ?? event.officialEventUrl ?? canonicalUrl,
-          price: event.priceFrom ?? undefined,
+          price: price ?? undefined,
           priceCurrency: event.currency ?? "DKK",
           availability: event.soldOut
             ? "https://schema.org/SoldOut"
