@@ -68,11 +68,13 @@ export default async function HomePage() {
         {/* Below sm the last two sentences are an inline-block, so they start
             on a line of their own and still wrap freely on small screens.
             -mr-2: that line fills a 390px screen almost exactly, so it may run
-            slightly into the page padding instead of wrapping. */}
+            slightly into the page padding instead of wrapping. From sm only
+            the last sentence is, so "Non-commercial." ends the first line. */}
         <p className="-mr-2 mt-1.5 max-w-xl text-pretty text-sm text-text-secondary sm:mr-0">
           A curated, up-to-date guide. Independent.{" "}
           <span className="inline-block sm:inline">
-            <span className="whitespace-nowrap">Non-commercial.</span> Built for the love of electronic music.
+            <span className="whitespace-nowrap">Non-commercial.</span>{" "}
+            <span className="sm:inline-block">Built for the love of electronic music.</span>
           </span>
         </p>
         {/* Newsletter signup (2026-10-05) — placed here, above
