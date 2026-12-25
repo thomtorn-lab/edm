@@ -20,7 +20,7 @@ describe("ArtistAlertsBanner", () => {
     const { container } = render(<ArtistAlertsBanner />);
     const desktop = container.querySelector("a > span.md\\:flex") as HTMLElement;
     expect(desktop.className.split(/\s+/)).toEqual(expect.arrayContaining(["hidden", "md:flex", "md:min-h-[50px]", "md:py-0"]));
-    expect(desktop.textContent).toBe("Artist AlertsFind artists →Get email alerts for new events with artists you follow.");
+    expect(desktop.textContent).toBe("Artist AlertsFind artists Get email alerts for new events with artists you follow.");
   });
 
   it("shows heading, short text and arrow on one line below md (2026-12-25)", () => {
@@ -31,7 +31,7 @@ describe("ArtistAlertsBanner", () => {
     expect(mobile.children).toHaveLength(3);
     expect(heading.textContent).toBe("Artist Alerts");
     expect(text.textContent).toBe("Follow artists. Get alerts.");
-    expect(arrow.textContent).toBe("→");
+    expect(arrow.tagName.toLowerCase()).toBe("svg");
     expect(arrow.getAttribute("aria-hidden")).toBe("true");
   });
 

@@ -58,13 +58,22 @@ export default async function HomePage() {
     <div>
       {/* Artist Alerts entry point: homepage only, whenever /artists takes signups. */}
       {artistAlerts && <ArtistAlertsBanner />}
-      <div className="mx-auto max-w-6xl px-4 pb-2 pt-4 sm:px-6 sm:pt-8">
+      {/* With the banner, the space above the headline's capitals equals the
+          space between the banner and the divider (12px, 16px from sm); the
+          headline's own line box adds about 2px. */}
+      <div className={`mx-auto max-w-6xl px-4 pb-2 sm:px-6 ${artistAlerts ? "pt-2.5 sm:pt-3.5" : "pt-4 sm:pt-8"}`}>
         <h1 className="font-display text-2xl font-extrabold uppercase leading-none tracking-tight text-text-primary sm:text-[2rem]">
           Electronic music in Copenhagen
         </h1>
-        <p className="mt-1.5 max-w-xl text-pretty text-sm text-text-secondary">
-          A curated, up-to-date guide. Independent. Non-commercial. Built for the love of electronic
-          music.
+        {/* Below sm the last two sentences are an inline-block, so they start
+            on a line of their own and still wrap freely on small screens.
+            -mr-2: that line fills a 390px screen almost exactly, so it may run
+            slightly into the page padding instead of wrapping. */}
+        <p className="-mr-2 mt-1.5 max-w-xl text-pretty text-sm text-text-secondary sm:mr-0">
+          A curated, up-to-date guide. Independent.{" "}
+          <span className="inline-block sm:inline">
+            <span className="whitespace-nowrap">Non-commercial.</span> Built for the love of electronic music.
+          </span>
         </p>
         {/* Newsletter signup (2026-10-05) — placed here, above
             EventExplorer's own sticky filter bar, deliberately: it costs
