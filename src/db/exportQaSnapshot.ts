@@ -25,6 +25,7 @@ import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { Client } from "pg";
 import { isPastEvent } from "@/lib/datetime";
+import { admissionStatus } from "@/lib/freeBefore";
 import { categoryFingerprints, type QaCategory } from "@/lib/qaStatus";
 import { SITE_URL } from "@/lib/siteUrl";
 import { assertReadOnlyTransaction } from "./readOnlyTransaction";
@@ -52,7 +53,7 @@ export const EVENTS_SQL = `SELECT e.id, e.slug, e.title, e.description, e.artist
   e.venue_id, v.name AS venue_name, v.slug AS venue_slug, e.sub_venue,
   e.primary_genre, e.subgenres, e.genre_confidence,
   e.official_event_url, e.ticket_url, e.facebook_url, e.resident_advisor_url, e.other_source_urls,
-  e.sold_out, e.cancelled, e.postponed, e.date_changed, e.time_changed,
+  e.price_from, e.currency, e.sold_out, e.cancelled, e.postponed, e.date_changed, e.time_changed,
   e.canonical_source_id, e.manual_override, e.overridden_fields,
   e.created_at, e.updated_at, e.last_source_check, e.last_changed
 FROM events e LEFT JOIN venues v ON v.id = e.venue_id
@@ -94,6 +95,16 @@ export interface QaChange {
   created_at: string | null;
 }
 
+export interface QaAdmission {
+  /** Stored lowest price; 0 = stored as free, null = unknown (never free). */
+  price_from: number | null;
+  currency: string | null;
+  /** What the public site shows and filters on (admissionStatus): "free", "free_before", or null when it shows nothing. */
+  shown: "free" | "free_before" | null;
+  /** "HH:MM" Copenhagen time, only with "free_before". */
+  free_before: string | null;
+}
+
 export interface QaEvent {
   id: string;
   slug: string;
@@ -118,6 +129,7 @@ export interface QaEvent {
     other_source_urls: string[];
   };
   status: { sold_out: boolean; cancelled: boolean; postponed: boolean; date_changed: boolean; time_changed: boolean };
+  admission: QaAdmission;
   canonical_source_id: string | null;
   manual_override: boolean;
   overridden_fields: string[];
@@ -167,11 +179,23 @@ export function contentFingerprint(e: Omit<QaEvent, "content_fingerprint" | "cat
     id: e.id, slug: e.slug, title: e.title, description: e.description, artists: e.artists,
     start_datetime: e.start_datetime, end_datetime: e.end_datetime, timezone: e.timezone,
     venue: e.venue, sub_venue: e.sub_venue, primary_genre: e.primary_genre, subgenres: e.subgenres, genre_confidence: e.genre_confidence,
-    links: e.links, status: e.status, canonical_source_id: e.canonical_source_id,
+    links: e.links, status: e.status, admission: e.admission, canonical_source_id: e.canonical_source_id,
     manual_override: e.manual_override, overridden_fields: e.overridden_fields,
     source_links: e.source_links.map((l) => ({ source_id: l.source_id, source_url: l.source_url, role: l.role })),
   };
   return createHash("sha256").update(canonical(content)).digest("hex");
+}
+
+/** The stored price and the admission status the site shows, by the site's own rule. */
+function qaAdmission(r: Row, start: string, end: string | null): QaAdmission {
+  const priceFrom = r.price_from == null ? null : Number(r.price_from);
+  const shown = admissionStatus({ description: text(r.description), priceFrom, startDatetime: start, endDatetime: end });
+  return {
+    price_from: priceFrom,
+    currency: text(r.currency),
+    shown: shown === null ? null : shown.kind === "free" ? "free" : "free_before",
+    free_before: shown?.kind === "free-before" ? shown.time : null,
+  };
 }
 
 /** Pure: turns the query rows into the snapshot, applies the site's isPastEvent, and validates. */
@@ -225,6 +249,7 @@ export function buildQaSnapshot(raw: QaRawData, now: Date): QaSnapshot {
         date_changed: r.date_changed === true,
         time_changed: r.time_changed === true,
       },
+      admission: qaAdmission(r, start, end),
       canonical_source_id: text(r.canonical_source_id),
       manual_override: r.manual_override === true,
       overridden_fields: list(r.overridden_fields),

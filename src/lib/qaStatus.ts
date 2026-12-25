@@ -152,6 +152,7 @@ export type CategoryFingerprintInput = {
   official_event_url: string | null; ticket_url: string | null; facebook_url: string | null; resident_advisor_url: string | null;
   other_source_urls: string[]; sold_out: boolean; cancelled: boolean; postponed: boolean;
   source_links: { source_id: string; source_url: string; role: string }[];
+  admission?: { shown: string | null; free_before: string | null };
 };
 export function categoryFingerprints(e: CategoryFingerprintInput): Record<QaCategory, string> {
   const links = [...e.source_links].sort((a, b) => `${a.source_id}|${a.role}`.localeCompare(`${b.source_id}|${b.role}`));
@@ -161,6 +162,9 @@ export function categoryFingerprints(e: CategoryFingerprintInput): Record<QaCate
       title: e.title, description: e.description, artists: e.artists, start: e.start_datetime, end: e.end_datetime, venue: e.venue_id, room: e.sub_venue,
       cancelled: e.cancelled, postponed: e.postponed, sold_out: e.sold_out,
       source_links: links.filter((x) => x.role === "official").map((x) => [x.source_id, x.source_url]),
+      // Only when the site shows FREE / FREE BEFORE: a new, changed or removed status reopens the check,
+      // and every other event keeps the fingerprint it had before admission was exported.
+      ...(e.admission?.shown ? { admission: [e.admission.shown, e.admission.free_before] } : {}),
     }),
     music_genre: fingerprint({ artists: e.artists, title: e.title, primary: e.primary_genre, subgenres: e.subgenres, confidence: e.genre_confidence }),
     links: fingerprint({
