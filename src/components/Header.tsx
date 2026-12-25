@@ -11,8 +11,8 @@ const NAV = [
 
 export default function Header() {
   return (
-    // When the homepage's Artist Alerts banner is shown, its bottom border is the
-    // divider (see ArtistAlertsBanner); transparent, so the height is unchanged.
+    // When the homepage's Artist Alerts banner is shown, the divider moves below
+    // it (see ArtistAlertsBanner); transparent, so the height is unchanged.
     <header className="border-b border-border [body:has([data-header-banner])_&]:border-transparent">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
         <NavLink href="/" className="relative flex items-baseline gap-2 shrink-0">
