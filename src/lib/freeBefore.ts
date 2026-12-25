@@ -1,35 +1,39 @@
+import { getCopenhagenParts } from "./datetime";
 import { isFreeAdmission } from "./links";
 import type { EventRecord } from "./types";
 
 /**
- * "Free Before" — free admission when arriving before a stated time. Never
- * stored, never rewrites the text. Two sources, in this order:
+ * Admission status (FREE / FREE BEFORE) read from the event's own data.
+ * Never stored, never rewrites the text. Only what the event itself states
+ * counts: there are no venue-wide defaults, and an unknown price is never
+ * read as free.
  *
- * 1. The event's own description (About text). Only an explicit "free
- *    [entry] before / until / till <time>", "entrance is free [from <time>]
- *    to <time>", or the Danish "gratis [entré] / fri entré før / indtil
- *    <time>" counts — whatever the event's listed start time (venues often
- *    open their doors before the programme starts). Anything that looks
- *    conditional or names several different times is left out, and then
- *    no venue default is used either.
- * 2. Otherwise, a venue where free entry before a set time is standard
- *    (VENUE_FREE_BEFORE).
+ * FREE BEFORE needs one of these in the description (About text):
+ * - "free [entry] before / until / till <time>", "entrance is free [from
+ *   <time>] to <time>", or the Danish "gratis [entré] / fri entré før /
+ *   indtil <time>" — whatever the event's listed start time (venues often
+ *   open their doors before the programme starts).
+ * - a time range, "FREE ENTRY 17.00-19.00", that is already running when the
+ *   event starts. A range covering the whole event is FREE; one that opens
+ *   later in the night is left out.
+ *
+ * FREE needs price 0, or a description that plainly states free entry for
+ * the whole event ("Free entrance - ALL NIGHT", "Admission: Free entry") and
+ * no admission price, ticket tier or condition — see statesFreeEvent.
+ *
+ * Anything that looks conditional or names several different times is left out.
  *
  * Real examples it accepts: "Free till 23:00 · 120 DKK after",
  * "Free until 23, 75kr (After 23)", "Free entrance if you arrive before 23:00",
  * "23.00–05.00 Free entry until 22.00", "Entrance is free from 22:00 to 23:00".
  * Real examples it rejects: "Free before 22:00 (Vernissage)" (a separate
  * activity), "2 for 1 before 00:30", "Early bird (entry before 1AM) - 70 kr".
+ *
+ * Jolene Bar's "free before 22:00" default was removed on 2026-12-25: it
+ * holds for its regular Friday/Saturday club nights (which state it
+ * themselves), but its Thursdays are free all night and its special events
+ * are ticketed (New Year's Eve 2026: 150-275 kr), so it is no general policy.
  */
-
-/**
- * Venues where free entry before a set time is the house rule. Jolene Bar:
- * every Jolene description that states an entry time says "Free entry until
- * 22.00" (11 events, Sep–Dec 2026), none another time.
- */
-const VENUE_FREE_BEFORE: Record<string, string> = {
-  jolene: "22:00",
-};
 
 const TIME = String.raw`(\d{1,2})(?:[:.](\d{2}))?(?![\d/])(?!\s*(?:\.|-)?\s*(?:jan|feb|mar|apr|maj|may|jun|jul|aug|sep|okt|oct|nov|dec))`;
 
@@ -67,12 +71,100 @@ function normalize(hour: number, minute: number): number | null {
   return (hour % 24) * 60 + minute;
 }
 
-/** What the description says: a time, "ambiguous" (a phrase that can't be trusted), or nothing. */
-function fromDescription(description: string | null): string | "ambiguous" | null {
-  const text = (description ?? "").replace(/\s+/g, " ");
+const FREE_ENTRY = String.raw`(?:free\s+(?:entry|entrance|admission)|(?:gratis|fri)\s+(?:entré|entre|adgang|indgang)|(?:entry|entrance|admission)\s+is\s+free|(?:entréen|entreen|adgangen|entré|adgang)\s+er\s+(?:gratis|fri))(?!\p{L})`;
+
+/** "FREE ENTRY 17.00-19.00", "free entry from 17 to 19", "gratis entré mellem kl. 17 og 19". Not am/pm, ages or prices. */
+const RANGE = new RegExp(
+  String.raw`(?<!\p{L})${FREE_ENTRY}\s*:?\s*(?:(?:from|between|fra|mellem)\s+)?(?:kl\.?\s*)?${TIME}\s*(?:-|–|—|to|until|till|and|til|og)\s*(?:kl\.?\s*)?${TIME}(?!\s*(?:am\b|pm\b|a\.m|p\.m|år|years?\b|yo\b|kr\b|dkk|,-|%|\+))`,
+  "giu",
+);
+
+const DAY = 24 * 60;
+
+function copenhagenMinutes(iso: string): number {
+  const { hour, minute } = getCopenhagenParts(new Date(iso));
+  return hour * 60 + minute;
+}
+
+/** A free time range against the event's own hours: free throughout, free until its end, or neither. */
+function fromRange(from: number, to: number, event: EventHours): AdmissionStatus | "ambiguous" {
+  if (from === to) return "ambiguous";
+  if (!event.startDatetime) return { kind: "free-before", time: clock(to) };
+  // Minutes from the event's start to the range's opening, as the nearest one: -12 h to +12 h.
+  const opens = ((from - copenhagenMinutes(event.startDatetime) + DAY * 1.5) % DAY) - DAY / 2;
+  if (opens > 0) return "ambiguous"; // only free later on
+  const closes = opens + ((to - from + DAY) % DAY);
+  if (event.endDatetime) {
+    const length = (Date.parse(event.endDatetime) - Date.parse(event.startDatetime)) / 60_000;
+    if (length > 0 && closes >= length) return { kind: "free" };
+  }
+  return { kind: "free-before", time: clock(to) };
+}
+
+/** A non-zero amount of money. */
+const PRICE = /(?<![\d.,])(?!0+(?:[.,]0+)?\s*(?:kr|dkk|,-|€|eur))\d[\d.,]*\s*(?:kr(?!\p{L})|dkk|,-|€|eur\b)|(?:\bkr\.?|dkk|€|\beur)\s*(?!0+(?![\d.,]))\d/iu;
+/** Amounts for these are not admission … */
+const NOT_ADMISSION = /wardrobe|garderobe|cloakroom|locker|coat|jacket|drink|beer|øl|food/i;
+/** … unless the same line also talks about getting in. */
+const GETTING_IN = /entr|admis|adgang|indgang|ticket|billet|door|dør|sale|salg|after|before|until|efter|før|indtil/i;
+/** Ticket tiers stated without an amount. */
+const TICKET_TIER = /early[\s-]?bird|pre[\s-]?sale|forsalg|door[\s-]?sale|dørsalg|paid\s+(?:entry|entrance|admission)|tickets?\s+(?:at|on)\s+the\s+door/i;
+
+/** One statement at a time: a line, a sentence, or a part set off by "·", "|", "•" or a wide gap (flattened source text). */
+const STATEMENT_BREAK = /\n|\s{2,}|[·|•!?]|\.(?=\s|$)/;
+const FREE_ENTRY_ANY = new RegExp(String.raw`(?<!\p{L})${FREE_ENTRY}`, "giu");
+/** "Admission: Free", "Entré: gratis" — the label form, only as a whole statement. */
+const FREE_LABEL = /^[^\p{L}\d]*(?:entry|entrance|admission|entr[ée]e?|adgang)\s*[:–—-]\s*(?:free|gratis|fri)[^\p{L}\d]*$/iu;
+/** What may stand before the phrase: nothing, or a neutral lead-in, optionally after a label ("Admission:"). */
+const NEUTRAL_LEAD = /(?:^|[:,;–—-])[^\p{L}\d]*(?:(?:as\s+always|som\s+altid)[\s,]*)?(?:(?:we\s+have|there\s+is|it['’]?s|vi\s+har|(?:der\s+er|er\s+der))\s+)?$/iu;
+/** What may follow it: nothing, punctuation/emoji, or "all night" / "for everyone". */
+const NEUTRAL_TAIL = /^\s*(?:$|[,;:)–—-]|[^\p{L}\d\s(]|(?:all\s+(?:night|day|evening)|(?:the\s+)?(?:whole|entire)\s+(?:night|day|evening|event)|hele\s+(?:aftenen|natten|dagen)|for\s+(?:all|everyone|everybody|alle))(?!\p{L}))/iu;
+/** Words that limit the statement to some people, a time or another activity. Any digit does too. */
+const LIMITED = /\d|(?<!\p{L})(?:if|when|hvis|når|first|før|første|before|until|till|after|afterparty|after-party|from|between|efter|efterfest|fra|mellem|indtil|not|no|never|ikke|unless|except|undtagen|only|kun|or|eller|vip|early|late|tickets?|billet(?:ter)?|holders?|volunteers?|frivillige|kids|children|børn|under|win|vind|friends)(?!\p{L})/iu;
+const COME_EARLY = /(?<!\p{L})(?:come|arrive|kom)\s+(?:early|tidligt)(?!\p{L})/giu;
+
+/**
+ * True only when every mention of free entry is a plain, unlimited statement
+ * and nothing in the text prices or tiers admission. One limited mention, or
+ * one admission price anywhere, leaves the event unknown.
+ */
+function statesFreeEvent(description: string): boolean {
+  if (TICKET_TIER.test(description)) return false;
+  const statements = description.split(STATEMENT_BREAK);
+  if (statements.some((s) => PRICE.test(s) && !(NOT_ADMISSION.test(s) && !GETTING_IN.test(s)))) return false;
+  let stated = false;
+  for (const statement of statements) {
+    if (FREE_LABEL.test(statement)) {
+      stated = true;
+      continue;
+    }
+    for (const m of statement.matchAll(FREE_ENTRY_ANY)) {
+      const before = statement.slice(0, m.index);
+      const after = statement.slice(m.index + m[0].length);
+      if (!NEUTRAL_LEAD.test(before) || !NEUTRAL_TAIL.test(after)) return false;
+      const rest = `${before} ${after}`.replace(COME_EARLY, " ");
+      if (LIMITED.test(rest) || CONDITIONAL.test(rest)) return false;
+      stated = true;
+    }
+  }
+  return stated;
+}
+
+function clock(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+export type AdmissionStatus = { kind: "free" } | { kind: "free-before"; time: string };
+type EventHours = Partial<Pick<EventRecord, "startDatetime" | "endDatetime">>;
+type AdmissionInput = Pick<EventRecord, "description"> & EventHours;
+
+/** What the description says: a status, "ambiguous" (a phrase that can't be trusted), or nothing. */
+function fromDescription(event: AdmissionInput): AdmissionStatus | "ambiguous" | null {
+  const text = (event.description ?? "").replace(/\s+/g, " ");
   if (!text) return null;
 
-  const found = new Set<number>();
+  const found = new Map<string, AdmissionStatus>();
+  const add = (status: AdmissionStatus) => found.set(status.kind === "free" ? "free" : status.time, status);
   for (const pattern of PATTERNS) {
     for (const m of text.matchAll(pattern)) {
       const minutes = normalize(Number(m[1]), m[2] ? Number(m[2]) : 0);
@@ -81,39 +173,44 @@ function fromDescription(description: string | null): string | "ambiguous" | nul
       // "(Vernissage)", "(members)" etc. straight after the time qualifies it.
       if (/^\s*\(/.test(text.slice(end))) return "ambiguous";
       if (CONDITIONAL.test(segmentAround(text, m.index ?? 0, end))) return "ambiguous";
-      found.add(minutes);
+      add({ kind: "free-before", time: clock(minutes) });
     }
   }
-  if (found.size === 0) return null;
+  for (const m of text.matchAll(RANGE)) {
+    const from = normalize(Number(m[1]), Number(m[2] ?? 0));
+    const to = normalize(Number(m[3]), Number(m[4] ?? 0));
+    // Minutes off the 5-minute grid are a date ("17.01-19.01"), not a time.
+    if (from === null || to === null || from % 5 !== 0 || to % 5 !== 0) return "ambiguous";
+    const end = m.index + m[0].length;
+    if (/^\s*\(/.test(text.slice(end))) return "ambiguous";
+    if (CONDITIONAL.test(segmentAround(text, m.index, end))) return "ambiguous";
+    const status = fromRange(from, to, event);
+    if (status === "ambiguous") return "ambiguous";
+    add(status);
+  }
   if (found.size > 1) return "ambiguous";
-  const [minutes] = found;
-  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  if (found.size === 1) return [...found.values()][0];
+  return statesFreeEvent(event.description ?? "") ? { kind: "free" } : null;
 }
 
-type FreeBeforeInput = Pick<EventRecord, "description"> & { venue?: { slug: string } };
-
-/** The "HH:MM" free-admission cutoff for an event, or null when none is known. */
-export function detectFreeBefore(event: FreeBeforeInput): string | null {
-  const stated = fromDescription(event.description);
-  if (stated === "ambiguous") return null;
-  if (stated) return stated;
-  return (event.venue && VENUE_FREE_BEFORE[event.venue.slug]) ?? null;
+/** The "HH:MM" free-admission cutoff the description states, or null when none is known. */
+export function detectFreeBefore(event: AdmissionInput): string | null {
+  const stated = fromDescription(event);
+  return stated && stated !== "ambiguous" && stated.kind === "free-before" ? stated.time : null;
 }
-
-export type AdmissionStatus = { kind: "free" } | { kind: "free-before"; time: string };
 
 /**
  * The one admission status shown and filtered on, never both:
- * 1. a Free Before time stated in the description (more precise than a bare
- *    price of 0, so it wins over FREE);
- * 2. FREE (priceFrom = 0);
- * 3. the venue's standard Free Before time.
+ * 1. what the description states (a Free Before time is more precise than a
+ *    bare price of 0, so it wins over FREE);
+ * 2. FREE when priceFrom = 0.
+ * A stored price above 0 contradicts a bare "free entry" and rules it out.
  */
-export function admissionStatus(event: FreeBeforeInput & Pick<EventRecord, "priceFrom">): AdmissionStatus | null {
-  const stated = fromDescription(event.description);
-  if (stated === "ambiguous") return isFreeAdmission(event) ? { kind: "free" } : null;
-  if (stated) return { kind: "free-before", time: stated };
-  if (isFreeAdmission(event)) return { kind: "free" };
-  const venueTime = event.venue && VENUE_FREE_BEFORE[event.venue.slug];
-  return venueTime ? { kind: "free-before", time: venueTime } : null;
+export function admissionStatus(event: AdmissionInput & Pick<EventRecord, "priceFrom">): AdmissionStatus | null {
+  const stated = fromDescription(event);
+  if (stated && stated !== "ambiguous") {
+    if (stated.kind === "free" && event.priceFrom != null && event.priceFrom > 0) return null;
+    return stated;
+  }
+  return isFreeAdmission(event) ? { kind: "free" } : null;
 }

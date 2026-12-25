@@ -67,16 +67,106 @@ describe("admissionStatus", () => {
     expect(admissionStatus({ description: "Tickets 120 DKK", priceFrom: null })).toBeNull();
   });
 
-  it("uses Jolene's standard free-before time when the description states none", () => {
+  it("has no venue defaults: only what the event itself states counts (Jolene's was removed 2026-12-25)", () => {
     const jolene = { slug: "jolene" };
-    expect(admissionStatus({ description: "Techno all night", priceFrom: null, venue: jolene })).toEqual({ kind: "free-before", time: "22:00" });
-    expect(admissionStatus({ description: null, priceFrom: null, venue: jolene })).toEqual({ kind: "free-before", time: "22:00" });
-    // The description's own time wins; a confirmed free price stays FREE.
-    expect(admissionStatus({ description: "Free before 23:00", priceFrom: null, venue: jolene })).toEqual({ kind: "free-before", time: "23:00" });
-    expect(admissionStatus({ description: null, priceFrom: 0, venue: jolene })).toEqual({ kind: "free" });
-    // A conditional statement is not overridden by the venue default.
-    expect(admissionStatus({ description: "Free before 23:00 for members", priceFrom: null, venue: jolene })).toBeNull();
-    // Other venues get no default.
-    expect(admissionStatus({ description: null, priceFrom: null, venue: { slug: "kb18" } })).toBeNull();
+    const at = (description: string | null, priceFrom: number | null = null) => admissionStatus({ description, priceFrom, ...{ venue: jolene } });
+    expect(at("Techno all night")).toBeNull();
+    expect(at(null)).toBeNull();
+    // Our House NYE Party, 31 Dec 2026: ticketed by arrival time.
+    expect(at("We open at 21:00 on the 31st\n- Before midnight · arrive 21:00–00:00 · 200 kr\n- Night · arrive 00:00–07:00 · 275 kr")).toBeNull();
+    // A regular night states it itself.
+    expect(at("23.00–05.00\nFree entry until 22.00, 75kr after 22.00\n20+")).toEqual({ kind: "free-before", time: "22:00" });
+  });
+});
+
+describe("free time ranges", () => {
+  // MODULE X DAY PEOPLE: Sat 30 Jan 2027, 17:00-23:59 Copenhagen.
+  const event = { startDatetime: "2027-01-30T16:00:00.000Z", endDatetime: "2027-01-30T22:59:00.000Z", priceFrom: null };
+  const status = (description: string, over = {}) => admissionStatus({ ...event, description, ...over });
+
+  it("reads an unambiguous range as Free Before its end", () => {
+    const want = { kind: "free-before", time: "19:00" };
+    expect(status("More info soon\n\nFREE ENTRY 17.00-19.00\nAFTER 19.00 100kr\n\nDAY PEOPLE")).toEqual(want);
+    expect(status("Free entry from 17:00 to 19:00")).toEqual(want);
+    expect(status("Free admission 17–19, 100 kr after")).toEqual(want);
+    expect(status("Gratis entré kl. 17-19")).toEqual(want);
+    expect(status("Fri entré mellem kl. 17 og 19")).toEqual(want);
+    expect(status("FREE ENTRY 17.00-19.00", { priceFrom: 0 })).toEqual(want);
+  });
+
+  it("reads a range over the whole event as FREE, also past midnight", () => {
+    const night = { startDatetime: "2027-01-30T21:00:00.000Z", endDatetime: "2027-01-31T03:00:00.000Z" };
+    expect(status("Free entry 22.00-04.00", night)).toEqual({ kind: "free" });
+    expect(status("Free entry 22.00-01.00", night)).toEqual({ kind: "free-before", time: "01:00" });
+  });
+
+  it("leaves out late windows, conditions, dates, ages, am/pm and conflicting times", () => {
+    for (const text of [
+      "Free entry 20.00-22.00",
+      "Free entry 17.00-19.00 for members",
+      "Free entry 17.00-19.00 (vernissage)",
+      "Members: free entry 17.00-19.00",
+      "Free entry 17.01-19.01",
+      "Free entry 17-19 June",
+      "Free entry 17-19 år",
+      "Free entry 5-7pm",
+      "Free entry 17.00-19.00. Free before 21:00",
+    ]) expect(status(text), text).toBeNull();
+    expect(status("Entrance is free from 20:00 to 22:00")).toBeNull();
+  });
+});
+
+describe("free entry for the whole event, stated in the description", () => {
+  const status = (description: string, priceFrom: number | null = null) => admissionStatus({ description, priceFrom });
+
+  it("reads the plain statements seen in real descriptions, without a stored price", () => {
+    for (const text of [
+      "We have free entrance all night, so come early to secure your spot on the floor!\n\n22-04\n21+\nFree entrance - ALL NIGHT",
+      "Thu 17.12\n20.00–02.00\nFree entrance\n20+",
+      "• Admission: Free entry",
+      "Free entry. Limited capacity.",
+      "Free entry all night baby",
+      "Entrance: Free",
+      "Som altid er der fri entré, vi åbner dørene for alle",
+      "Entréen er gratis",
+      "Gratis entré hele aftenen",
+      "Free entry\nWardrobe 30 DKK",
+    ]) expect(status(text), text).toEqual({ kind: "free" });
+  });
+
+  it("leaves out limited, conditional or priced admission", () => {
+    for (const text of [
+      "Free entry\n100 kr after 23",
+      "Free entrance\nDoor: 120 DKK",
+      "Free entry\nPresale via RA",
+      "Free entry for members",
+      "Free entry with guest list",
+      "Free entry if you wear red",
+      "Free entry to the exhibition",
+      "Free entry in the courtyard",
+      "Free entry (bar only)",
+      "Free entry for the first 50 guests",
+      "Members have free entry",
+      "Early birds: free entry",
+      "Under 18: free entry",
+      "Efterfest med fri entré",
+      "Efterfest: fri entré",
+      "Win free entry",
+      "No free entry",
+      "Sorry, not free entry",
+      "Free entry or donation",
+      "Free entry until midnight",
+      "Free entry all night. Free entry for members only on Friday",
+      "Entry: Get a free RA ticket. It holds your spot in the queue, and you pay 100 kr at the door.",
+      "First drink free the first open hour.",
+      "a space free from harassment",
+      "Admission: TBA",
+    ]) expect(status(text), text).toBeNull();
+  });
+
+  it("a stored price above 0 rules it out; price 0 and unknown behave as before", () => {
+    expect(status("Free entry", 100)).toBeNull();
+    expect(status("Techno all night", 0)).toEqual({ kind: "free" });
+    expect(status("Techno all night")).toBeNull();
   });
 });
