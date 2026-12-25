@@ -35,7 +35,7 @@ never completes a check. `events` is ordered by `priority` (highest first, then 
 
 Each event carries what external verification normally needs: time, venue, lineup (`artists`), `genres`, `links`
 (Official Event, Tickets, RA, Facebook, other), `canonical_source_id`, `source_links` (names in the top-level `sources`
-map), `status_flags`, the ABOUT text when an `about_language` or `source_facts` check is open (first 1200 characters,
+map), `status_flags`, `admission`, the ABOUT text when an `about_language` or `source_facts` check is open (first 1200 characters,
 `about_truncated` says when the rest is on `page_url`), and:
 
 - `open_checks`: category → fingerprint. Copy the fingerprint exactly into the result file.
@@ -55,11 +55,22 @@ Use `qa-snapshot.json` only when something is not in the worklist (e.g. the chan
 
 | Category | What the check covers |
 |---|---|
-| `source_facts` | Event facts, lineup, date/time, venue, cancellation, electronic relevance (incl. the ABOUT text) — against the official source. Also the video shown on the event page (see "Video check") |
+| `source_facts` | Event facts, lineup, date/time, venue, admission, cancellation, electronic relevance (incl. the ABOUT text) — against the official source. Also the video shown on the event page (see "Video check") |
 | `music_genre` | Independent musical genre verification of the artists |
 | `links` | Official/ticket/RA/Facebook/other links and their destinations |
 | `duplicates` | Whether the event duplicates another listing |
 | `about_language` | The event's ABOUT text (description) and its language |
+
+### Admission (part of `source_facts`)
+
+Compare `admission` with the ABOUT text and the official event or ticket page. `shown` is what the site displays and
+filters on: `free`, `free_before` (with the time in `free_before`), or `null` for nothing. `price_from` is the stored
+lowest price: `0` is stored as free, `null` is **unknown, never free**.
+
+- Report an `issue` when the source clearly states free entry, or free entry before a time, and `shown` does not say
+  so; or when `shown` says free and the source states a price, a condition or another time.
+- A missing price is not an error. Never infer free entry from a missing price, a missing ticket link, an aggregator's
+  "free" label, a free RSVP ticket or a venue's usual practice.
 
 `discovery` and `production_technical` are not per event: report them once per run (below).
 

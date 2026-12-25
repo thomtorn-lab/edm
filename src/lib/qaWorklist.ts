@@ -97,6 +97,8 @@ export interface WorklistEvent {
   genre_confidence: string;
   /** Only the flags that are true: sold_out, cancelled, postponed, date_changed, time_changed. */
   status_flags: string[];
+  /** Stored price and the FREE / FREE BEFORE status the site shows. */
+  admission: QaEvent["admission"];
   links: QaEvent["links"];
   canonical_source_id: string | null;
   /** Source names are in the top-level `sources` map. */
@@ -266,6 +268,7 @@ export function buildQaWorklist(snapshot: QaSnapshot, status: QaStatus): QaWorkl
       genres: e.subgenres,
       genre_confidence: e.genre_confidence,
       status_flags: Object.entries(e.status).filter(([, v]) => v).map(([k]) => k),
+      admission: e.admission,
       links: e.links,
       canonical_source_id: e.canonical_source_id,
       source_links: e.source_links.map((l) => ({ source_id: l.source_id, role: l.role, url: l.source_url })),

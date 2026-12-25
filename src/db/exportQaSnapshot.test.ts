@@ -54,6 +54,26 @@ function raw(overrides: Partial<QaRawData> = {}): QaRawData {
   };
 }
 
+describe("admission in the snapshot", () => {
+  const at = (extra: Record<string, unknown>) =>
+    buildQaSnapshot(raw({ events: [event("future", "2026-11-28T22:00:00Z", null, extra)] }), NOW).events[0];
+
+  it("carries the stored price and the status the site shows; an unknown price is never free", () => {
+    expect(at({ price_from: null, currency: null }).admission).toEqual({ price_from: null, currency: null, shown: null, free_before: null });
+    expect(at({ price_from: 120, currency: "DKK" }).admission).toEqual({ price_from: 120, currency: "DKK", shown: null, free_before: null });
+    expect(at({ price_from: 0, currency: "DKK" }).admission).toMatchObject({ price_from: 0, shown: "free", free_before: null });
+    expect(at({ price_from: null, description: "Free entry before 23:30, 100 kr after" }).admission).toMatchObject({ shown: "free_before", free_before: "23:30" });
+  });
+
+  it("only a shown admission status enters the source_facts fingerprint; other categories never see it", () => {
+    const unknown = at({ price_from: null }).category_fingerprints;
+    expect(at({ price_from: 120 }).category_fingerprints).toEqual(unknown);
+    const free = at({ price_from: 0 }).category_fingerprints;
+    expect(free.source_facts).not.toBe(unknown.source_facts);
+    expect({ ...free, source_facts: null }).toEqual({ ...unknown, source_facts: null });
+  });
+});
+
 describe("buildQaSnapshot", () => {
   it("keeps upcoming and in-progress events and drops past ones, by the site's definition", () => {
     const s = buildQaSnapshot(raw(), NOW);
