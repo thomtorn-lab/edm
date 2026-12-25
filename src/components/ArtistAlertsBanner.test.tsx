@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import ArtistAlertsBanner from "./ArtistAlertsBanner";
+import Header from "./Header";
 
 afterEach(cleanup);
 
@@ -32,5 +33,16 @@ describe("ArtistAlertsBanner", () => {
     expect(arrow.className.split(/\s+/)).toEqual(expect.arrayContaining(["row-span-2", "self-center"]));
     expect(text.textContent).toBe("Find artists to follow and get event alerts.");
     expect(mobile.textContent).not.toContain("·");
+  });
+
+  it("is a full-width band whose bottom border replaces the header divider (2026-12-25)", () => {
+    const { container } = render(<ArtistAlertsBanner />);
+    const wrapper = container.querySelector("[data-header-banner]") as HTMLElement;
+    expect(wrapper.className).toBe("");
+    const classes = wrapper.querySelector("a")!.className.split(/\s+/);
+    expect(classes).toContain("border-y");
+    expect(classes).not.toContain("border");
+    const { container: header } = render(<Header />);
+    expect(header.querySelector("header")!.className).toContain("[body:has([data-header-banner])_&]:border-transparent");
   });
 });

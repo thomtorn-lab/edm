@@ -11,19 +11,26 @@ import Link from "next/link";
  * Desktop (md+): unchanged since 2026-11-12 — one line, full-width band with
  * the content on the page's max-w-6xl column: label, explanation, "Find
  * artists →" at the right.
+ *
+ * Part of the header section (2026-12-25): a full-width band
+ * directly under the navigation at every size, with no side borders. Its
+ * bottom border is the only divider between the header section and the page:
+ * Header.tsx hides its own line while data-header-banner is on the page. The
+ * content uses the page's side padding (16/24px), so it lines up with the
+ * logo and the page text.
  */
 export default function ArtistAlertsBanner() {
   return (
-    <div className="px-4 pt-4 sm:px-6 md:px-0 md:pt-0">
+    <div data-header-banner>
       <Link
         href="/artists"
-        className="block border border-border-strong bg-accent/10 transition-colors md:border-x-0 md:hover:bg-accent/15"
+        className="block border-y border-border-strong bg-accent/10 transition-colors md:hover:bg-accent/15"
       >
         {/* Mobile layout (below md): heading, then the call to action as the
             explanation; the arrow sits at the far right, centred on both rows. */}
-        <span className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-3 py-2 md:hidden">
+        <span className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-4 py-2 sm:px-6 md:hidden">
           <span className="font-display text-lg font-bold uppercase leading-none tracking-tight text-accent">Artist Alerts</span>
-          <span aria-hidden="true" className="row-span-2 self-center text-base font-semibold leading-none text-accent">
+          <span aria-hidden="true" className="-mr-px row-span-2 self-center text-base font-semibold leading-none text-accent">
             →
           </span>
           <span className="text-[11px] leading-snug text-text-secondary sm:text-xs">Find artists to follow and get event alerts.</span>
