@@ -4,10 +4,9 @@ import { sendEmail } from "@/lib/email";
 import { isValidEmail } from "@/lib/validation";
 import { getClientIp, isRateLimited } from "@/lib/rateLimit";
 import { isNewsletterEnabled } from "@/lib/newsletter/featureFlag";
-import { NEWSLETTER_CONSENT_PURPOSE } from "@/lib/newsletter/consent";
+import { buildNewsletterConfirmEmail } from "@/lib/newsletter/emailContent";
 import { triggerRetentionSweep } from "@/lib/newsletter/retentionSweep";
 import { getActiveTestAllowlist, isEmailAllowlistedForTest } from "@/lib/newsletter/testAllowlist";
-import { SITE_URL } from "@/lib/siteUrl";
 
 /**
  * Always returns the same generic success response regardless of whether
@@ -70,12 +69,8 @@ export async function POST(request: NextRequest) {
   try {
     const result = await requestSubscription(trimmedEmail);
     if (result) {
-      const confirmUrl = `${SITE_URL}/newsletter/confirm?token=${result.confirmToken}`;
-      await sendEmail({
-        to: trimmedEmail,
-        subject: "Confirm your Electronic CPH newsletter subscription",
-        text: `${NEWSLETTER_CONSENT_PURPOSE}\n\nConfirm your subscription:\n\n${confirmUrl}\n\nIf you didn't request this, you can ignore this email — you won't be subscribed unless you click the link.`,
-      });
+      const content = buildNewsletterConfirmEmail(result.confirmToken);
+      await sendEmail({ to: trimmedEmail, subject: content.subject, text: content.text, html: content.html });
     }
   } catch (err) {
     console.error("newsletter subscribe: failed", err instanceof Error ? err.message : err);
