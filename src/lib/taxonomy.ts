@@ -6,8 +6,10 @@
  *
  * Genre system revision (2026-10-24, approved model):
  *   - An event carries at most two DIRECT genre tags (`primaryGenre` +
- *     `subgenres`). Parent genres are derived from the hierarchy below and
- *     never stored or counted as a tag.
+ *     `subgenres`). A derived parent genre (from the hierarchy below) is
+ *     never stored or counted as a tag; a main genre is stored only when it
+ *     is chosen directly. Since 2026-12-27 (PR #296) it may be chosen
+ *     together with its own subgenre, which the 2026-10-24 model ruled out.
  *   - A genre has a stable internal id (`slug`, the value stored in the
  *     database — never renamed), a display `label`, and a public `urlSlug`
  *     (plus optional `urlAliases`). Renaming a genre is a label/urlSlug
@@ -366,15 +368,13 @@ export type GenreTagProblem =
   | { kind: "duplicate"; genre: GenreSlug }
   | { kind: "unknown"; value: string }
   | { kind: "legacy"; genre: GenreSlug }
-  | { kind: "parent-and-subgenre"; parent: GenreSlug; subgenre: GenreSlug }
   | { kind: "fallback-combined" };
 
 /**
  * Classification rules for an event's direct tags (approved model):
  *   - at most two tags, no duplicates, only known selectable genres;
- *   - never a main genre together with one of its own subgenres (the
- *     subgenre already carries that musical dimension) — two subgenres of
- *     the same main genre are fine;
+ *   - any two different genres may be combined, including a main genre
+ *     with its own subgenre and two subgenres of the same main genre;
  *   - Electronic / Other only ever on its own.
  * Legacy values are allowed only when `allowLegacy` lists them (an
  * existing stored value the edit left untouched).
@@ -390,10 +390,6 @@ export function validateGenreTags(tags: readonly string[], allowLegacy: readonly
     else if (isLegacyGenre(tag) && !allowLegacy.includes(tag)) problems.push({ kind: "legacy", genre: tag });
   }
   const known = tags.filter(isGenreSlug);
-  for (const tag of known) {
-    const parent = parentOf(tag);
-    if (parent && known.includes(parent)) problems.push({ kind: "parent-and-subgenre", parent, subgenre: tag });
-  }
   if (known.includes("electronic-other") && new Set(tags).size > 1) problems.push({ kind: "fallback-combined" });
   return problems;
 }
@@ -408,8 +404,6 @@ export function describeGenreTagProblem(p: GenreTagProblem): string {
       return `Unknown genre "${p.value}".`;
     case "legacy":
       return `${getGenre(p.genre).label} can no longer be selected — choose a current genre.`;
-    case "parent-and-subgenre":
-      return `${getGenre(p.subgenre).label} already belongs to ${getGenre(p.parent).label} — pick the subgenre alone or with a genre from another family.`;
     case "fallback-combined":
       return "Electronic / Other is a fallback and can't be combined with another genre.";
   }

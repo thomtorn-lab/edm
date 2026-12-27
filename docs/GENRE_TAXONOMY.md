@@ -13,7 +13,7 @@ Godkendt model (genrerevision, 2026-10-24). Kilden i koden er `src/lib/taxonomy.
 | **Visuel gruppe** | Kun en overskrift i valglister (`<optgroup>`). Den er aldrig et filter, en URL, en SEO-side eller en gemt værdi. |
 | **id / label / urlSlug** | Den gemte værdi (omdøbes aldrig), visningsnavnet og den offentlige URL-værdi (kan have aliaser). De tre holdes permanent adskilt. |
 
-Overgenrer udledes altid af hierarkiet (`withDerivedParents`). De gemmes aldrig og optager aldrig en tagplads.
+Overgenrer udledes altid af hierarkiet (`withDerivedParents`). En udledt overgenre gemmes aldrig og optager aldrig en tagplads. En admin kan dog vælge overgenren direkte som en af de to genrer.
 
 ## 2. Taksonomi (27 genrer, der kan vælges, + 1 legacy-værdi)
 
@@ -67,7 +67,8 @@ Overgenrer udledes altid af hierarkiet (`withDerivedParents`). De gemmes aldrig 
 
 **Klassifikation** (`validateGenreTags`; admin-editor, admin-API og forslag til sekundær genre):
 - Højst 2 genrer og ingen dubletter. Ukendte værdier og legacy-værdier afvises (en eksisterende, uændret legacy-værdi må dog blive stående).
-- Aldrig en hovedgenre sammen med sin egen undergenre. To undergenrer fra samme hovedgenre er tilladt.
+- To forskellige genrer kan frit kombineres i begge rækkefølger, også en hovedgenre med sin egen undergenre og to undergenrer fra samme hovedgenre.
+  **Ændret beslutning 2026-12-27 (PR #296):** Den godkendte model fra 2026-10-24 (PR #172) tillod ikke en hovedgenre sammen med sin egen undergenre. Den regel er ophævet. Resten af modellen gælder uændret.
 - Electronic / Other kun alene.
 - Valideringen køres kun, når en gem-handling ændrer et genrefelt. Eksisterende admin-låste kombinationer bevares og blokerer ikke andre redigeringer.
 

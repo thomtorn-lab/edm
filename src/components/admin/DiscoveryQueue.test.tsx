@@ -656,6 +656,26 @@ describe("DiscoveryQueue — two-genre support (2026-10-06)", () => {
     expect(patch.predictedSecondaryGenre).toBe("house");
   });
 
+  it.each([
+    ["techno", "melodic-techno"],
+    ["melodic-techno", "techno"],
+  ])("a main genre and its own subgenre can be selected and saved in either order: %s + %s", async (primary, secondary) => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<DiscoveryQueue items={[makeItem({ predictedGenre: "house", predictedSecondaryGenre: null })]} venues={VENUES} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Genre"), { target: { value: primary } });
+    const select = screen.getByLabelText(/Secondary genre/) as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.value)).toContain(secondary);
+    fireEvent.change(select, { target: { value: secondary } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const { patch } = JSON.parse((fetchMock.mock.calls[0][1] as { body: string }).body);
+    expect(patch).toMatchObject({ predictedGenre: primary, predictedSecondaryGenre: secondary });
+  });
+
   it("removing a previously-set secondary genre ('None') sends predictedSecondaryGenre: null", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
     vi.stubGlobal("fetch", fetchMock);

@@ -43,8 +43,9 @@ map), `status_flags`, `admission`, the ABOUT text when an `about_language` or `s
 - `completed_categories`, `blocked_categories`, `open_issue_ids`.
 - `findings`: structural findings from the site's own rules. Each has a `kind`:
   - `rule_violation`: breaks a documented platform rule (more than two genres, Electronic / Other combined with
-    another genre, a main genre with its own subgenre, HvadErPå as Official Event, the same artist twice in one lineup).
-    A documented error in the stored data.
+    another genre, HvadErPå as Official Event, the same artist twice in one lineup).
+    A documented error in the stored data. A main genre with its own subgenre (e.g. Techno + Melodic Techno), in either
+    order, and two subgenres of the same main genre are allowed pairs: never report the combination itself as an error.
   - `observation`: an established fact that is **not an error by itself** (TBA/placeholder in the lineup, no ABOUT
     text, no Official Event URL, Official Event = Tickets, Danish ABOUT text). Decide by external verification.
   - `candidate`: a possible problem that needs verification (`possible_duplicate_event`, with the other event's id).

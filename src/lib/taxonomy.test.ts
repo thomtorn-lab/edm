@@ -297,10 +297,14 @@ describe("classification rules (K3) — validateGenreTags", () => {
     ok(["electronic-other"]);
   });
 
-  it("rejects a main genre with its own subgenre, in either order", () => {
-    for (const [parent, child] of [["techno", "hard-techno"], ["house", "deep-house"], ["trance", "psytrance"], ["drum-and-bass", "jungle"], ["hardstyle", "rawstyle"]]) {
-      bad([parent, child], "parent-and-subgenre");
-      bad([child, parent], "parent-and-subgenre");
+  it("accepts every ordered pair of different genres (including a main genre with its own subgenre), except with Electronic / Other", () => {
+    for (const a of GENRES) {
+      for (const b of GENRES) {
+        const kinds = validateGenreTags([a.slug, b.slug]).map((p) => p.kind);
+        const expected = a.slug === b.slug ? ["duplicate"] : [a.slug, b.slug].includes("electronic-other") ? ["fallback-combined"] : [];
+        expect(kinds, `${a.slug}+${b.slug}`).toEqual(expected);
+        expect(isValidSecondaryGenre(a.slug, b.slug), `${a.slug}+${b.slug}`).toBe(expected.length === 0);
+      }
     }
   });
 
@@ -316,12 +320,12 @@ describe("classification rules (K3) — validateGenreTags", () => {
     bad(["ambient-experimental"], "legacy");
     expect(validateGenreTags(["ambient-experimental"], ["ambient-experimental"])).toEqual([]);
     expect(genreEditError(["ambient-experimental", "industrial"], ["industrial", "ambient-experimental"])).toBeNull();
-    expect(genreEditError(["house", "deep-house"], [])).toMatch(/Deep House already belongs to House/);
+    expect(genreEditError(["house", "electronic-other"], [])).toMatch(/fallback/);
   });
 
   it("isValidSecondaryGenre offers only valid pairs", () => {
     expect(isValidSecondaryGenre("hard-techno", "hypnotic-techno")).toBe(true);
-    expect(isValidSecondaryGenre("techno", "hard-techno")).toBe(false);
+    expect(isValidSecondaryGenre("techno", "hard-techno")).toBe(true);
     expect(isValidSecondaryGenre("house", "electronic-other")).toBe(false);
     expect(isValidSecondaryGenre("electronic-other", "house")).toBe(false);
     expect(isValidSecondaryGenre("house", "house")).toBe(false);

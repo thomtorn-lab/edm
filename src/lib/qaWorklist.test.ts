@@ -45,6 +45,12 @@ describe("eventFindings: existing rules only, and what kind of statement each is
     expect(codes(row("e1", { artists: ["Alpha", "ALPHA "] }))).toContain("rule_violation:lineup_duplicate_artist");
   });
 
+  it("a main genre with its own subgenre, and two subgenres of one main genre, are allowed pairs — no finding", () => {
+    expect(codes(row("e1", { primary_genre: "techno", subgenres: ["techno", "melodic-techno"] }))).toEqual([]);
+    expect(codes(row("e1", { primary_genre: "melodic-techno", subgenres: ["melodic-techno", "techno"] }))).toEqual([]);
+    expect(codes(row("e1", { primary_genre: "hard-techno", subgenres: ["hard-techno", "melodic-techno"] }))).toEqual([]);
+  });
+
   it("observations that are facts but not errors: TBA, no ABOUT, Official = Tickets, no Official URL, Danish ABOUT", () => {
     expect(codes(row("e1", { artists: ["Alpha", "TBA"] }))).toEqual(["observation:lineup_placeholder"]);
     expect(codes(row("e1", { description: null }))).toEqual(["observation:no_about_text"]);

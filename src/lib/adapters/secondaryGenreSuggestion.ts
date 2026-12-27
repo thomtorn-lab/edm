@@ -95,12 +95,12 @@ function secondaryCandidateFromPair(pair: GenrePair, primaryGenre: GenreSlug): G
 
   // The candidate must also be a valid second tag next to the primary
   // (taxonomy.ts validateGenreTags: never Electronic / Other, never a
-  // legacy value, never a main genre with its own subgenre).
+  // legacy value).
   const candidate = aAnchorsPrimary && !bAnchorsPrimary ? b : bAnchorsPrimary && !aAnchorsPrimary ? a : null;
   if (candidate && isValidSecondaryGenre(primaryGenre, candidate)) return candidate;
   // Neither element relates to the already-established primary (unrelated/
   // conflicting evidence), or both do (a same-family pair — the model
-  // allows two subgenres of one main genre, but this automatic suggestion
+  // allows those, but this automatic suggestion
   // stays conservative and leaves that to an admin) — either way, this
   // field doesn't corroborate a secondary.
   return null;
