@@ -84,12 +84,22 @@ Video data is not in the snapshot or the worklist, so check the video on the eve
 - Check it whenever you verify an event externally. Prioritise new events and events whose lineup has changed.
 - The video must be attributable to at least one correctly identified artist in the event's lineup: the right artist,
   not just the same name. If the lineup itself is wrong, check the video against the correct lineup.
+- Accept the video only if **both the sound and the moving images** come from a live performance or DJ set by that
+  artist. Not accepted: music videos, still images, visualizers, audio-only uploads, or live footage with a studio
+  track laid over it (e.g. an aftermovie).
+- The right artist, or a title with "live" or "DJ set", does not prove this: such an upload can still be a still image
+  with audio. Judge the footage itself, or a source that clearly describes it.
+- If the footage cannot be checked (e.g. YouTube is not reachable), write "video format not verified" in `evidence`.
+  Never describe the video as approved, and do not report it as a confirmed error without a concrete sign. This alone
+  does not make the `source_facts` result `blocked`.
 - No video on the page is not an error.
 - Report a wrong video as a concrete issue in the event's `source_facts` result, with id `source_facts-<event_id>-video`.
-  State the video title shown, why it is wrong, and the recommended action (remove or replace). If the artist's
-  identity cannot be settled, say that it needs clarification instead of calling it a confirmed error.
+  State the video title shown, why it is wrong, and the recommended action: replace, with the URL of a video verified to
+  meet all the rules above, or **remove** if no such video is found. Never recommend keeping an unsuitable video because
+  there is no alternative. If the artist's identity cannot be settled, say that it needs clarification instead of calling it a confirmed error.
 - A corrected video alone does not reopen the check. Set `next_check_at` when you report one, and close the issue with
   `resolved_issue_ids` once the page is correct.
+- These rules apply to the YouTube video only. The criteria for the SoundCloud links are unchanged.
 
 ## Result file format
 
