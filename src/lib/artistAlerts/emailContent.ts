@@ -1,12 +1,5 @@
 import { formatRowDateLabel, formatTimeLabel } from "../format";
-import {
-  CONTACT_EMAIL,
-  EMAIL_AUTOMATED_TEXT,
-  EMAIL_CONTACT_TEXT,
-  EMAIL_SIGNATURE_COLUMN_HTML,
-  EMAIL_SIGNATURE_HTML,
-  EMAIL_SIGNATURE_NO_CONTACT_HTML,
-} from "../emailSignature";
+import { CONTACT_EMAIL, EMAIL_SIGNATURE_COLUMN_HTML, EMAIL_SIGNATURE_HTML } from "../emailSignature";
 import { SITE_URL } from "../siteUrl";
 import { ARTIST_ALERTS_CONSENT_PURPOSE } from "./config";
 
@@ -75,8 +68,6 @@ export function buildAlertEmail(input: { events: AlertEmailEvent[]; manageToken:
     // scanners); the manage page has the unsubscribe button. One-click
     // unsubscribe stays in the List-Unsubscribe header (POST).
     `Unsubscribe: ${manageUrl(manageToken)}`,
-    "",
-    EMAIL_CONTACT_TEXT,
   ].join("\n");
 
   const rows = lines
@@ -120,8 +111,6 @@ export function buildConfirmEmail(input: { confirmToken: string; artistNames: st
     url,
     "",
     "If you didn't request this, ignore this email — nothing happens unless you confirm.",
-    "",
-    EMAIL_CONTACT_TEXT,
   ].join("\n");
   const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
 <p>${escapeHtml(ARTIST_ALERTS_CONSENT_PURPOSE)}</p>
@@ -170,7 +159,7 @@ export function buildManageLinkEmail(input: { manageToken: string; picks?: Manag
   const url = manageUrlWithPicks(input.manageToken, input.picks);
   const withPicks = !!input.picks && input.picks.artistIds.length + input.picks.requests.length > 0;
   const lead = withPicks ? "Open your artist alerts to add the artists you just picked:" : "Manage the artists you follow on Electronic CPH:";
-  const text = [lead, url, "", "If you didn't ask for this, you can ignore this email.", "", EMAIL_CONTACT_TEXT].join("\n");
+  const text = [lead, url, "", "If you didn't ask for this, you can ignore this email."].join("\n");
   const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
 <p>${escapeHtml(lead)}</p>
 <p><a href="${escapeHtml(url)}">Manage your artist alerts</a></p>
@@ -187,7 +176,7 @@ export function buildRequestResultEmail(input: { artistName: string; approved: b
   if (!input.approved) return buildRequestRejectedEmail(name, url);
   const subject = `You're now following ${name}`;
   const body = [`Your artist request has been approved. You're now following ${name} on Electronic CPH.`, "", `We'll email you when new events featuring ${name} are added.`];
-  const text = [...body, "", `Manage your artist alerts: ${url}`, "", EMAIL_CONTACT_TEXT].join("\n");
+  const text = [...body, "", `Manage your artist alerts: ${url}`].join("\n");
   const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
 ${body.filter(Boolean).map((l) => `<p>${escapeHtml(l)}</p>`).join("\n")}
 <p><a href="${escapeHtml(url)}">Manage your artist alerts</a></p>
@@ -205,13 +194,13 @@ function buildRequestRejectedEmail(name: string, url: string): EmailContent {
     `You won\u2019t receive event alerts for ${name}, but you can still follow other artists on ElectronicCPH.`,
   ];
   const contact = `If you think we\u2019ve missed something or have a question, feel free to contact us at ${CONTACT_EMAIL}.`;
-  const text = [...intro, `Manage your artist alerts: ${url}`, contact, "Best regards,\nElectronicCPH", EMAIL_AUTOMATED_TEXT].join("\n\n");
+  const text = [...intro, `Manage your artist alerts: ${url}`, contact, "Best regards,\nElectronicCPH"].join("\n\n");
   const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
 ${intro.map((l) => `<p>${escapeHtml(l)}</p>`).join("\n")}
 <p><a href="${escapeHtml(url)}">Manage your artist alerts</a></p>
 <p>${escapeHtml(contact)}</p>
 <p>Best regards,<br>ElectronicCPH</p>
-${EMAIL_SIGNATURE_NO_CONTACT_HTML}
+${EMAIL_SIGNATURE_HTML}
 </body></html>`;
   return { subject: `We couldn't add ${name}`, html, text };
 }

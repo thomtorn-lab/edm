@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { buildAlertEmail, buildConfirmEmail, buildManageLinkEmail, buildRequestResultEmail } from "./artistAlerts/emailContent";
-import { EMAIL_CONTACT_TEXT, EMAIL_SIGNATURE_IMAGE_URL } from "./emailSignature";
+import { EMAIL_SIGNATURE_IMAGE_URL } from "./emailSignature";
 import { buildNewsletterConfirmEmail, buildNewsletterEmail } from "./newsletter/emailContent";
 
 const token = "t".repeat(43);
@@ -25,18 +25,10 @@ describe("email signature", () => {
     expect(text).not.toContain(EMAIL_SIGNATURE_IMAGE_URL);
   });
 
-  it.each(Object.entries(emails))("%s: the contact address is given once, in both parts", (name, { html, text }) => {
-    const visible = html.replace(/<[^>]*>/g, "");
-    expect(visible.split("hello@electroniccph.com")).toHaveLength(2);
-    expect(text.split("hello@electroniccph.com")).toHaveLength(2);
-    if (name === "request rejected") {
-      // Its own text already gives the address.
-      expect(visible).toContain("This is an automated email.");
-      expect(text.endsWith("\n\nThis is an automated email.")).toBe(true);
-    } else {
-      expect(visible).toContain("This is an automated email. If you have any questions, please contact us at hello@electroniccph.com.");
-      expect(html).toContain('href="mailto:hello@electroniccph.com"');
-      expect(text.endsWith(`\n\n${EMAIL_CONTACT_TEXT}`)).toBe(true);
+  it.each(Object.entries(emails))("%s: no automated-email or contact line; only the rejection's own text gives the address", (name, { html, text }) => {
+    for (const part of [html, text]) {
+      expect(part).not.toContain("This is an automated email");
+      expect(part.split("hello@electroniccph.com")).toHaveLength(name === "request rejected" ? 2 : 1);
     }
   });
 
@@ -53,7 +45,7 @@ describe("email signature", () => {
     const url = `https://www.electroniccph.com/newsletter/confirm?token=${token}`;
     expect(subject).toBe("Confirm your Electronic CPH newsletter subscription");
     expect(text).toBe(
-      `To send you the Electronic CPH weekly newsletter (upcoming electronic music events in Copenhagen, filtered by the genres you choose). You can unsubscribe at any time.\n\nConfirm your subscription:\n\n${url}\n\nIf you didn't request this, you can ignore this email — you won't be subscribed unless you click the link.\n\nThis is an automated email. If you have any questions, please contact us at hello@electroniccph.com.`,
+      `To send you the Electronic CPH weekly newsletter (upcoming electronic music events in Copenhagen, filtered by the genres you choose). You can unsubscribe at any time.\n\nConfirm your subscription:\n\n${url}\n\nIf you didn't request this, you can ignore this email — you won't be subscribed unless you click the link.`,
     );
     expect(html).toContain(`href="${url}"`);
   });

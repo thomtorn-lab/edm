@@ -41,7 +41,7 @@ describe("artist request and manage emails (2026-11-06)", () => {
     expect(e.text).toContain("You won\u2019t receive event alerts for Teskey Brothers, but you can still follow other artists on ElectronicCPH.");
     expect(e.text).toContain(`Manage your artist alerts: ${manageUrl(token)}`);
     expect(e.text).toContain("contact us at hello@electroniccph.com.");
-    expect(e.text.endsWith("Best regards,\nElectronicCPH\n\nThis is an automated email.")).toBe(true);
+    expect(e.text.endsWith("Best regards,\nElectronicCPH")).toBe(true);
     expect(e.html).toContain("contact us at hello@electroniccph.com.");
     expect(e.html).toContain("Thanks for suggesting Teskey Brothers!");
   });
@@ -66,8 +66,7 @@ describe("artist request and manage emails (2026-11-06)", () => {
 
 describe("HTML link text (2026-11-11)", () => {
   const token = "m".repeat(43);
-  // The mailto link belongs to the shared contact line (emailSignature.test.ts).
-  const linkTexts = (html: string) => [...html.matchAll(/<a (?!href="mailto:)[^>]*>([^<]*)<\/a>/g)].map((m) => m[1]);
+  const linkTexts = (html: string) => [...html.matchAll(/<a [^>]*>([^<]*)<\/a>/g)].map((m) => m[1]);
 
   it("alert: the event name is an underlined, coloured link to the event page", () => {
     const e = buildAlertEmail({
