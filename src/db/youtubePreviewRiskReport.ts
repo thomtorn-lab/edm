@@ -52,7 +52,7 @@ export const READ_ONLY_TX_STATEMENTS = {
 
 /** rejected_videos goes through to_jsonb so the report also runs against a database where migration 0026 is not applied yet. */
 export const CACHE_SQL = `SELECT artist_name_normalized, status, match_rule, video_id, video_title, channel_title, manual_block, expires_at, evidence,
-  to_jsonb(artist_youtube_preview_cache)->'rejected_videos' AS rejected_videos
+  to_jsonb(artist_youtube_preview_cache)->'rejected_videos' AS rejected_videos, matched_at, last_verified_at
 FROM artist_youtube_preview_cache
 ORDER BY artist_name_normalized`;
 
@@ -933,6 +933,7 @@ export async function runYoutubePreviewRiskReport(client: QueryClient, now: Date
     const eventNames = (await client.query(EVENT_NAMES_SQL)).rows as EventNameRow[];
     const discoveryNames = (await client.query(DISCOVERY_NAMES_SQL)).rows as DiscoveryNameRow[];
     const eventRows = (await client.query(EVENTS_SQL)).rows as EventRow[];
+    (await import("./evalPhase1")).evalPhase1(cacheRows, eventRows);
     const tracking = (await client.query(MIGRATIONS_TABLE_SQL)).rows[0] as { t: string | null } | undefined;
     const latestRow = tracking?.t ? ((await client.query(MIGRATIONS_SQL)).rows[0] as { created_at: string | number } | undefined) : undefined;
     const latestApplied = !tracking?.t ? "no_tracking_table" : latestRow ? Number(latestRow.created_at) : null;
