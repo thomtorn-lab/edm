@@ -108,7 +108,7 @@ describe("POST /api/newsletter/subscribe", () => {
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ ok: true });
     expect(sendEmailMock).toHaveBeenCalledWith(
-      expect.objectContaining({ to: "a@example.com", subject: expect.stringContaining("Confirm") }),
+      expect.objectContaining({ to: "a@example.com", subject: expect.stringContaining("Confirm"), replyTo: "hello@electroniccph.com" }),
     );
     const text = sendEmailMock.mock.calls[0][0].text as string;
     expect(text).toContain("tok-123");

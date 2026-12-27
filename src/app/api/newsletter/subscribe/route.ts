@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requestSubscription } from "@/db/newsletter";
 import { sendEmail } from "@/lib/email";
+import { CONTACT_EMAIL } from "@/lib/emailSignature";
 import { isValidEmail } from "@/lib/validation";
 import { getClientIp, isRateLimited } from "@/lib/rateLimit";
 import { isNewsletterEnabled } from "@/lib/newsletter/featureFlag";
@@ -70,7 +71,7 @@ export async function POST(request: NextRequest) {
     const result = await requestSubscription(trimmedEmail);
     if (result) {
       const content = buildNewsletterConfirmEmail(result.confirmToken);
-      await sendEmail({ to: trimmedEmail, subject: content.subject, text: content.text, html: content.html });
+      await sendEmail({ to: trimmedEmail, subject: content.subject, text: content.text, html: content.html, replyTo: CONTACT_EMAIL });
     }
   } catch (err) {
     console.error("newsletter subscribe: failed", err instanceof Error ? err.message : err);

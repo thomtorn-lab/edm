@@ -128,7 +128,7 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
   // A fixed clock at 12:00 Copenhagen time, moved forward explicitly.
   const BASE = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 0, 15, 11, 0, 0));
   const at = (hours: number) => new Date(BASE.getTime() + hours * 3_600_000);
-  const sent: { to: string; subject: string; text: string; idempotencyKey: string }[] = [];
+  const sent: { to: string; subject: string; text: string; idempotencyKey: string; replyTo?: string }[] = [];
   let failNext = 0;
   const sender = async (i: { to: string; subject: string; text: string; idempotencyKey: string }) => {
     if (failNext > 0) {
@@ -399,6 +399,7 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     await runAt(34);
     expect(sent).toHaveLength(4);
     expect(sent[3].idempotencyKey).toBe(pending[0].idempotency_key);
+    expect(sent[3].replyTo).toBe("hello@electroniccph.com");
   });
 
   it("never mails an address outside the test allowlist in test mode", async () => {

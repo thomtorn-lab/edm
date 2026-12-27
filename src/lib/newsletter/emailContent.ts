@@ -1,7 +1,7 @@
 import type { EventWithVenue } from "../queries";
 import { formatRowDateLabel, formatTimeLabel } from "../format";
 import { displayGenres, newsletterGenreLabel, type GenreFilterValue, type GenreSlug } from "../taxonomy";
-import { EMAIL_SIGNATURE_COLUMN_HTML, EMAIL_SIGNATURE_HTML } from "../emailSignature";
+import { EMAIL_CONTACT_TEXT, EMAIL_SIGNATURE_COLUMN_HTML, EMAIL_SIGNATURE_HTML } from "../emailSignature";
 import { SITE_URL } from "../siteUrl";
 import { NEWSLETTER_CONSENT_PURPOSE } from "./consent";
 
@@ -105,17 +105,19 @@ export function buildNewsletterEmail(input: {
     ]),
     `Manage preferences: ${manageUrl}`,
     `Unsubscribe: ${unsubscribeUrl}`,
+    "",
+    EMAIL_CONTACT_TEXT,
   ].join("\n");
 
   return { subject, html, text };
 }
 
-/** Double opt-in email. The HTML part has the same wording as the text part, plus the signature. */
+/** Double opt-in email. The HTML part has the same wording as the text part, plus the signature image. */
 export function buildNewsletterConfirmEmail(confirmToken: string): NewsletterEmailContent {
   const url = `${SITE_URL}/newsletter/confirm?token=${confirmToken}`;
   const lead = "Confirm your subscription:";
   const ignore = "If you didn't request this, you can ignore this email — you won't be subscribed unless you click the link.";
-  const text = [NEWSLETTER_CONSENT_PURPOSE, lead, url, ignore].join("\n\n");
+  const text = [NEWSLETTER_CONSENT_PURPOSE, lead, url, ignore, EMAIL_CONTACT_TEXT].join("\n\n");
   const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
 <p>${escapeHtml(NEWSLETTER_CONSENT_PURPOSE)}</p>
 <p>${escapeHtml(lead)}</p>
