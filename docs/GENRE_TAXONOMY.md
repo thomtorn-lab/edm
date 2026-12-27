@@ -68,6 +68,7 @@ Overgenrer udledes altid af hierarkiet (`withDerivedParents`). En udledt overgen
 **Klassifikation** (`validateGenreTags`; admin-editor, admin-API og forslag til sekundær genre):
 - Højst 2 genrer og ingen dubletter. Ukendte værdier og legacy-værdier afvises (en eksisterende, uændret legacy-værdi må dog blive stående).
 - To forskellige genrer kan frit kombineres i begge rækkefølger, også en hovedgenre med sin egen undergenre og to undergenrer fra samme hovedgenre.
+  **Ændret beslutning 2026-12-27 (PR #296):** Den godkendte model fra 2026-10-24 (PR #172) tillod ikke en hovedgenre sammen med sin egen undergenre. Den regel er ophævet. Resten af modellen gælder uændret.
 - Electronic / Other kun alene.
 - Valideringen køres kun, når en gem-handling ændrer et genrefelt. Eksisterende admin-låste kombinationer bevares og blokerer ikke andre redigeringer.
 

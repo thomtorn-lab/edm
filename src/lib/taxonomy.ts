@@ -6,8 +6,10 @@
  *
  * Genre system revision (2026-10-24, approved model):
  *   - An event carries at most two DIRECT genre tags (`primaryGenre` +
- *     `subgenres`). Parent genres are derived from the hierarchy below and
- *     never stored or counted as a tag.
+ *     `subgenres`). A derived parent genre (from the hierarchy below) is
+ *     never stored or counted as a tag; a main genre is stored only when it
+ *     is chosen directly. Since 2026-12-27 (PR #296) it may be chosen
+ *     together with its own subgenre, which the 2026-10-24 model ruled out.
  *   - A genre has a stable internal id (`slug`, the value stored in the
  *     database — never renamed), a display `label`, and a public `urlSlug`
  *     (plus optional `urlAliases`). Renaming a genre is a label/urlSlug
