@@ -1,4 +1,5 @@
 import { Resend } from "resend";
+import { CONTACT_EMAIL } from "./emailSignature";
 
 /**
  * Server-only. Never import this from a Client Component — RESEND_API_KEY
@@ -89,7 +90,7 @@ export type SendNewsletterEmailResult =
 /**
  * Newsletter-specific send (weekly digest MVP, 2026-10-05) — distinct from
  * sendEmail() above because the shape genuinely differs (dynamic `to`,
- * idempotency key, List-Unsubscribe headers, no fixed recipient/replyTo),
+ * idempotency key, List-Unsubscribe headers, no fixed recipient),
  * but reuses the exact same Resend account/domain/API key already
  * configured for Contact/Suggest-event — Resend Support confirmed sending
  * an opt-in, personalized-per-subscriber newsletter through this Emails
@@ -113,6 +114,7 @@ export async function sendNewsletterEmail(input: SendNewsletterEmailInput): Prom
         subject: input.subject,
         html: input.html,
         text: input.text,
+        replyTo: CONTACT_EMAIL,
         headers: {
           "List-Unsubscribe": `<${input.listUnsubscribeUrl}>`,
           "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
