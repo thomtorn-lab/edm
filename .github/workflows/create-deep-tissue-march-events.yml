@@ -1,0 +1,72 @@
+name: Create DEEP TISSUE March Events
+
+# TEMPORARY, one-off: creates the published DEEP TISSUE events of 3 March and
+# 31 March 2027 (src/db/createDeepTissueMarchEvents.ts). Remove after use.
+# "plan" writes nothing; "apply" needs the confirmation string. Running it
+# twice creates nothing extra.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: '"plan" (no writes, default) or "apply" (writes)'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+        default: plan
+      confirm:
+        description: "apply mode only: type CREATE-DEEP-TISSUE-MARCH-EVENTS to confirm writing to Production."
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: create-deep-tissue-march-events
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Verify DATABASE_URL secret is configured
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "${DATABASE_URL:-}" ]; then
+            echo "::error::Repository secret DATABASE_URL is not set (Settings > Secrets and variables > Actions > Secrets)."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Write DATABASE_URL for the script
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: printf 'DATABASE_URL=%s\n' "$DATABASE_URL" > .env.local
+
+      - name: Create the events
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          args=(--mode="$INPUT_MODE")
+          [ -n "$INPUT_CONFIRM" ] && args+=(--confirm="$INPUT_CONFIRM")
+          node --env-file=.env.local --import tsx src/db/createDeepTissueMarchEvents.ts "${args[@]}"
+
+      - name: Remove .env.local
+        if: always()
+        run: rm -f .env.local
