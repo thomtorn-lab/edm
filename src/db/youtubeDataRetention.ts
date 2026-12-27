@@ -9,10 +9,10 @@ import { planVerification } from "@/lib/eventYoutubeOverride";
 import {
   API_DATA_EVIDENCE_KEYS,
   daysBefore,
+  DELETE_AFTER_DAYS,
   entryAfterFailedRefresh,
-  isOverdue,
+  mustDelete,
   REFRESH_AFTER_DAYS,
-  SEARCH_RECORD_MAX_AGE_DAYS,
   type YoutubeDataReport,
 } from "@/lib/youtubeDataRetention";
 
@@ -79,7 +79,7 @@ export async function refreshStoredYoutubeData(now: Date = new Date(), client: P
     } catch (err) {
       report.errors.push(`YouTube-data for ${chunk.length} manuelt valgte videoer kunne ikke opdateres: ${message(err)}`);
       // The video keeps showing: only its stored title and channel are API data.
-      for (const r of chunk) if (isOverdue(r.checkedAt, now)) await setOverrideVideoData(r, noData, null);
+      for (const r of chunk) if (mustDelete(r.checkedAt, now)) await setOverrideVideoData(r, noData, null);
       continue;
     }
     const byId = new Map(details.map((d) => [d.videoId, d]));
@@ -100,7 +100,7 @@ export async function refreshStoredYoutubeData(now: Date = new Date(), client: P
     .set({ evidence: sql`(${withoutApiData}) || jsonb_build_object('searchDataRemovedAt', ${now.toISOString()}::text)` })
     .where(
       and(
-        lt(e.matchedAt, daysBefore(now, SEARCH_RECORD_MAX_AGE_DAYS)),
+        lt(e.matchedAt, daysBefore(now, DELETE_AFTER_DAYS)),
         sql`jsonb_typeof(${e.evidence}) = 'object'`,
         sql`${e.evidence} ?| array[${sql.join(API_DATA_EVIDENCE_KEYS.map((k) => sql`${k}::text`), sql`, `)}]`,
       ),

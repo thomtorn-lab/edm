@@ -1,7 +1,9 @@
 import type { EventWithVenue } from "../queries";
 import { formatRowDateLabel, formatTimeLabel } from "../format";
 import { displayGenres, newsletterGenreLabel, type GenreFilterValue, type GenreSlug } from "../taxonomy";
+import { EMAIL_SIGNATURE_COLUMN_HTML, EMAIL_SIGNATURE_HTML } from "../emailSignature";
 import { SITE_URL } from "../siteUrl";
+import { NEWSLETTER_CONSENT_PURPOSE } from "./consent";
 
 export interface NewsletterEmailContent {
   subject: string;
@@ -88,6 +90,7 @@ export function buildNewsletterEmail(input: {
       </div>
     </td></tr>
   </table>
+  ${EMAIL_SIGNATURE_COLUMN_HTML}
 </body>
 </html>`;
 
@@ -105,4 +108,20 @@ export function buildNewsletterEmail(input: {
   ].join("\n");
 
   return { subject, html, text };
+}
+
+/** Double opt-in email. The HTML part has the same wording as the text part, plus the signature. */
+export function buildNewsletterConfirmEmail(confirmToken: string): NewsletterEmailContent {
+  const url = `${SITE_URL}/newsletter/confirm?token=${confirmToken}`;
+  const lead = "Confirm your subscription:";
+  const ignore = "If you didn't request this, you can ignore this email — you won't be subscribed unless you click the link.";
+  const text = [NEWSLETTER_CONSENT_PURPOSE, lead, url, ignore].join("\n\n");
+  const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
+<p>${escapeHtml(NEWSLETTER_CONSENT_PURPOSE)}</p>
+<p>${escapeHtml(lead)}</p>
+<p><a href="${escapeHtml(url)}" style="word-break:break-all;">${escapeHtml(url)}</a></p>
+<p>${escapeHtml(ignore)}</p>
+${EMAIL_SIGNATURE_HTML}
+</body></html>`;
+  return { subject: "Confirm your Electronic CPH newsletter subscription", html, text };
 }

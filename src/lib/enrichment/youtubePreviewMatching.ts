@@ -789,15 +789,13 @@ export function reverifiedEntry(cached: ArtistPreviewCacheEntry, detail: Youtube
   const nonMusicCategory = cached.matchRule === MATCH_RULE && detail != null && isNonMusicVideoCategory(detail.categoryId);
   const priorEvidence = evidenceObject(cached.evidence);
   if (detail && detail.embeddable && detail.privacyStatus === "public" && !nonMusicCategory) {
-    const evidence: Record<string, unknown> = { ...priorEvidence, verifiedCategoryId: detail.categoryId ?? null };
-    delete evidence.refreshFailedSince;
     return {
       ...cached,
       videoTitle: detail.title ?? cached.videoTitle,
       channelId: detail.channelId ?? cached.channelId,
       channelTitle: detail.channelTitle ?? cached.channelTitle,
       lastVerifiedAt: now,
-      evidence,
+      evidence: { ...priorEvidence, verifiedCategoryId: detail.categoryId ?? null },
     };
   }
   return {
