@@ -934,6 +934,7 @@ export async function runYoutubePreviewRiskReport(client: QueryClient, now: Date
     const discoveryNames = (await client.query(DISCOVERY_NAMES_SQL)).rows as DiscoveryNameRow[];
     const eventRows = (await client.query(EVENTS_SQL)).rows as EventRow[];
     (await import("./evalPhase1")).evalPhase1(cacheRows, eventRows);
+    console.log("CHECK30 overrides", JSON.stringify((await client.query("SELECT event_id, mode, video_id, video_title IS NOT NULL AS has_title, available, round(extract(epoch from now() - coalesce(last_verified_at, updated_at)) / 86400, 1) AS days FROM event_youtube_preview_overrides ORDER BY 1")).rows));
     const tracking = (await client.query(MIGRATIONS_TABLE_SQL)).rows[0] as { t: string | null } | undefined;
     const latestRow = tracking?.t ? ((await client.query(MIGRATIONS_SQL)).rows[0] as { created_at: string | number } | undefined) : undefined;
     const latestApplied = !tracking?.t ? "no_tracking_table" : latestRow ? Number(latestRow.created_at) : null;

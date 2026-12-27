@@ -9,6 +9,8 @@ export function evalPhase1(rows: CacheRow[], events: EventRow[]) {
   const now = Date.now(); const ages = { over30: 0, evidenceOver30: 0 };
   console.log(`EVAL visibleArtists=${visible.size} withRow=${[...visible.keys()].filter((k) => byKey.has(k)).length} noRow=${[...visible.keys()].filter((k) => !byKey.has(k)).length}`);
   console.log(`EVAL expired=${[...visible.keys()].filter((k) => { const r = byKey.get(k); return r && new Date(r.expires_at as string).getTime() < now; }).length}`);
+  let badMatch = 0, badSearch = 0, oldest = 0; for (const r of rows) { const x = r as unknown as { matched_at: string; last_verified_at: string | null }; const age = (d: string) => (now - new Date(d).getTime()) / 864e5; if (r.video_id || r.video_title) { const a = age(x.last_verified_at ?? x.matched_at); oldest = Math.max(oldest, a); if (a >= 30) badMatch++; } if (/"(primaryAttempt|fallbackAttempt|lastKnownVideoId|unpinned)"/.test(JSON.stringify(r.evidence ?? "")) && age(x.matched_at) >= 30) badSearch++; }
+  console.log(`CHECK30 matchesOver30=${badMatch} oldestMatchDays=${oldest.toFixed(1)} searchRecordsOver30=${badSearch}`);
   let hidden = 0, gain = 0, gainAll = 0;
   for (const r of rows) {
     const vis = visible.get(r.artist_name_normalized) ?? [];
