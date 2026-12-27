@@ -16,10 +16,16 @@ const getVideoSnippet = vi.fn();
 const getArtistYoutubePreviewForLineup = vi.fn();
 
 vi.mock("./eventYoutubeOverrides", () => ({ findEvent, getOverride, setEventVideo, hideEventVideo, clearEventOverride }));
+const rejectArtistVideo = vi.fn();
+const allowArtistVideo = vi.fn();
+const rejectedVideosForLineup = vi.fn();
+const enrichArtistYoutubePreviews = vi.fn();
+vi.mock("./youtubeVideoRejection", () => ({ rejectArtistVideo, allowArtistVideo, rejectedVideosForLineup }));
+vi.mock("./youtubePreview", () => ({ enrichArtistYoutubePreviews }));
 vi.mock("@/lib/enrichment/youtubeClient", () => ({ getVideoSnippet }));
 vi.mock("@/lib/queries", () => ({ getArtistYoutubePreviewForLineup }));
 
-const { getEventYoutubeAdminState, setEventYoutubeVideo, hideEventYoutubeVideo, resetEventYoutubeToAuto, EventYoutubeAdminError } = await import(
+const { getEventYoutubeAdminState, setEventYoutubeVideo, hideEventYoutubeVideo, resetEventYoutubeToAuto, rejectEventYoutubeMatch, allowEventYoutubeVideo, EventYoutubeAdminError } = await import(
   "./eventYoutubeAdmin"
 );
 
@@ -58,6 +64,7 @@ beforeEach(() => {
   findEvent.mockImplementation(async (ref: { id: string }) => (ref.id === EVENT.id ? EVENT : null));
   getOverride.mockResolvedValue(null);
   getArtistYoutubePreviewForLineup.mockResolvedValue(AUTO);
+  rejectedVideosForLineup.mockResolvedValue([]);
   getVideoSnippet.mockResolvedValue(SNIPPET);
 });
 
@@ -239,5 +246,26 @@ describe("hide / back to automatic", () => {
     clearEventOverride.mockRejectedValue(new Error("db down"));
     await expect(hideEventYoutubeVideo(EVENT.id)).rejects.toThrow("db down");
     await expect(resetEventYoutubeToAuto(EVENT.id)).rejects.toThrow("db down");
+  });
+});
+
+describe("rejecting the automatic match (2026-12-27)", () => {
+  it("rejects that video for that artist, looks the artist up once more, and writes no event override", async () => {
+    await rejectEventYoutubeMatch(EVENT.id, AUTO.videoId);
+    expect(rejectArtistVideo).toHaveBeenCalledWith("STEAMBOI", AUTO.videoId);
+    expect(enrichArtistYoutubePreviews).toHaveBeenCalledWith(["STEAMBOI"]);
+    expectNoWrites();
+  });
+  it("refuses anything but the current automatic match, and saves nothing", async () => {
+    await expect(rejectEventYoutubeMatch(EVENT.id, "SOMETHINGel")).rejects.toMatchObject({ status: 409 });
+    getArtistYoutubePreviewForLineup.mockResolvedValue(null);
+    await expect(rejectEventYoutubeMatch(EVENT.id, undefined)).rejects.toMatchObject({ status: 409 });
+    expect(rejectArtistVideo).not.toHaveBeenCalled();
+  });
+  it("can be undone, only for a video rejected in this lineup", async () => {
+    await expect(allowEventYoutubeVideo(EVENT.id, "x")).rejects.toMatchObject({ status: 404 });
+    rejectedVideosForLineup.mockResolvedValue([{ artistName: "STEAMBOI", videoId: "x" }]);
+    await allowEventYoutubeVideo(EVENT.id, "x");
+    expect(allowArtistVideo).toHaveBeenCalledWith("STEAMBOI", "x");
   });
 });

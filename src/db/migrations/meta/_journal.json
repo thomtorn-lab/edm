@@ -183,6 +183,13 @@
       "when": 1794909267511,
       "tag": "0025_discovery_probable_sold_out",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798373204112,
+      "tag": "0026_youtube_rejected_videos",
+      "breakpoints": true
     }
   ]
 }

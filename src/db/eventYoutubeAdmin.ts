@@ -1,4 +1,6 @@
 import { clearEventOverride, findEvent, getOverride, hideEventVideo, setEventVideo, type OverrideRow } from "./eventYoutubeOverrides";
+import { allowArtistVideo, rejectArtistVideo, rejectedVideosForLineup } from "./youtubeVideoRejection";
+import { enrichArtistYoutubePreviews } from "./youtubePreview";
 import { getVideoSnippet, type YoutubeVideoSnippet } from "@/lib/enrichment/youtubeClient";
 import { isVideoPlayable, parseYoutubeVideoId, resolveEventOverride } from "@/lib/eventYoutubeOverride";
 import { getArtistYoutubePreviewForLineup } from "@/lib/queries";
@@ -44,6 +46,8 @@ export interface EventYoutubeAdminState {
   } | null;
   /** What the automated match finds for the lineup — shown on the page only when status is "auto". */
   autoMatch: (EventYoutubeAdminVideo & { artistName: string }) | null;
+  /** Videos an editor rejected for an artist in this lineup (on every event with that artist). */
+  rejected: { artistName: string; videoId: string }[];
 }
 
 /** A refusal with the HTTP status the route should answer with. Nothing has been written when one is thrown. */
@@ -71,7 +75,11 @@ async function requireEvent(eventId: string) {
 
 export async function getEventYoutubeAdminState(eventId: string): Promise<EventYoutubeAdminState> {
   const event = await requireEvent(eventId);
-  const [row, autoMatch] = await Promise.all([getOverride(event.id), getArtistYoutubePreviewForLineup(event.artists)]);
+  const [row, autoMatch, rejected] = await Promise.all([
+    getOverride(event.id),
+    getArtistYoutubePreviewForLineup(event.artists),
+    rejectedVideosForLineup(event.artists),
+  ]);
   const decision = resolveEventOverride(row);
   const shown =
     decision.kind === "video"
@@ -95,7 +103,36 @@ export async function getEventYoutubeAdminState(eventId: string): Promise<EventY
         }
       : null,
     autoMatch,
+    rejected,
   };
+}
+
+/**
+ * Rejects the automatic match shown for this lineup: that video is never
+ * used for that artist again, on any event, while the artist stays open to
+ * other videos. One new lookup for the artist follows at once (at most two
+ * searches); if it fails, the daily job tries again. Only the current match
+ * can be rejected, so an outdated admin page never rejects something else.
+ */
+export async function rejectEventYoutubeMatch(eventId: string, videoId: unknown): Promise<EventYoutubeAdminState> {
+  const event = await requireEvent(eventId);
+  const match = await getArtistYoutubePreviewForLineup(event.artists);
+  if (!match || match.videoId !== videoId) {
+    throw new EventYoutubeAdminError("That video is no longer the automatic match — nothing was saved. Reload to see the current one.", 409);
+  }
+  await rejectArtistVideo(match.artistName, match.videoId);
+  await enrichArtistYoutubePreviews([match.artistName]);
+  return getEventYoutubeAdminState(event.id);
+}
+
+/** Takes back a rejection; the artist is looked up again, so the video can be chosen again if it still passes every rule. */
+export async function allowEventYoutubeVideo(eventId: string, videoId: unknown): Promise<EventYoutubeAdminState> {
+  const event = await requireEvent(eventId);
+  const found = (await rejectedVideosForLineup(event.artists)).filter((r) => r.videoId === videoId);
+  if (found.length === 0) throw new EventYoutubeAdminError("That video isn't rejected for anyone in this lineup — nothing was changed.", 404);
+  for (const r of found) await allowArtistVideo(r.artistName, r.videoId);
+  await enrichArtistYoutubePreviews(found.map((r) => r.artistName));
+  return getEventYoutubeAdminState(event.id);
 }
 
 /**

@@ -2,7 +2,7 @@ import { classifyArtistName, type NameRule, type NameVerdict } from "@/lib/enric
 import { fold, identifyHeadliners, type HeadlinerResult } from "@/lib/enrichment/eventHeadliners";
 import { cleanArtistDisplayName, normalizeArtistName } from "@/lib/enrichment/genreEnrichment";
 import { resolveEventOverride, type EventOverrideDecision } from "@/lib/eventYoutubeOverride";
-import { cachedVideoMeetsContentRules } from "@/lib/enrichment/youtubePreviewMatching";
+import { cachedVideoMeetsContentRules, isRejectedVideo, type RejectedVideo } from "@/lib/enrichment/youtubePreviewMatching";
 import { assertReadOnlyRole, type GuardResult } from "./reportReadOnlyGuard";
 import {
   billedPartners,
@@ -50,7 +50,9 @@ export const READ_ONLY_TX_STATEMENTS = {
   rollback: "ROLLBACK",
 } as const;
 
-export const CACHE_SQL = `SELECT artist_name_normalized, status, match_rule, video_id, video_title, channel_title, manual_block, expires_at, evidence
+/** rejected_videos goes through to_jsonb so the report also runs against a database where migration 0026 is not applied yet. */
+export const CACHE_SQL = `SELECT artist_name_normalized, status, match_rule, video_id, video_title, channel_title, manual_block, expires_at, evidence,
+  to_jsonb(artist_youtube_preview_cache)->'rejected_videos' AS rejected_videos
 FROM artist_youtube_preview_cache
 ORDER BY artist_name_normalized`;
 
@@ -130,6 +132,7 @@ export interface CacheRow {
   video_title: string | null;
   channel_title: string | null;
   manual_block: boolean;
+  rejected_videos?: RejectedVideo[] | null;
   expires_at?: Date | string | null;
   evidence: unknown;
 }
@@ -572,6 +575,7 @@ function isShowable(row: CacheRow | undefined): row is CacheRow & { video_id: st
     row.status === "accepted" &&
     !row.manual_block &&
     !!row.video_id &&
+    !isRejectedVideo(row.rejected_videos, row.video_id) &&
     cachedVideoMeetsContentRules(row.video_title, row.channel_title, row.artist_name_normalized)
   );
 }
@@ -595,6 +599,8 @@ function cacheStatusOf(row: CacheRow | undefined): CacheStatus {
   if (!row) return "none";
   if (row.manual_block) return "blocked";
   if (row.status === "accepted" && row.video_id) return "accepted";
+  // Searched, but the search record was deleted under the 30-day rule.
+  if (row.evidence && typeof row.evidence === "object" && "searchDataRemovedAt" in row.evidence) return "abstain";
   return parseEvidence(row.evidence, row.artist_name_normalized) ? "abstain" : "abstain_no_evidence";
 }
 
