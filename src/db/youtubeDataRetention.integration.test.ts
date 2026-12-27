@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { NextRequest } from "next/server";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { YoutubeVideoDetails } from "@/lib/enrichment/youtubeClient";
@@ -144,22 +145,35 @@ describe.runIf(CAN_RUN)("stored YouTube data against a real PostgreSQL", () => {
     expect((await retention.refreshStoredYoutubeData(NOW, youtube())).searchRecordsDeleted).toBe(0);
   });
 
-  it("one failed run changes nothing visible; overdue data is deleted only when refreshing keeps failing", async () => {
-    await artist("a", { last_verified_at: ago(40), matched_at: ago(10) });
-    const first = await retention.refreshStoredYoutubeData(NOW, down);
-    expect(first.errors).toHaveLength(1);
-    expect(await row("a")).toMatchObject({ status: "accepted", video_id: "v-a" });
-    const later = new Date(NOW.getTime() + 2 * 86_400_000);
-    expect((await retention.refreshStoredYoutubeData(later, down)).dropped).toBe(1);
-    expect(await row("a")).toMatchObject({ status: "abstain", video_id: null, video_title: null, expires_at: later });
+  it("tries again from day 20 and keeps the match unchanged while it is under the limit", async () => {
+    await artist("a", { last_verified_at: ago(20.5) });
+    await artist("b", { last_verified_at: ago(28.9) });
+    const before = [await row("a"), await row("b")];
+    const report = await retention.refreshStoredYoutubeData(NOW, down);
+    expect(report).toMatchObject({ refreshed: 0, dropped: 0 });
+    expect(report.errors).toHaveLength(1);
+    expect([await row("a"), await row("b")]).toEqual(before);
+    expect((await retention.refreshStoredYoutubeData(NOW, youtube())).refreshed).toBe(2);
   });
 
-  it("a later success clears the failure note", async () => {
-    await artist("a", { last_verified_at: ago(25) });
-    await retention.refreshStoredYoutubeData(NOW, down);
-    expect((await row("a")).evidence.refreshFailedSince).toBe(NOW.toISOString());
-    await retention.refreshStoredYoutubeData(NOW, youtube());
-    expect((await row("a")).evidence.refreshFailedSince).toBeUndefined();
+  it.each([29, 29.5, 30, 45])("at %s days a failed refresh deletes the YouTube data in the same run, and only that", async (age) => {
+    const rejected = [{ videoId: "bad", rejectedAt: "x" }];
+    await artist("a", { last_verified_at: ago(age), matched_at: ago(age), manual_block: true, rejected_videos: rejected });
+    expect((await retention.refreshStoredYoutubeData(NOW, down)).dropped).toBe(1);
+    const r = await row("a");
+    expect(r).toMatchObject({ status: "abstain", video_id: null, video_title: null, channel_id: null, channel_title: null, manual_block: true, rejected_videos: rejected, expires_at: NOW });
+    expect(JSON.stringify(r.evidence)).not.toMatch(/primaryAttempt|title/);
+  });
+
+  it("daily runs that always fail never leave match data older than 30 days", async () => {
+    for (let d = 0; d < 12; d++) await artist(`a${d}`, { last_verified_at: ago(19 + d * 0.9), matched_at: ago(19 + d * 0.9) });
+    for (let day = 0; day < 14; day++) {
+      const now = new Date(NOW.getTime() + day * 86_400_000);
+      await retention.refreshStoredYoutubeData(now, down);
+      const nextRun = new Date(now.getTime() + 86_400_000 - 1000);
+      const { rows } = await admin.query("SELECT 1 FROM artist_youtube_preview_cache WHERE (video_title IS NOT NULL OR evidence ? 'primaryAttempt') AND coalesce(last_verified_at, matched_at) < $1::timestamptz - interval '30 days'", [nextRun]);
+      expect(rows).toHaveLength(0);
+    }
   });
 
   it("event choices: the title is refreshed, the choice never changes, hidden stays hidden", async () => {
@@ -179,7 +193,7 @@ describe.runIf(CAN_RUN)("stored YouTube data against a real PostgreSQL", () => {
   });
 
   it("event choices: if YouTube cannot be asked, overdue titles are deleted and the video keeps showing", async () => {
-    await override("e-1", { checked: ago(31) });
+    await override("e-1", { checked: ago(29) });
     await override("e-2");
     await retention.refreshStoredYoutubeData(NOW, down);
     expect(await over("e-1")).toMatchObject({ mode: "video", video_id: "v-e-1", available: true, video_title: null });
@@ -205,5 +219,38 @@ describe.runIf(CAN_RUN)("stored YouTube data against a real PostgreSQL", () => {
     await rejection.rejectArtistVideo("X Act", "second", NOW);
     await rejection.allowArtistVideo("X Act", "v-x act", NOW);
     expect((await row("x act")).rejected_videos.map((r: { videoId: string }) => r.videoId)).toEqual(["second"]);
+  });
+
+  it("admin route: Reject video swaps to the artist's next suitable video, Undo brings the first one back", async () => {
+    await admin.query(`INSERT INTO events (id, title, slug, artists, start_datetime, venue_id, primary_genre, canonical_source_id, published) VALUES ('e-aaaaaaaa','Night','night','{"X Act"}',now(),'v-a','techno','src-a',true)`);
+    await artist("x act", { video_id: "first", video_title: "X Act | Boiler Room Berlin", channel_title: "Boiler Room" });
+    vi.stubEnv("YOUTUBE_API_KEY", "test");
+    const found = [["first", "X Act | Boiler Room Berlin", "2026-01-02"], ["second", "X Act | Boiler Room Leeds", "2025-01-02"]];
+    const fetchMock = vi.fn(async (url: string) =>
+      Response.json(
+        url.includes("/search")
+          ? { items: found.map(([id, title, d]) => ({ id: { kind: "youtube#video", videoId: id }, snippet: { title, channelId: "br", channelTitle: "Boiler Room", publishedAt: `${d}T00:00:00Z` } })) }
+          : { items: found.map(([id, title]) => ({ id, snippet: { title, categoryId: "10", channelId: "br", channelTitle: "Boiler Room" }, contentDetails: { duration: "PT1H" }, status: { embeddable: true, privacyStatus: "public" } })) },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { PUT } = await import("@/app/api/admin/events/[id]/youtube/route");
+      const put = async (mode: string, video: string) => {
+        const res = await PUT(new NextRequest("http://localhost/x", { method: "PUT", body: JSON.stringify({ mode, video }) }), { params: Promise.resolve({ id: "e-aaaaaaaa" }) });
+        return { status: res.status, body: await res.json() };
+      };
+      const rejected = await put("reject", "first");
+      expect(rejected.body.state).toMatchObject({ status: "auto", shown: { videoId: "second" }, rejected: [{ artistName: "X Act", videoId: "first" }] });
+      expect((await queries.getEventYoutubePreview({ id: "e-aaaaaaaa", artists: ["X Act"] }))?.videoId).toBe("second");
+      expect((await put("reject", "first")).status).toBe(409); // an outdated page rejects nothing
+      const undone = await put("allow", "first");
+      expect(undone.body.state).toMatchObject({ status: "auto", shown: { videoId: "first" }, rejected: [] });
+      expect(await row("x act")).toMatchObject({ manual_block: false, rejected_videos: [] });
+      expect((await admin.query("SELECT 1 FROM event_youtube_preview_overrides")).rows).toHaveLength(0);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 });
