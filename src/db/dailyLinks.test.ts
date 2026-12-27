@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { artistGenreCache, artistYoutubePreviewCache, events } from "./schema";
+import { artistGenreCache, artistYoutubePreviewCache, events, sourceEventLinks } from "./schema";
 
 /** db, the matchers and the page read paths are faked: this tests the job's selection, limits, stopping and measuring. */
 const tables = new Map<unknown, unknown[]>();
@@ -9,6 +9,8 @@ vi.mock("./client", () => ({
 const resolveDiscogsSoundcloud = vi.fn();
 vi.mock("./discogsSoundcloud", () => ({ resolveDiscogsSoundcloud: (...a: unknown[]) => resolveDiscogsSoundcloud(...a) }));
 vi.mock("./youtubePreview", () => ({ drizzleCacheStore: {} }));
+const refreshData = vi.fn();
+vi.mock("./youtubeDataRetention", () => ({ refreshStoredYoutubeData: (...a: unknown[]) => refreshData(...a) }));
 const getOrMatch = vi.fn();
 vi.mock("@/lib/enrichment/youtubePreviewMatching", async (orig) => ({ ...(await orig<object>()), getOrMatchArtistYoutubePreview: (...a: unknown[]) => getOrMatch(...a) }));
 const q = {
@@ -43,13 +45,14 @@ beforeEach(() => {
     { id: "late", title: "Late", startDatetime: start("29"), endDatetime: null, artists: ["Moor Mother"] },
     { id: "early", title: "Early", startDatetime: start("21"), endDatetime: null, artists: ["Amelie Duchow", "Byetone"] },
   ]);
-  for (const f of [resolveDiscogsSoundcloud, getOrMatch, send, sleep, ...Object.values(q)]) f.mockReset();
+  for (const f of [refreshData, resolveDiscogsSoundcloud, getOrMatch, send, sleep, ...Object.values(q)]) f.mockReset();
   q.getSoundcloudLinksForEvents.mockResolvedValue(new Map([["early", []], ["late", []]]));
   q.readEventOverrides.mockResolvedValue(new Map());
   q.getPreviewAvailabilityForEvents.mockResolvedValue([false, false]);
   q.getEventYoutubePreview.mockResolvedValue(null);
   resolveDiscogsSoundcloud.mockResolvedValue(okSummary());
   getOrMatch.mockResolvedValue({ status: "abstain" });
+  refreshData.mockResolvedValue({ refreshed: 0, dropped: 0, searchRecordsDeleted: 0, errors: [] });
 });
 
 describe("runDailyLinks — SoundCloud", () => {
@@ -164,10 +167,66 @@ describe("runDailyLinks — YouTube", () => {
     expect(r.errors.some((e) => /kvote/.test(e))).toBe(true);
   });
 
+  describe("an event already showing a support act's video", () => {
+    const night = (over: object = {}) => ({ id: "early", title: "Ben Klock", description: null, imageUrl: null, canonicalSourceId: null, startDatetime: start("21"), endDatetime: null, artists: ["FJAAK", "Ben Klock", "Someone"], ...over });
+    beforeEach(() => {
+      tables.set(events, [night()]);
+      tables.set(sourceEventLinks, []);
+      tables.set(artistYoutubePreviewCache, [{ key: "fjaak", status: "accepted", videoId: "f1", manualBlock: false, expiresAt: new Date("2027-01-01"), videoTitle: "FJAAK DJ set", channelTitle: "Boiler Room" }]);
+      q.getPreviewAvailabilityForEvents.mockResolvedValue([true]);
+      q.getEventYoutubePreview.mockResolvedValue({ artistName: "FJAAK", videoId: "f1" });
+    });
+
+    it("is searched for its headliner only — not the rest of the lineup", async () => {
+      const r = await run({ youtubeEnabled: true });
+      expect(getOrMatch.mock.calls.map((c) => c[0])).toEqual(["Ben Klock"]);
+      expect(r.youtube.added).toEqual([]); // the page still shows the same video
+    });
+
+    it("reports a video only when the page's own choice changed", async () => {
+      q.getEventYoutubePreview.mockResolvedValueOnce({ artistName: "FJAAK", videoId: "f1" }).mockResolvedValue({ artistName: "Ben Klock", videoId: "k1" });
+      getOrMatch.mockResolvedValue({ status: "accepted" });
+      expect((await run({ youtubeEnabled: true })).youtube.added).toEqual([{ eventId: "early", artistName: "Ben Klock", videoId: "k1" }]);
+    });
+
+    it.each<[string, () => void]>([
+      ["a fresh cache row", () => tables.set(artistYoutubePreviewCache, [{ key: "ben klock", status: "abstain", manualBlock: false, expiresAt: new Date("2027-01-01"), videoTitle: null, channelTitle: null }])],
+      ["a manual artist block", () => tables.set(artistYoutubePreviewCache, [{ key: "ben klock", status: "abstain", manualBlock: true, expiresAt: new Date("2026-11-01"), videoTitle: null, channelTitle: null }])],
+      ["a manual event choice", () => q.readEventOverrides.mockResolvedValue(new Map([["early", { mode: "video" }]]))],
+      ["no clear headliner", () => tables.set(events, [night({ title: "Friday" })])],
+    ])("is not searched again with %s", async (_label, arrange) => {
+      arrange();
+      await run({ youtubeEnabled: true });
+      expect(getOrMatch).not.toHaveBeenCalled();
+    });
+
+    it("still counts against the daily cap", async () => {
+      await run({ youtubeEnabled: true, youtubeMaxArtists: 0 });
+      expect(getOrMatch).not.toHaveBeenCalled();
+    });
+  });
+
   it("honours the per-run artist cap", async () => {
     const r = await run({ youtubeEnabled: true, youtubeMaxArtists: 2 });
     expect(getOrMatch).toHaveBeenCalledTimes(2);
     expect(r.youtube.remaining).toBe(1);
+  });
+});
+
+describe("stored YouTube data (30-day rule)", () => {
+  it("is kept within the limit on every run, even with YouTube matching off", async () => {
+    refreshData.mockResolvedValue({ refreshed: 3, dropped: 1, searchRecordsDeleted: 7, errors: [] });
+    const r = await run();
+    expect(refreshData).toHaveBeenCalledTimes(1);
+    expect(r.youtubeData).toEqual({ refreshed: 3, dropped: 1, searchRecordsDeleted: 7 });
+  });
+
+  it("a failure is reported by email and never stops the SoundCloud part", async () => {
+    refreshData.mockRejectedValue(new Error("down"));
+    const r = await run();
+    expect(r.errors).toEqual(["Opdatering af gemte YouTube-data fejlede: down"]);
+    expect(resolveDiscogsSoundcloud).toHaveBeenCalled();
+    expect(r.emailSent).toBe(true);
   });
 });
 

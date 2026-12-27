@@ -1,0 +1,1 @@
+ALTER TABLE "artist_youtube_preview_cache" ADD COLUMN "rejected_videos" jsonb DEFAULT '[]'::jsonb NOT NULL;

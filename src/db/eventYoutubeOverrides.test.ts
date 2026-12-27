@@ -92,6 +92,7 @@ describe("unpinArtistPreviewRow (one-off artist-pin migration)", () => {
     videoTitle: "steamboi | REX Radio (10.11.25)",
     channelId: "UCIvOWIx4ISwqaYLc9kEwqxA",
     channelTitle: "REX Radio",
+    rejectedVideos: [],
     evidence: { manualPin: { pinnedAt: "2026-10-23T13:34:18Z" } },
     manualBlock: false,
     matchedAt: now,

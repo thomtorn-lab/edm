@@ -36,6 +36,26 @@ export interface YoutubeVideoDetails {
    * null when YouTube returns none. Optional so older fakes/fixtures stay valid.
    */
   categoryId?: string | null;
+  /** Current title and channel from the same call — lets a re-check refresh the stored copy (30-day rule, src/lib/youtubeDataRetention.ts). */
+  title?: string;
+  channelId?: string;
+  channelTitle?: string;
+}
+
+const NAMED_ENTITIES: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " " };
+
+/**
+ * search.list returns titles and channel names HTML-escaped ("Oden &amp;
+ * Fatzo", "Sama&#39; Abdulhadi"); videos.list does not. One pass only, so a
+ * title that really contains "&amp;" is not decoded twice. An unknown or
+ * invalid entity is left exactly as it is.
+ */
+export function decodeHtmlEntities(text: string): string {
+  return text.replace(/&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-z]+));/g, (whole, dec, hex, name) => {
+    if (name) return NAMED_ENTITIES[name] ?? whole;
+    const code = dec ? Number(dec) : parseInt(hex, 16);
+    return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : whole;
+  });
 }
 
 /** Video length, e.g. "PT1H2M3S" -> 3723. Malformed/missing input -> 0 (never a valid "set"). */
@@ -223,10 +243,10 @@ export async function searchVideos(query: string, maxResults: number): Promise<Y
     .map((item) => ({
       videoId: item.id!.videoId!,
       channelId: item.snippet?.channelId ?? "",
-      title: item.snippet?.title ?? "",
-      channelTitle: item.snippet?.channelTitle ?? "",
+      title: decodeHtmlEntities(item.snippet?.title ?? ""),
+      channelTitle: decodeHtmlEntities(item.snippet?.channelTitle ?? ""),
       publishedAt: item.snippet?.publishedAt ?? "",
-      description: item.snippet?.description ?? "",
+      description: decodeHtmlEntities(item.snippet?.description ?? ""),
     }));
 }
 
@@ -240,15 +260,15 @@ export async function searchVideos(query: string, maxResults: number): Promise<Y
  */
 export async function getVideoDetails(videoIds: string[]): Promise<YoutubeVideoDetails[]> {
   if (videoIds.length === 0) return [];
-  // snippet is requested only for snippet.categoryId (QA 2026-12-19); a
-  // videos.list call costs 1 quota unit whatever parts it asks for.
+  // snippet gives categoryId (QA 2026-12-19) and the current title/channel;
+  // a videos.list call costs 1 quota unit whatever parts it asks for.
   const data = (await youtubeGet("/videos", {
     part: "snippet,contentDetails,status",
     id: videoIds.join(","),
   })) as {
     items?: {
       id?: string;
-      snippet?: { categoryId?: string };
+      snippet?: { categoryId?: string; title?: string; channelId?: string; channelTitle?: string };
       contentDetails?: { duration?: string };
       status?: { embeddable?: boolean; privacyStatus?: string };
     }[];
@@ -259,6 +279,9 @@ export async function getVideoDetails(videoIds: string[]): Promise<YoutubeVideoD
     embeddable: item.status?.embeddable ?? false,
     privacyStatus: item.status?.privacyStatus ?? "unknown",
     categoryId: item.snippet?.categoryId ?? null,
+    title: item.snippet?.title,
+    channelId: item.snippet?.channelId,
+    channelTitle: item.snippet?.channelTitle,
   }));
 }
 

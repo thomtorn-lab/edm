@@ -480,6 +480,15 @@ export const artistYoutubePreviewCache = pgTable("artist_youtube_preview_cache",
    * clears this on a fresh lookup, only an explicit unblock call does.
    */
   manualBlock: boolean("manual_block").notNull().default(false),
+  /**
+   * Videos an editor rejected for this artist (2026-12-27): [{ videoId,
+   * rejectedAt }]. Unlike manualBlock it leaves the artist open to any other
+   * suitable video. Our own decision, so it has its own column instead of
+   * living in `evidence` (YouTube API data, removed after at most 30 days —
+   * src/lib/youtubeDataRetention.ts). Written only by
+   * src/db/youtubeVideoRejection.ts, never by the matcher.
+   */
+  rejectedVideos: jsonb("rejected_videos").$type<{ videoId: string; rejectedAt: string }[]>().notNull().default([]),
   matchedAt: timestamp("matched_at", { withTimezone: true }).notNull().defaultNow(),
   /**
    * Last time an ACCEPTED match's embeddable/public status was confirmed

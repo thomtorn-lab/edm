@@ -121,6 +121,10 @@ export default function EventYoutubePanel({ eventId }: { eventId: string }) {
 
   const hide = () =>
     send({ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "hidden" }) }, "Saved — this event shows no video.");
+  const put = (body: object, done: string) => send({ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, done);
+  const reject = (video: string, artist: string) =>
+    put({ mode: "reject", video }, `Saved — that video is no longer used for ${artist} on any event. Another suitable video is used if one was found.`);
+  const allow = (video: string) => put({ mode: "allow", video }, "Saved — the video can be matched again.");
   const reset = () => send({ method: "DELETE" }, "Saved — this event uses automatic matching again.");
 
   const inputId = `event-${eventId}-youtube-video`;
@@ -174,6 +178,15 @@ export default function EventYoutubePanel({ eventId }: { eventId: string }) {
             </p>
           )}
           {state.status === "auto" && state.autoMatch && <p className="text-text-tertiary">Matched automatically for {state.autoMatch.artistName}.</p>}
+          {state.rejected.map((r) => (
+            <p key={`${r.artistName}-${r.videoId}`} className="text-text-secondary">
+              <span className="text-text-tertiary">Rejected for {r.artistName}: </span>
+              <VideoLink video={{ videoId: r.videoId, videoTitle: null, channelTitle: null }} />{" "}
+              <button type="button" disabled={busy} onClick={() => allow(r.videoId)} className={buttonCls} aria-label={`Undo rejection of ${r.videoId}`}>
+                Undo
+              </button>
+            </p>
+          ))}
         </div>
       )}
 
@@ -196,6 +209,11 @@ export default function EventYoutubePanel({ eventId }: { eventId: string }) {
         <button type="button" disabled={busy || !state || state.status === "manual-hidden"} onClick={hide} className={buttonCls}>
           Hide video
         </button>
+        {state?.status === "auto" && state.autoMatch && (
+          <button type="button" disabled={busy} onClick={() => reject(state.autoMatch!.videoId, state.autoMatch!.artistName)} className={buttonCls}>
+            Reject video
+          </button>
+        )}
         <button type="button" disabled={busy || !state || state.status === "auto"} onClick={reset} className={buttonCls}>
           Use automatic
         </button>
@@ -205,7 +223,7 @@ export default function EventYoutubePanel({ eventId }: { eventId: string }) {
           </button>
         )}
       </div>
-      <p className="text-[11px] text-text-tertiary">Applies to this event only, and is saved separately from the fields above. Syncs and automatic matching never change it.</p>
+      <p className="text-[11px] text-text-tertiary">Applies to this event only, and is saved separately from the fields above. Syncs and automatic matching never change it. &ldquo;Reject video&rdquo; is the exception: it removes that one video for the artist on every event, and other videos can still be used.</p>
       {notice && <p role="status" className="text-xs text-accent-strong">{notice}</p>}
       {error && <p role="alert" className="text-xs text-status-bad">{error}</p>}
     </section>

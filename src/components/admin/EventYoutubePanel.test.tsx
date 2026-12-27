@@ -25,15 +25,16 @@ const AUTO_MATCH = { artistName: "STEAMBOI", videoId: "AUTOsteamb1", videoTitle:
 const CHOSEN = { videoId: "Pbb0KmuwYSA", videoTitle: "steamboi | REX Radio", channelTitle: "REX Radio" };
 const OVERRIDE = { mode: "video", ...CHOSEN, available: true, unavailableSince: null, updatedAt: "2026-10-24T10:00:00.000Z" };
 
-const AUTO: EventYoutubeAdminState = { eventId: "e-1", status: "auto", shown: AUTO_MATCH, override: null, autoMatch: AUTO_MATCH };
-const MANUAL: EventYoutubeAdminState = { eventId: "e-1", status: "manual-video", shown: CHOSEN, override: OVERRIDE, autoMatch: AUTO_MATCH };
-const HIDDEN: EventYoutubeAdminState = { eventId: "e-1", status: "manual-hidden", shown: null, override: { ...OVERRIDE, mode: "hidden" }, autoMatch: AUTO_MATCH };
+const AUTO: EventYoutubeAdminState = { eventId: "e-1", status: "auto", shown: AUTO_MATCH, override: null, autoMatch: AUTO_MATCH, rejected: [] };
+const MANUAL: EventYoutubeAdminState = { eventId: "e-1", status: "manual-video", shown: CHOSEN, override: OVERRIDE, autoMatch: AUTO_MATCH, rejected: [] };
+const HIDDEN: EventYoutubeAdminState = { eventId: "e-1", status: "manual-hidden", shown: null, override: { ...OVERRIDE, mode: "hidden" }, autoMatch: AUTO_MATCH, rejected: [] };
 const UNAVAILABLE: EventYoutubeAdminState = {
   eventId: "e-1",
   status: "manual-unavailable",
   shown: null,
   override: { ...OVERRIDE, available: false, unavailableSince: "2026-10-20T05:17:00.000Z" },
   autoMatch: AUTO_MATCH,
+  rejected: [],
 };
 
 type Reply = { status?: number; body: unknown };
@@ -243,5 +244,25 @@ describe("EventYoutubePanel — Reload (2026-11-16)", () => {
     fireEvent.click(button("Reload YouTube status"));
     expect(await screen.findByRole("link", { name: "Auto set" })).toBeTruthy();
     expect(fetchMock.mock.calls).toEqual([["/api/admin/events/e-1/youtube"], ["/api/admin/events/e-1/youtube"]]);
+  });
+});
+
+describe("EventYoutubePanel — rejecting one video", () => {
+  it("sends the shown automatic video, then lists it with an undo", async () => {
+    const fetchMock = stubFetch(ok(AUTO), ok({ ...AUTO, shown: null, autoMatch: null, rejected: [{ artistName: "STEAMBOI", videoId: "AUTOsteamb1" }] }), ok(AUTO));
+    render(<EventYoutubePanel eventId="e-1" />);
+    await status();
+    fireEvent.click(button("Reject video"));
+    expect(await screen.findByText(/Rejected for STEAMBOI/)).toBeTruthy();
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ mode: "reject", video: "AUTOsteamb1" });
+    fireEvent.click(button("Undo rejection of AUTOsteamb1"));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ mode: "allow", video: "AUTOsteamb1" });
+  });
+  it("is not offered for a manually chosen video", async () => {
+    stubFetch(ok(MANUAL));
+    render(<EventYoutubePanel eventId="e-1" />);
+    await status();
+    expect(screen.queryByRole("button", { name: "Reject video" })).toBeNull();
   });
 });

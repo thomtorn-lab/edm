@@ -1,5 +1,6 @@
 import { cleanArtistDisplayName, isPlaceholderArtistName, normalizeArtistName } from "./enrichment/genreEnrichment";
-import { cachedVideoMeetsContentRules } from "./enrichment/youtubePreviewMatching";
+import { cachedVideoMeetsContentRules, isRejectedVideo, type RejectedVideo } from "./enrichment/youtubePreviewMatching";
+import type { YoutubeDataReport } from "./youtubeDataRetention";
 import { discogsCacheKey, discogsLookupCandidates } from "./soundcloudEvidence/discogsSoundcloud";
 
 /**
@@ -75,6 +76,8 @@ export function soundcloudCandidates(eventsByDate: readonly DailyLinksEvent[], s
 export interface YoutubeCacheState {
   status: string;
   manualBlock: boolean;
+  rejectedVideos?: RejectedVideo[];
+  videoId?: string | null;
   expiresAt: Date;
   videoTitle: string | null;
   channelTitle: string | null;
@@ -92,6 +95,12 @@ export function youtubeKey(name: string): string {
  * has a fresh cache row (the same freshness rule as the backfill: an
  * accepted row that fails today's content rules is not fresh). The caller
  * stops an event at its first accepted match: one video per event page.
+ *
+ * Exception (2026-12-27): an event that already shows ANOTHER artist's video
+ * is still searched for its headliners (`headliners`, by event id), under
+ * the same cache, block and override rules — before, a support act's video
+ * stopped the headliner from ever being looked up again. Only what is
+ * searched changes, not which stored video the page picks.
  */
 export function youtubeCandidateGroups(
   eventsByDate: readonly DailyLinksEvent[],
@@ -99,20 +108,22 @@ export function youtubeCandidateGroups(
   eventIdsWithVideo: ReadonlySet<string>,
   cache: ReadonlyMap<string, YoutubeCacheState>,
   now: Date,
+  headliners: ReadonlyMap<string, readonly string[]> = new Map(),
 ): { eventId: string; artists: string[] }[] {
   const groups: { eventId: string; artists: string[] }[] = [];
   for (const e of eventsByDate) {
-    if (overrideEventIds.has(e.id) || eventIdsWithVideo.has(e.id)) continue;
+    if (overrideEventIds.has(e.id)) continue;
+    const names = eventIdsWithVideo.has(e.id) ? e.artists.filter((a) => headliners.get(e.id)?.includes(a)) : e.artists;
     const artists: string[] = [];
     const seen = new Set<string>();
-    for (const name of e.artists) {
+    for (const name of names) {
       if (isPlaceholderArtistName(name)) continue;
       const key = youtubeKey(name);
       if (!key || seen.has(key)) continue;
       seen.add(key);
       const row = cache.get(key);
       if (row?.manualBlock) continue;
-      const fresh = row && row.expiresAt.getTime() > now.getTime() && (row.status !== "accepted" || cachedVideoMeetsContentRules(row.videoTitle, row.channelTitle, key));
+      const fresh = row && row.expiresAt.getTime() > now.getTime() && (row.status !== "accepted" || (cachedVideoMeetsContentRules(row.videoTitle, row.channelTitle, key) && !isRejectedVideo(row.rejectedVideos, row.videoId ?? null)));
       if (fresh) continue;
       artists.push(name);
     }
@@ -150,6 +161,8 @@ export interface DailyLinksReport {
   eventsChecked: number;
   soundcloud: { lookedUp: number; remaining: number; added: NewSoundcloudLink[] };
   youtube: { enabled: boolean; artistsLookedUp: number; remaining: number; added: NewYoutubeVideo[] };
+  /** Stored YouTube data kept within the 30-day limit (src/db/youtubeDataRetention.ts); its errors are in `errors`. */
+  youtubeData?: Omit<YoutubeDataReport, "errors">;
   errors: string[];
 }
 
@@ -192,6 +205,8 @@ export function formatDailyLinksReport(report: DailyLinksReport, events: Readonl
     "",
     `Opslag: Discogs ${report.soundcloud.lookedUp} (${report.soundcloud.remaining} venter), YouTube ${report.youtube.artistsLookedUp} (${report.youtube.remaining} venter).`,
   );
+  const data = report.youtubeData;
+  if (data) lines.push(`YouTube-data (30-dagesregel): ${data.refreshed} opdateret, ${data.dropped} fjernet, ${data.searchRecordsDeleted} søgeposter slettet.`);
   const subject = `Electronic CPH links: +${sc.length} SoundCloud, +${report.youtube.enabled ? yt.length : 0} YouTube${report.errors.length > 0 ? `, ${report.errors.length} fejl` : ""}`;
   return { subject, text: lines.join("\n") };
 }

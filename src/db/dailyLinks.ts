@@ -1,10 +1,12 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "./client";
-import { artistGenreCache, artistYoutubePreviewCache, events } from "./schema";
+import { artistGenreCache, artistYoutubePreviewCache, events, sourceEventLinks } from "./schema";
 import { resolveDiscogsSoundcloud } from "./discogsSoundcloud";
 import { drizzleCacheStore as youtubeCacheStore } from "./youtubePreview";
+import { refreshStoredYoutubeData } from "./youtubeDataRetention";
 import * as youtubeClient from "@/lib/enrichment/youtubeClient";
 import { getOrMatchArtistYoutubePreview } from "@/lib/enrichment/youtubePreviewMatching";
+import { identifyHeadliners } from "@/lib/enrichment/eventHeadliners";
 import { discogsCacheKey, needsDiscogsSoundcloudLookup } from "@/lib/soundcloudEvidence/discogsSoundcloud";
 import { getEventYoutubePreview, getPreviewAvailabilityForEvents, getSoundcloudLinksForEvents, readEventOverrides, upcomingCandidateCondition } from "@/lib/queries";
 import { isPastEvent } from "@/lib/datetime";
@@ -33,6 +35,8 @@ import {
  *     allowance than their two lookups per run;
  *   - YouTube (off unless DAILY_LINKS_YOUTUBE_ENABLED=true):
  *     getOrMatchArtistYoutubePreview (artist_youtube_preview_cache).
+ * It also keeps stored YouTube data within YouTube's 30-day limit, whether
+ * or not YouTube matching is on (src/db/youtubeDataRetention.ts).
  * Never writes events, event links, blocks or overrides. "Added" in the
  * report is measured, not inferred: what the existing page read paths show
  * after the run minus what they showed before it.
@@ -78,6 +82,29 @@ async function upcomingEvents(now: Date): Promise<DailyLinksEvent[]> {
     .map((r) => ({ id: r.id, title: r.title, startDatetime: r.startDatetime.toISOString(), artists: r.artists }));
 }
 
+/**
+ * Headliners of the given events (title, venue text, lineup and sources —
+ * src/lib/enrichment/eventHeadliners.ts), only where the evidence is good
+ * enough to prioritize someone. Decides who is searched for, nothing else.
+ */
+async function headlinersOf(eventIds: string[]): Promise<Map<string, string[]>> {
+  if (eventIds.length === 0) return new Map();
+  const [rows, links] = await Promise.all([
+    db
+      .select({ id: events.id, title: events.title, description: events.description, artists: events.artists, imageUrl: events.imageUrl, canonicalSourceId: events.canonicalSourceId })
+      .from(events)
+      .where(inArray(events.id, eventIds)),
+    db.select({ eventId: sourceEventLinks.eventId, sourceId: sourceEventLinks.sourceId }).from(sourceEventLinks).where(inArray(sourceEventLinks.eventId, eventIds)),
+  ]);
+  return new Map(
+    rows.map((e) => {
+      const sourceIds = [...new Set(links.filter((l) => l.eventId === e.id).map((l) => l.sourceId))];
+      const result = identifyHeadliners({ ...e, sourceIds });
+      return [e.id, result.confidence === "documented" || result.confidence === "supported_prioritized" ? result.headliners : []];
+    }),
+  );
+}
+
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -97,6 +124,15 @@ export async function runDailyLinks(deps: DailyLinksDeps = {}): Promise<DailyLin
     youtube: { enabled: config.youtubeEnabled, artistsLookedUp: 0, remaining: 0, added: [] },
     errors: [],
   };
+
+  // ---- Stored YouTube data: refresh or delete within 30 days ----
+  try {
+    const { errors, ...data } = await refreshStoredYoutubeData(now);
+    report.youtubeData = data;
+    report.errors.push(...errors);
+  } catch (err) {
+    report.errors.push(`Opdatering af gemte YouTube-data fejlede: ${message(err)}`);
+  }
 
   // ---- SoundCloud (Discogs) ----
   try {
@@ -164,6 +200,8 @@ export async function runDailyLinks(deps: DailyLinksDeps = {}): Promise<DailyLin
                 key: artistYoutubePreviewCache.artistNameNormalized,
                 status: artistYoutubePreviewCache.status,
                 manualBlock: artistYoutubePreviewCache.manualBlock,
+                rejectedVideos: artistYoutubePreviewCache.rejectedVideos,
+                videoId: artistYoutubePreviewCache.videoId,
                 expiresAt: artistYoutubePreviewCache.expiresAt,
                 videoTitle: artistYoutubePreviewCache.videoTitle,
                 channelTitle: artistYoutubePreviewCache.channelTitle,
@@ -171,7 +209,10 @@ export async function runDailyLinks(deps: DailyLinksDeps = {}): Promise<DailyLin
               .from(artistYoutubePreviewCache)
               .where(inArray(artistYoutubePreviewCache.artistNameNormalized, keys));
       const cache = new Map<string, YoutubeCacheState>(cacheRows.map((r) => [r.key, r]));
-      const groups = youtubeCandidateGroups(list, new Set(overrides.keys()), withVideo, cache, now);
+      const groups = youtubeCandidateGroups(list, new Set(overrides.keys()), withVideo, cache, now, await headlinersOf([...withVideo].filter((id) => !overrides.has(id))));
+      // What the page shows before the run, for the events searched for a headliner.
+      const shownBefore = new Map<string, string | null>();
+      for (const g of groups) if (withVideo.has(g.eventId)) shownBefore.set(g.eventId, (await getEventYoutubePreview(list.find((e) => e.id === g.eventId)!))?.videoId ?? null);
 
       const tried = new Set<string>();
       const touchedEvents = new Set<string>();
@@ -212,9 +253,9 @@ export async function runDailyLinks(deps: DailyLinksDeps = {}): Promise<DailyLin
 
       // Measured on the page's own read path, for the events this run touched.
       for (const e of list) {
-        if (!touchedEvents.has(e.id) || withVideo.has(e.id)) continue;
+        if (!touchedEvents.has(e.id)) continue;
         const shown = await getEventYoutubePreview(e);
-        if (shown) report.youtube.added.push({ eventId: e.id, artistName: shown.artistName, videoId: shown.videoId });
+        if (shown && shown.videoId !== (shownBefore.get(e.id) ?? null)) report.youtube.added.push({ eventId: e.id, artistName: shown.artistName, videoId: shown.videoId });
       }
     } catch (err) {
       report.errors.push(`YouTube-delen fejlede: ${message(err)}`);

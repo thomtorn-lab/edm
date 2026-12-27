@@ -24,7 +24,7 @@ import {
   venueRowToRecord,
 } from "@/db/mappers";
 import { cleanArtistDisplayName, normalizeArtistName } from "./enrichment/genreEnrichment";
-import { cachedVideoMeetsContentRules } from "./enrichment/youtubePreviewMatching";
+import { cachedVideoMeetsContentRules, isRejectedVideo } from "./enrichment/youtubePreviewMatching";
 import { ADMIN_SOUNDCLOUD_SOURCE_ID, matchStoredLinksByIdentityKey, selectLineupSoundcloudLinks, selectReusedSoundcloudProfiles, withManualLinksLast } from "./soundcloudLinks";
 import { discogsCacheKey, verifiedDiscogsProfile } from "./soundcloudEvidence/discogsSoundcloud";
 import { classifyAboutText, isDanishAboutText, type AboutKind } from "./aboutContent";
@@ -429,13 +429,15 @@ export interface ArtistYoutubePreview {
  * this one function against the same table.
  */
 function isAcceptedPreviewRow<
-  T extends Pick<typeof artistYoutubePreviewCache.$inferSelect, "artistNameNormalized" | "status" | "manualBlock" | "videoId" | "videoTitle" | "channelTitle">,
+  T extends Pick<typeof artistYoutubePreviewCache.$inferSelect, "artistNameNormalized" | "status" | "manualBlock" | "rejectedVideos" | "videoId" | "videoTitle" | "channelTitle">,
 >(row: T | undefined): row is T & { videoId: string } {
   return Boolean(
     row &&
       row.status === "accepted" &&
       !row.manualBlock &&
       row.videoId &&
+      // An editor's rejection takes effect at once, whatever the matcher last stored.
+      !isRejectedVideo(row.rejectedVideos, row.videoId) &&
       // Never serve a podcast/radio episode, release preview or an
       // own-channel video without a performance cue, even one accepted
       // before those rules (2026-11-14) — the lineup's next artist with a
@@ -456,6 +458,7 @@ const previewAvailabilityColumns = {
   artistNameNormalized: artistYoutubePreviewCache.artistNameNormalized,
   status: artistYoutubePreviewCache.status,
   manualBlock: artistYoutubePreviewCache.manualBlock,
+  rejectedVideos: artistYoutubePreviewCache.rejectedVideos,
   videoId: artistYoutubePreviewCache.videoId,
   videoTitle: artistYoutubePreviewCache.videoTitle,
   channelTitle: artistYoutubePreviewCache.channelTitle,

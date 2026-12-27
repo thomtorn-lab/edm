@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  allowEventYoutubeVideo,
   EventYoutubeAdminError,
   getEventYoutubeAdminState,
   hideEventYoutubeVideo,
+  rejectEventYoutubeMatch,
   resetEventYoutubeToAuto,
   setEventYoutubeVideo,
   type EventYoutubeAdminState,
@@ -17,6 +19,8 @@ import {
  *   GET                                  current state (shown video, override, automated match)
  *   PUT  { mode: "video", video: "…" }   choose/replace this event's video (validated with YouTube first)
  *   PUT  { mode: "hidden" }              show no video on this event
+ *   PUT  { mode: "reject", video: "<id>" } never use the current automatic match for that artist again (all events)
+ *   PUT  { mode: "allow", video: "<id>" }  take back such a rejection
  *   DELETE                               remove the override — back to automated matching
  *
  * Every answer that succeeds carries the state after the change.
@@ -44,7 +48,9 @@ export async function PUT(request: NextRequest, context: Context) {
   const body = await request.json().catch(() => null);
   if (body?.mode === "video") return respond(() => setEventYoutubeVideo(id, body.video), "Saving the video failed — reload to see the current state.");
   if (body?.mode === "hidden") return respond(() => hideEventYoutubeVideo(id), "Hiding the video failed — reload to see the current state.");
-  return NextResponse.json({ error: 'Body must be { mode: "video", video: "<YouTube link or id>" } or { mode: "hidden" }.' }, { status: 400 });
+  if (body?.mode === "reject") return respond(() => rejectEventYoutubeMatch(id, body.video), "Rejecting the video failed — reload to see the current state.");
+  if (body?.mode === "allow") return respond(() => allowEventYoutubeVideo(id, body.video), "Undoing the rejection failed — reload to see the current state.");
+  return NextResponse.json({ error: 'Body must be { mode: "video", video: "<YouTube link or id>" } { mode: "hidden" }, { mode: "reject", video: "<id>" } or { mode: "allow", video: "<id>" }.' }, { status: 400 });
 }
 
 export async function DELETE(_request: NextRequest, context: Context) {

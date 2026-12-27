@@ -39,12 +39,16 @@ export const drizzleCacheStore: ArtistPreviewCacheStore = {
       channelTitle: row.channelTitle,
       evidence: row.evidence,
       manualBlock: row.manualBlock,
+      rejectedVideos: row.rejectedVideos ?? [],
       matchedAt: row.matchedAt,
       lastVerifiedAt: row.lastVerifiedAt,
       expiresAt: row.expiresAt,
     };
   },
   async set(entry) {
+    // rejectedVideos is deliberately not written: it is an editor's decision
+    // (src/db/youtubeVideoRejection.ts), and leaving it out of the upsert
+    // means no re-match or refresh can ever overwrite it.
     const row = {
       artistNameNormalized: entry.artistNameNormalized,
       provider: entry.provider,

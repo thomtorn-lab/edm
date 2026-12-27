@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { db } from "./client";
 import { artistYoutubePreviewCache, eventYoutubePreviewOverrides, events } from "./schema";
 import type { VerifyUpdate } from "@/lib/eventYoutubeOverride";
@@ -113,6 +113,42 @@ export async function applyVerification(updates: VerifyUpdate[], now: Date = new
       })
       .where(eq(eventYoutubePreviewOverrides.eventId, u.eventId));
   }
+}
+
+export interface StaleOverride {
+  eventId: string;
+  mode: string;
+  videoId: string;
+  available: boolean;
+  checkedAt: Date;
+}
+
+/** Overrides (hidden ones too: they keep the chosen video's title) whose stored YouTube data was last checked before `before`. */
+export async function listOverridesCheckedBefore(before: Date): Promise<StaleOverride[]> {
+  const o = eventYoutubePreviewOverrides;
+  const rows = await db
+    .select({ eventId: o.eventId, mode: o.mode, videoId: o.videoId, available: o.available, lastVerifiedAt: o.lastVerifiedAt, updatedAt: o.updatedAt })
+    .from(o)
+    .where(and(isNotNull(o.videoId), lt(sql`coalesce(${o.lastVerifiedAt}, ${o.updatedAt})`, before)));
+  return rows.flatMap((r) => (r.videoId ? [{ eventId: r.eventId, mode: r.mode, videoId: r.videoId, available: r.available, checkedAt: r.lastVerifiedAt ?? r.updatedAt }] : []));
+}
+
+/**
+ * Replaces the stored YouTube data of a chosen video — title and channel,
+ * null to delete them. The choice itself (mode, video id, artist name) is
+ * never written, and nothing happens if another video was chosen meanwhile.
+ * checkedAt null leaves last_verified_at as it is.
+ */
+export async function setOverrideVideoData(
+  target: { eventId: string; videoId: string },
+  data: { videoTitle: string | null; channelId: string | null; channelTitle: string | null },
+  checkedAt: Date | null,
+): Promise<void> {
+  const o = eventYoutubePreviewOverrides;
+  await db
+    .update(o)
+    .set({ videoTitle: data.videoTitle, channelId: data.channelId, channelTitle: data.channelTitle, ...(checkedAt ? { lastVerifiedAt: checkedAt } : {}) })
+    .where(and(eq(o.eventId, target.eventId), eq(o.videoId, target.videoId)));
 }
 
 export async function getArtistCacheRow(normalized: string): Promise<ArtistCacheRow | null> {

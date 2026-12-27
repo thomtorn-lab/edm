@@ -62,9 +62,15 @@ describe("event_youtube_preview_overrides — who can touch it", () => {
 
   it("only the admin route's service and the admin workflow CLI use the override writes", () => {
     const importers = files.filter((f) => /from "(\.\/|@\/db\/)eventYoutubeOverrides"/.test(f.text)).map((f) => f.path);
-    expect(importers.sort()).toEqual(["db/eventYoutubeAdmin.ts", "db/eventYoutubeOverride.ts"]);
+    // youtubeDataRetention (2026-12-27): refreshes or deletes the stored title/channel and re-checks availability (YouTube's 30-day rule).
+    expect(importers.sort()).toEqual(["db/eventYoutubeAdmin.ts", "db/eventYoutubeOverride.ts", "db/youtubeDataRetention.ts"]);
     const adminImporters = files.filter((f) => /from "(\.\/|@\/db\/)eventYoutubeAdmin"/.test(f.text)).map((f) => f.path);
     expect(adminImporters.sort()).toEqual(["app/api/admin/events/[id]/youtube/route.ts", "components/admin/EventYoutubePanel.tsx"]);
+  });
+
+  it("the 30-day data job cannot choose, hide or clear a video", () => {
+    const job = files.find((f) => f.path === "db/youtubeDataRetention.ts")!.text;
+    expect(job).toMatch(/import \{ applyVerification, listOverridesCheckedBefore, setOverrideVideoData \} from "\.\/eventYoutubeOverrides"/);
   });
 
   it("the admin panel imports only types from the server module (nothing server-side ships to the browser)", () => {

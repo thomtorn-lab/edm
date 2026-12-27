@@ -12,6 +12,7 @@ import {
   isNonMusicVideoCategory,
   VERIFY_STALE_DAYS,
   MAX_SEARCH_RESULTS,
+  MIN_DURATION_SECONDS,
   type ArtistPreviewCacheEntry,
   type ArtistPreviewCacheStore,
   type YoutubePreviewClient,
@@ -209,13 +210,14 @@ describe("matchArtistYoutubePreview — Rule A", () => {
     expect((await matchArtistYoutubePreview("Benji", client)).status).toBe("abstain");
   });
 
-  it("asks YouTube for 15 results per search — same 100-unit cost, more candidates", async () => {
+  it("asks YouTube for 50 results per search — same search cost, more candidates", async () => {
     const asked: number[] = [];
     const client = fakeYoutubeClient({});
     const recording = { ...client, async searchVideos(q: string, n: number) { asked.push(n); return client.searchVideos(q, n); } };
     await matchArtistYoutubePreview("Nobody Here", recording);
-    expect(asked).toEqual([15, 15]);
-    expect(MAX_SEARCH_RESULTS).toBe(15);
+    expect(asked).toEqual([50, 50]);
+    expect(MAX_SEARCH_RESULTS).toBe(50);
+    expect(MIN_DURATION_SECONDS).toBe(20 * 60); // deliberately unchanged
   });
 
   it("verifies all eligible candidates from one search in a single batched details call", async () => {
