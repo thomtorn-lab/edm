@@ -325,7 +325,11 @@ own scheduled runs proved too unreliable (Artist Alerts ran ~4 times a day inste
   checked, new SoundCloud links, new videos, errors — measured on the page's own read path) is
   always logged, and emailed only when a link was added or an error occurred
   (`DAILY_LINKS_REPORT_EMAIL`, else `CONTACT_RECIPIENT_EMAIL`). The YouTube
-  part is **off** unless `DAILY_LINKS_YOUTUBE_ENABLED=true` (see `.env.example`). A Discogs-verified
+  part is **off** unless `DAILY_LINKS_YOUTUBE_ENABLED=true` (see `.env.example`). An event that
+  already shows another artist's video is still searched for its headliner. Whether or not that part is
+  on, the job keeps stored YouTube API data within YouTube's 30-day limit (`src/db/youtubeDataRetention.ts`):
+  titles and channels are refreshed after 20 days with `videos.list`, search records are deleted after 29.
+  Our own decisions (artist blocks, rejected videos, event choices) are not API data and are kept. A Discogs-verified
   SoundCloud profile is never re-assessed and survives a later genre re-lookup of the same Discogs
   artist, so no source sync can overwrite or remove it (`keepDiscogsSoundcloud`).
 - **Auth**: `src/lib/scheduledRequestAuth.ts` accepts either Vercel Cron's
