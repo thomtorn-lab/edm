@@ -4,7 +4,7 @@ Snapshot: read-only Production-udtræk 2026-10-24 (inspect-source run 4009558193
 
 **Regler for gennemgangen**
 - Alle rettelser laves manuelt af en admin i den eksisterende event-editor. Intet ændres automatisk, og admin-låste valg bevares, indtil en admin selv vælger noget andet.
-- Editoren tillader kun gyldige kombinationer (højst 2 tags, ingen hovedgenre + egen undergenre, Electronic / Other kun alene). En eksisterende ugyldig kombination vises med en advarsel og blokerer ikke andre redigeringer.
+- Editoren tillader kun gyldige kombinationer (højst 2 forskellige tags, Electronic / Other kun alene). En eksisterende ugyldig kombination vises med en advarsel og blokerer ikke andre redigeringer.
 - "Tekstforslag" er den nye tekstklassifikation kørt på titel + kontekstuddrag. Det er kun et forslag, ikke en beslutning, og det bygger på et kort uddrag.
 - Kommende events gennemgås først.
 
@@ -97,7 +97,9 @@ Pr. event vælges: **Ambient**, **Experimental**, begge (2 tags) eller en anden 
 | 2026-11-26 | Woesum (SE) + Europa (DE) | `woesum-se-europa-de-e-37f24800` | ambient-experimental | ja | src-kultunaut | experimental | – |
 | 2026-12-17 | Night Journeys presents: Eurohead + Buildupbreakdown + Scand | `night-journeys-presents-eurohead-buildupbreakdown-scandinavian-star-e-cc7001c6` | ambient-experimental | ja | src-pumpehuset | experimental | – |
 
-## R3 – Hovedgenre + egen undergenre (1)
+## R3 – Hovedgenre + egen undergenre (1) – udgået
+**Udgået 2026-12-27:** Kombinationen er nu tilladt, og eventet skal ikke rettes. Editoren viser ikke længere en advarsel. Teksten nedenfor er historisk.
+
 Snapshottet talte 1 publiceret event med tags **House + Deep House**, men udtrækket indeholdt ikke titlen, fordi R3 lå uden for de udtrukne tags. Admin-listen har ingen genrefilter, så eventet findes ved at gennemgå listen. Når det åbnes i editoren, viser den advarslen "Deep House already belongs to House" på eventet. Admin vælger fx Deep House alene eller Deep House + en genre fra en anden familie. Titlen kan også findes med én read-only forespørgsel, når den dedikerede read-only rolle er på plads. Der er ikke foretaget en ny Production-kørsel.
 
 ## R4 – Electronic / Other-kvalitet (100 publicerede, 79 admin-låste; 37 kommende, 31 låste)

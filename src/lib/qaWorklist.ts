@@ -41,7 +41,6 @@ export type FindingKind = "rule_violation" | "observation" | "candidate";
 export type FindingCode =
   | "genre_too_many"
   | "genre_fallback_combined"
-  | "genre_parent_and_subgenre"
   | "genre_duplicate"
   | "genre_unknown"
   | "official_url_is_hvaderpaa"
@@ -66,7 +65,6 @@ export interface StructuralFinding {
 const FINDING_WEIGHT: Record<FindingCode, number> = {
   genre_too_many: 100,
   genre_fallback_combined: 100,
-  genre_parent_and_subgenre: 100,
   genre_duplicate: 100,
   genre_unknown: 100,
   official_url_is_hvaderpaa: 100,
@@ -146,7 +144,6 @@ export interface QaWorklist {
 const GENRE_PROBLEM_CODE: Record<string, FindingCode> = {
   "too-many": "genre_too_many",
   "fallback-combined": "genre_fallback_combined",
-  "parent-and-subgenre": "genre_parent_and_subgenre",
   duplicate: "genre_duplicate",
   unknown: "genre_unknown",
 };

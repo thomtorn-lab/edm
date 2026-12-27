@@ -1591,10 +1591,13 @@ describe("applySourceSyncPatch — a locked start keeps the stored status (edito
 describe("admin genre edits — classification rules (genre system revision, 2026-10-24; contract K3/K4)", () => {
   const event = (primaryGenre: string, subgenres: string[]) => ({ id: "e-1", overriddenFields: [] as string[], primaryGenre, subgenres });
 
-  it("rejects a main genre together with its own subgenre", async () => {
+  it.each([
+    ["techno", "melodic-techno"],
+    ["melodic-techno", "techno"],
+  ] as const)("stores a main genre together with its own subgenre, in either order: %s + %s", async (primary, secondary) => {
     selectResults = [[event("house", ["house"])]];
-    await expect(applyAdminEventEdit("e-1", { primaryGenre: "house", subgenres: ["house", "deep-house"] })).rejects.toThrow(/Deep House already belongs to House/);
-    expect(updateSetMock).not.toHaveBeenCalled();
+    await applyAdminEventEdit("e-1", { primaryGenre: primary, subgenres: [primary, secondary] });
+    expect(updateSetMock.mock.calls[0][0]).toMatchObject({ primaryGenre: primary, subgenres: [primary, secondary] });
   });
 
   it("rejects Electronic / Other in a pair, and a newly chosen legacy value", async () => {
@@ -1611,7 +1614,7 @@ describe("admin genre edits — classification rules (genre system revision, 202
   });
 
   it("K4: an existing admin-locked invalid pair never blocks an unrelated edit, and is left untouched", async () => {
-    selectResults = [[event("house", ["house", "deep-house"])]];
+    selectResults = [[event("house", ["house", "electronic-other"])]];
     await applyAdminEventEdit("e-1", { title: "Corrected Title" });
     const patch = updateSetMock.mock.calls[0][0];
     expect(patch.title).toBe("Corrected Title");
@@ -1625,10 +1628,19 @@ describe("admin genre edits — classification rules (genre system revision, 202
     expect(updateSetMock.mock.calls[0][0].subgenres).toEqual(["ambient-experimental", "industrial"]);
   });
 
+  it.each([
+    ["trance", "psytrance"],
+    ["psytrance", "trance"],
+  ] as const)("stores a main genre with its own subgenre on a Discovery Queue item, in either order: %s + %s", async (primary, secondary) => {
+    selectResults = [[{ id: "dq-1", status: "pending", overriddenFields: [], missingFields: [], predictedGenre: "house", predictedSecondaryGenre: null }]];
+    await updateDiscoveryItem("dq-1", { predictedGenre: primary, predictedSecondaryGenre: secondary });
+    expect(updateSetMock.mock.calls[0][0]).toMatchObject({ predictedGenre: primary, predictedSecondaryGenre: secondary });
+  });
+
   it("applies the same rules to a Discovery Queue genre edit", async () => {
     const pending = { id: "dq-1", status: "pending", overriddenFields: [] as string[], missingFields: [] as string[], predictedGenre: "trance", predictedSecondaryGenre: null };
     selectResults = [[{ ...pending }]];
-    await expect(updateDiscoveryItem("dq-1", { predictedSecondaryGenre: "psytrance" })).rejects.toThrow(/Psytrance already belongs to Trance/);
+    await expect(updateDiscoveryItem("dq-1", { predictedSecondaryGenre: "electronic-other" })).rejects.toThrow(/fallback/);
     selectResults = [[{ ...pending }]];
     await updateDiscoveryItem("dq-1", { predictedSecondaryGenre: "industrial" });
     expect(updateSetMock.mock.calls[0][0].predictedSecondaryGenre).toBe("industrial");

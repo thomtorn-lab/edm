@@ -1036,19 +1036,33 @@ describe("EventManager — genre system revision (2026-10-24): grouped genre opt
     expect(optionValues("Genre")).not.toContain("ambient-experimental");
   });
 
-  it("the secondary select offers only valid pairs: no own subgenre/parent, no Electronic / Other", () => {
+  it("the secondary select offers every genre except the primary itself and Electronic / Other", () => {
     openEditor({ primaryGenre: "techno", subgenres: ["techno"] });
-    const values = optionValues("Secondary genre (optional)");
-    expect(values).not.toContain("hard-techno");
-    expect(values).not.toContain("electronic-other");
-    expect(values).toContain("industrial");
-    expect(values).toContain("house");
+    const expected = optionValues("Genre").filter((g) => g !== "techno" && g !== "electronic-other");
+    expect(expected).toHaveLength(25);
+    expect(optionValues("Secondary genre (optional)")).toEqual(["", ...expected]);
+  });
+
+  it.each([
+    ["techno", "melodic-techno"],
+    ["melodic-techno", "techno"],
+  ])("a main genre and its own subgenre can be selected and saved in either order: %s + %s", async (primary, secondary) => {
+    openEditor({ primaryGenre: "house", subgenres: ["house"] });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
+    vi.stubGlobal("fetch", fetchMock);
+    fireEvent.change(screen.getByLabelText("Genre"), { target: { value: primary } });
+    expect(optionValues("Secondary genre (optional)")).toContain(secondary);
+    fireEvent.change(screen.getByLabelText("Secondary genre (optional)"), { target: { value: secondary } });
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const { patch } = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(patch).toMatchObject({ primaryGenre: primary, subgenres: [primary, secondary] });
   });
 
   it("two subgenres of the same main genre can be paired", () => {
     openEditor({ primaryGenre: "hard-techno", subgenres: ["hard-techno"] });
     expect(optionValues("Secondary genre (optional)")).toContain("hypnotic-techno");
-    expect(optionValues("Secondary genre (optional)")).not.toContain("techno");
   });
 
   it("Electronic / Other as primary offers no secondary genre at all", () => {
@@ -1057,9 +1071,9 @@ describe("EventManager — genre system revision (2026-10-24): grouped genre opt
   });
 
   it("an existing admin-locked invalid pair is shown as stored, with a warning — never silently changed", () => {
-    openEditor({ primaryGenre: "house", subgenres: ["house", "deep-house"] });
-    expect((screen.getByLabelText("Secondary genre (optional)") as HTMLSelectElement).value).toBe("deep-house");
-    expect(screen.getByText(/Deep House already belongs to House/)).toBeTruthy();
+    openEditor({ primaryGenre: "house", subgenres: ["house", "electronic-other"] });
+    expect((screen.getByLabelText("Secondary genre (optional)") as HTMLSelectElement).value).toBe("electronic-other");
+    expect(screen.getByText(/Electronic \/ Other is a fallback/)).toBeTruthy();
   });
 
   it("a stored legacy Ambient / Experimental genre is displayed as itself, marked legacy", () => {

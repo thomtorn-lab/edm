@@ -207,9 +207,8 @@ export function EventFieldEditorBottom(props: BottomProps) {
             <option value="">None</option>
             <LegacyGenreOption value={props.secondaryGenre ?? ""} />
             {/* Only genres that form a valid pair with the primary (taxonomy.ts
-                validateGenreTags): never the primary itself, never a main
-                genre with its own subgenre, never Electronic / Other in a
-                pair. With no primary chosen yet, every genre but the
+                validateGenreTags): never the primary itself, never
+                Electronic / Other in a pair. With no primary chosen yet, every genre but the
                 fallback is offered. */}
             {renderGenreOptions(
               (g) =>
@@ -288,7 +287,7 @@ function LegacyGenreOption({ value }: { value: string }) {
 
 /**
  * Explains why the current genre pair breaks the classification rules
- * (e.g. an existing admin-locked "House + Deep House"). Informational only:
+ * (e.g. an existing admin-locked "House + Electronic / Other"). Informational only:
  * the stored value is kept until an admin changes a genre field, and only
  * a changed genre field is validated on save.
  */
