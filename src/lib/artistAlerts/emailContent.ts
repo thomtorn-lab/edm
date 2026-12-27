@@ -1,11 +1,13 @@
 import { formatRowDateLabel, formatTimeLabel } from "../format";
+import { EMAIL_SIGNATURE_COLUMN_HTML, EMAIL_SIGNATURE_HTML } from "../emailSignature";
 import { SITE_URL } from "../siteUrl";
 import { ARTIST_ALERTS_CONSENT_PURPOSE } from "./config";
 
 /**
  * Artist Alerts email bodies. Plain and short on purpose: the email names
  * the artist, the event, date and venue, and links to the event page — the
- * site, not the email, is where the event is shown. No images, no tracking.
+ * site, not the email, is where the event is shown. No images
+ * except the shared signature, no tracking.
  */
 
 export function manageUrl(token: string): string {
@@ -90,6 +92,7 @@ export function buildAlertEmail(input: { events: AlertEmailEvent[]; manageToken:
       <a href="${escapeHtml(manageUrl(manageToken))}" style="color:#999999;">Unsubscribe</a>
     </td></tr>
   </table>
+  ${EMAIL_SIGNATURE_COLUMN_HTML}
 </body>
 </html>`;
 
@@ -114,6 +117,7 @@ export function buildConfirmEmail(input: { confirmToken: string; artistNames: st
 ${names ? `<p>Artists: ${escapeHtml(names)}</p>` : ""}
 <p><a href="${escapeHtml(url)}">Confirm your artist alerts</a></p>
 <p style="color:#666;font-size:12px;">If you didn't request this, ignore this email — nothing happens unless you confirm.</p>
+${EMAIL_SIGNATURE_HTML}
 </body></html>`;
   return { subject: "Confirm your Electronic CPH artist alerts", html, text };
 }
@@ -160,6 +164,7 @@ export function buildManageLinkEmail(input: { manageToken: string; picks?: Manag
 <p>${escapeHtml(lead)}</p>
 <p><a href="${escapeHtml(url)}">Manage your artist alerts</a></p>
 <p style="color:#666;font-size:12px;">If you didn't ask for this, you can ignore this email.</p>
+${EMAIL_SIGNATURE_HTML}
 </body></html>`;
   return { subject: "Your Electronic CPH artist alerts", html, text };
 }
@@ -175,6 +180,7 @@ export function buildRequestResultEmail(input: { artistName: string; approved: b
   const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
 ${body.filter(Boolean).map((l) => `<p>${escapeHtml(l)}</p>`).join("\n")}
 <p><a href="${escapeHtml(url)}">Manage your artist alerts</a></p>
+${EMAIL_SIGNATURE_HTML}
 </body></html>`;
   return { subject, html, text };
 }
@@ -196,6 +202,7 @@ ${intro.map((l) => `<p>${escapeHtml(l)}</p>`).join("\n")}
 <p><a href="${escapeHtml(url)}">Manage your artist alerts</a></p>
 <p>${escapeHtml(contact)}</p>
 <p>Best regards,<br>ElectronicCPH</p>
+${EMAIL_SIGNATURE_HTML}
 </body></html>`;
   return { subject: `We couldn't add ${name}`, html, text };
 }
