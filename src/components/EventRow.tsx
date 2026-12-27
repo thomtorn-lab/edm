@@ -165,6 +165,12 @@ export default function EventRow({
     event.artists.length > 0 && !lineupDuplicatesTitle(title, event.artists)
       ? lineupEntries.map((a) => formatLineupEntry(a)).join(" / ")
       : "";
+  // Desktop spacing without a visible lineup (2026-12-27): the venue line then
+  // follows the title at the lineup's own optical distance (3px margin: the
+  // 12px venue text sits higher in its line box than the 14px lineup). The
+  // 19.33px VIDEO/AUDIO badge is taller than the 16px text line, so it is
+  // pulled up by half the difference instead of pushing the venue down.
+  const mediaBadgeOffset = lineup ? "" : "sm:-mt-[1.67px]";
   // Single source of truth for this row's own event-detail URL (mobile/video
   // affordance polish, 2026-09-26) — reused by both the title link and the
   // VIDEO badge link below, so there is only ever one place that constructs
@@ -340,7 +346,7 @@ export default function EventRow({
               {lineup}
             </p>
           )}
-          <div className="contents text-xs sm:mt-1 sm:flex sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1">
+          <div className={`contents text-xs sm:flex sm:flex-wrap sm:gap-x-2 sm:gap-y-1 ${lineup ? "sm:mt-1 sm:items-center" : "sm:mt-[3px] sm:items-start"}`}>
             {/* Venue (+ sub-venue): first item of the mobile bottom section
                 under the divider — pin, name, sub-venue as one unit (min-w-0
                 lets a very long name wrap inside it rather than overflow).
@@ -410,7 +416,7 @@ export default function EventRow({
                   <Link
                     href={`${eventHref}#video`}
                     aria-label={`Go to artist preview video for ${displayTitle}`}
-                    className={`${TAP_AREA} inline-flex items-center gap-1 rounded-full border border-border-strong px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-tertiary transition-colors hover:border-accent-dim hover:text-text-primary focus-visible:border-accent-dim focus-visible:text-text-primary order-1 sm:order-none`}
+                    className={`${TAP_AREA} inline-flex items-center gap-1 rounded-full border border-border-strong px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-tertiary transition-colors hover:border-accent-dim hover:text-text-primary focus-visible:border-accent-dim focus-visible:text-text-primary order-1 sm:order-none ${mediaBadgeOffset}`}
                   >
                     <span aria-hidden="true" className="text-accent">▶</span>
                     Video
@@ -437,7 +443,7 @@ export default function EventRow({
                   <Link
                     href={`${eventHref}#soundcloud`}
                     aria-label={`Go to audio links for ${displayTitle}`}
-                    className={`${TAP_AREA} inline-flex items-center gap-1 rounded-full border border-border-strong px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-tertiary transition-colors hover:border-accent-dim hover:text-text-primary focus-visible:border-accent-dim focus-visible:text-text-primary order-1 sm:order-none`}
+                    className={`${TAP_AREA} inline-flex items-center gap-1 rounded-full border border-border-strong px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-tertiary transition-colors hover:border-accent-dim hover:text-text-primary focus-visible:border-accent-dim focus-visible:text-text-primary order-1 sm:order-none ${mediaBadgeOffset}`}
                   >
                     <span aria-hidden="true" className="text-accent">♫</span>
                     Audio
@@ -447,7 +453,7 @@ export default function EventRow({
                     <Link
                       href={`${eventHref}#soundcloud`}
                       aria-label={`Go to audio links for ${displayTitle}`}
-                      className={`${TAP_AREA} inline-flex items-center gap-1 rounded-full border border-border-strong px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-tertiary transition-colors hover:border-accent-dim hover:text-text-primary focus-visible:border-accent-dim focus-visible:text-text-primary order-1 sm:order-none`}
+                      className={`${TAP_AREA} inline-flex items-center gap-1 rounded-full border border-border-strong px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-tertiary transition-colors hover:border-accent-dim hover:text-text-primary focus-visible:border-accent-dim focus-visible:text-text-primary order-1 sm:order-none ${mediaBadgeOffset}`}
                     >
                       <span aria-hidden="true" className="text-accent">♫</span>
                       Audio

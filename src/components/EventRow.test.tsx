@@ -1089,6 +1089,26 @@ describe("EventRow — lineup with a discreet LINEUP text label (2026-11-12)", (
     expect(screen.queryByText("Lineup:")).toBeNull();
   });
 
+  it("desktop: tightens the title-to-venue gap only when no lineup is shown (2026-12-27)", () => {
+    const metadataClasses = (overrides: Parameters<typeof makeEvent>[0]) => {
+      const { container } = render(<EventRow event={{ ...makeEvent(overrides), hasAudioLinks: true }} />);
+      const badge = container.querySelector('li > div:first-child a[href$="#soundcloud"]')!;
+      const row = badge.closest("div")!;
+      const result = { row: cls(row), badge: cls(badge) };
+      cleanup();
+      return result;
+    };
+    const withLineup = metadataClasses(SHOWCASE);
+    expect(withLineup.row).toEqual(expect.arrayContaining(["sm:mt-1", "sm:items-center"]));
+    expect(withLineup.badge).not.toContain("sm:-mt-[1.67px]");
+    for (const overrides of [{ title: "Blikfang", artists: ["Blikfang"] }, { title: "Open Decks", artists: [] }]) {
+      const without = metadataClasses(overrides);
+      expect(without.row).toEqual(expect.arrayContaining(["sm:mt-[3px]", "sm:items-start"]));
+      expect(without.row).not.toContain("sm:mt-1");
+      expect(without.badge).toContain("sm:-mt-[1.67px]");
+    }
+  });
+
   it("keeps the lineup, in its official spelling, when one artist is missing from the title", () => {
     render(<EventRow event={makeEvent({ title: "QWENTY", artists: ["QWENTY b2b OOOPS", "avoN"] })} />);
     expect(screen.getByText("QWENTY b2b OOOPS / avoN", { exact: false })).toBeTruthy();
