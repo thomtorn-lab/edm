@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { mergeDiscoveryItem } from "@/db/writes";
+import { adminDenied } from "@/lib/adminAuth/guard";
 
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const denied = await adminDenied(request);
+  if (denied) return denied;
   const { id } = await context.params;
   const body = await request.json().catch(() => ({}));
   const targetEventId = typeof body?.targetEventId === "string" ? body.targetEventId : null;

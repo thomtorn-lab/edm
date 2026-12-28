@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { updateDiscoveryItem } from "@/db/writes";
 import { isValidHttpUrl } from "@/lib/urlValidation";
 import { HVADERPAA_OFFICIAL_URL_ERROR, isHvaderpaaUrl } from "@/lib/officialUrlPolicy";
+import { adminDenied } from "@/lib/adminAuth/guard";
 
 /**
  * URL-shaped fields validated on this route (admin + public link integrity,
@@ -16,6 +17,8 @@ const URL_FIELDS = ["probableTicketUrl", "probableOfficialEventUrl", "probableRe
 
 /** Lets an admin fill in fields extraction couldn't determine (date, venue, lineup, official/ticket URL) before publishing. */
 export async function PATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const denied = await adminDenied(request);
+  if (denied) return denied;
   const { id } = await context.params;
   const body = await request.json().catch(() => null);
   const patch = body?.patch;

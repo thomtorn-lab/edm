@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { publishDiscoveryItem } from "@/db/writes";
 import { reconcileArtistsSoon } from "@/lib/artistAlerts/trigger";
+import { adminDenied } from "@/lib/adminAuth/guard";
 
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const denied = await adminDenied(request);
+  if (denied) return denied;
   const { id } = await context.params;
   const body = await request.json().catch(() => ({}));
   const venueId = typeof body?.venueId === "string" ? body.venueId : null;

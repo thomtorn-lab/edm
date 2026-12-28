@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { adminOverrideSourceCancellation } from "@/db/writes";
+import { adminDenied } from "@/lib/adminAuth/guard";
 
 /**
  * Explicit admin override of an active TRUSTED source cancellation
@@ -10,7 +11,9 @@ import { adminOverrideSourceCancellation } from "@/db/writes";
  * that decision against the source's own signal re-firing on the next sync
  * (see adminOverrideSourceCancellation's own doc comment).
  */
-export async function POST(_request: Request, context: { params: Promise<{ id: string }> }) {
+export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+  const denied = await adminDenied(request);
+  if (denied) return denied;
   const { id } = await context.params;
   try {
     await adminOverrideSourceCancellation(id);

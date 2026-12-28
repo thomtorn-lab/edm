@@ -4,6 +4,7 @@ import { isEditableEventField } from "@/lib/override";
 import { isValidHttpUrl } from "@/lib/urlValidation";
 import { HVADERPAA_OFFICIAL_URL_ERROR, isHvaderpaaUrl } from "@/lib/officialUrlPolicy";
 import { reconcileArtistsSoon } from "@/lib/artistAlerts/trigger";
+import { adminDenied } from "@/lib/adminAuth/guard";
 
 /**
  * URL-shaped fields validated on this route (event-level link editing,
@@ -20,6 +21,8 @@ const URL_FIELDS = ["officialEventUrl", "ticketUrl", "residentAdvisorUrl", "face
  * overridden (src/lib/override.ts) so a later sync can never revert it.
  */
 export async function PATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const denied = await adminDenied(request);
+  if (denied) return denied;
   const { id } = await context.params;
   const body = await request.json().catch(() => null);
   const patch = body?.patch;
