@@ -38,6 +38,24 @@ const NBSP_CHAR_RE = /[  ]/g;
 // with no visible trace at all (zero-width space/joiner/non-joiner, BOM).
 const ZERO_WIDTH_RE = /[​-‍﻿]/g;
 
+// HTML that only becomes visible once entities are decoded ("&lt;br&gt;",
+// "&lt;/script&gt;"). Unlike the raw-markup pass, "<" here may be ordinary text
+// a source escaped correctly ("I &lt;3 techno", "&lt;Artist&gt;"), so only real
+// rich-text and script tags count (not word-like ones such as <video>), and
+// only as an actual tag: bare/closing, or with an
+// attribute ("<a night with X>" stays). Tidies text; the protection against
+// injection is escaping at output (serializeJsonLd in src/lib/jsonld.ts).
+const DECODED_TAG_NAMES = "script|style|iframe|svg|img|p|br|hr|div|span|a|b|i|u|s|em|strong|small|ul|ol|li|h[1-6]|blockquote";
+const DECODED_TAG_RE = new RegExp(`</?(?:${DECODED_TAG_NAMES})(?:\\s*/?>|[\\s/][^<>=]*=[^<>]*>)`, "gi");
+
+/** Removes HTML tags revealed by entity-decoding; same line-break rules as the raw-markup pass. */
+function stripDecodedTags(text: string): string {
+  if (!text.includes("<")) return text;
+  return text
+    .replace(/<(script|style)(?:\s[^<>]*)?>[\s\S]*?<\/\1\s*>/gi, "")
+    .replace(DECODED_TAG_RE, (tag) => (/^<(?:br\b|\/(?:p|div|li|h[1-6])\b)/i.test(tag) ? "\n" : ""));
+}
+
 /**
  * The one generalized, safe plain-text normalizer for adapter-extracted
  * text (generalized event description/text normalization work package,
@@ -81,7 +99,7 @@ export function normalizeExtractedText(
     .replace(/<br\b[^>]*>/gi, "\n")
     .replace(/<\/(p|div|li|h[1-6])>/gi, "\n")
     .replace(/<[^>]+>/g, "");
-  out = decodeHtmlEntities(out);
+  out = stripDecodedTags(decodeHtmlEntities(out));
   out = out.normalize("NFC");
   out = out
     .replace(/\u2029/g, "\n\n") // Unicode paragraph separator -> blank line

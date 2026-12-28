@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildEventJsonLd } from "./jsonld";
+import { buildEventJsonLd, serializeJsonLd } from "./jsonld";
 import type { EventWithVenue } from "./queries";
 import type { GenreSlug } from "./taxonomy";
 
@@ -110,5 +110,27 @@ describe("buildEventJsonLd — price", () => {
     expect(price("Techno all night", 0)).toBe(0);
     expect(price("Techno all night", 120)).toBe(120);
     expect(price("Door: 120 DKK", 0)).toBeUndefined();
+  });
+});
+
+describe("serializeJsonLd", () => {
+  const url = "https://electroniccph.com/events/test-event";
+
+  it("never lets event text end or open a script block", () => {
+    const evil = '</script><script>alert(1)</script><!-- <SCRIPT';
+    const data = buildEventJsonLd(
+      event({ title: evil, description: evil, artists: [evil], venue: { ...VENUE, name: evil } as EventWithVenue["venue"] }),
+      url,
+    );
+    const out = serializeJsonLd(data);
+    expect(out).not.toContain("<");
+    // Same data once parsed.
+    expect(JSON.parse(out)).toEqual(JSON.parse(JSON.stringify(data)));
+    expect(JSON.parse(out).name).toBe(evil);
+  });
+
+  it("is byte-identical to JSON.stringify for ordinary text", () => {
+    const data = buildEventJsonLd(event({ title: "Ørsted & Æther > “Rave” 'n' Bass", description: "Line 1\n\nLine 2 — 14'e" }), url);
+    expect(serializeJsonLd(data)).toBe(JSON.stringify(data));
   });
 });

@@ -6,7 +6,7 @@ import { formatFullDateLabel, formatFullDateRangeLabel, formatTimeLabel } from "
 import { displayGenres, genreLabelPagePath } from "@/lib/taxonomy";
 import { getExternalLinks } from "@/lib/links";
 import { cleanEventTitle, formatArtistName, formatLineupEntry, lineupDuplicatesTitle, subVenueLabel } from "@/lib/eventPresentation";
-import { buildEventJsonLd } from "@/lib/jsonld";
+import { buildEventJsonLd, serializeJsonLd } from "@/lib/jsonld";
 import { SITE_URL } from "@/lib/siteUrl";
 import { buildEventSeoDescription, buildEventSeoTitle } from "@/lib/seoMetadata";
 import { buildEventShareDescription, buildShareMetadata, shareImageForEvent, SITE_NAME } from "@/lib/shareMetadata";
@@ -128,7 +128,7 @@ export default async function EventDetailPage({ params }: PageProps<"/events/[sl
     <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-12">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
 
       <BackToEventsLink

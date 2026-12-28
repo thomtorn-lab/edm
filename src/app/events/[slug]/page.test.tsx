@@ -526,6 +526,14 @@ describe("Event detail page — graceful degradation for sparse/missing metadata
     expect(jsonLd.description).toBe("En rigtig beskrivelse af aftenen.");
   });
 
+  it("keeps markup in event text inside the JSON-LD block instead of closing it", async () => {
+    const description = "Techno all night </script><script>alert(1)</script>";
+    await renderPage(makeEvent({ description, aboutKind: "about" }));
+    const block = document.querySelector('script[type="application/ld+json"]')!;
+    expect(block.innerHTML).not.toContain("<");
+    expect(JSON.parse(block.textContent!).description).toBe(description);
+  });
+
   it("structures the About text: section headings, separate paragraphs and labelled links, never raw markup", async () => {
     await renderPage(
       makeEvent({
