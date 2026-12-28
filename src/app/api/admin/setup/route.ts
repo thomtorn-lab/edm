@@ -5,7 +5,7 @@ import { createAdminAccount } from "@/lib/adminAuth/setup";
 
 /**
  * One-time creation of the admin account. There is no session yet, so this
- * is the one admin route that relies on the existing admin credentials —
+ * is the one admin route that relies on the setup credentials (ADMIN_USERNAME/ADMIN_PASSWORD) —
  * checked here as well, not only in src/proxy.ts. Once the account exists it
  * always answers 409; two-factor is then set up on the login page.
  */

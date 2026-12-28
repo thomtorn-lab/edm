@@ -6,8 +6,8 @@ import { sendRequestResultEmails } from "@/lib/artistAlerts/notify";
 import { adminDenied } from "@/lib/adminAuth/guard";
 
 /**
- * Admin review actions for Artist Alerts (behind /api/admin Basic Auth in
- * src/proxy.ts): confirm/reject an appearance in review, and approve, link
+ * Admin review actions for Artist Alerts (behind the admin login,
+ * adminDenied): confirm/reject an appearance in review, and approve, link
  * or reject a requested artist. Approving, linking or rejecting a request
  * emails each confirmed requester once (allowlist only in test mode).
  */
