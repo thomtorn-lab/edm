@@ -238,3 +238,44 @@ describe("createGravityAdapter (end-to-end, mocked fetch over the real fixtures)
     await expect(adapter.fetchCandidates()).rejects.toThrow();
   });
 });
+
+/**
+ * Captured 2026-12-28, when the source had returned "0 events parsed" since
+ * 19 December: the homepage still parsed, but every detail page now writes
+ * its JSON-LD with escaped slashes ("https:\/\/schema.org"). Real pages; only
+ * an e-mail address in a plugin's settings has been replaced.
+ */
+describe("December 2026 pages (JSON-LD with escaped slashes)", () => {
+  const read = (name: string) => readFileSync(path.join(FIXTURES_DIR, `gravity-${name}.html`), "utf-8");
+  const home = read("home-2026-12");
+  const pages: Record<string, string> = { ARTBAT: read("artbat"), "BORIS BREJCHA": read("boris-brejcha"), "HOLY PRIEST": read("holy-priest") };
+  const entries = parseGravityHomeHtml(home);
+
+  it("returns every event on the homepage, with times and venue", async () => {
+    expect(entries.map((e) => e.title).sort()).toEqual(Object.keys(pages));
+    const byUrl = new Map(entries.map((e) => [e.detailUrl, pages[e.title]]));
+    const fetchImpl = async (url: string) => new Response(url === GRAVITY_BASE_URL ? home : byUrl.get(url), { status: 200 });
+    const results = await createGravityAdapter(fetchImpl as unknown as typeof fetch, 0, 0).fetchCandidates();
+    expect(
+      results.map((r) => [r.title, r.startDatetime, r.endDatetime, r.venueName, r.genreHint]).sort((a, b) => a[0]!.localeCompare(b[0]!)),
+    ).toEqual([
+      ["ARTBAT", "2027-03-20T19:00:00.000Z", "2027-03-21T03:00:00.000Z", "TAP1 Copenhagen", "techno"],
+      ["BORIS BREJCHA", "2027-05-05T18:00:00.000Z", "2027-05-06T02:00:00.000Z", "TAP1 Copenhagen", "electronic-other"],
+      ["HOLY PRIEST", "2027-05-07T18:00:00.000Z", "2027-05-08T02:00:00.000Z", "TAP1 Copenhagen", "hard-techno"],
+    ]);
+  });
+
+  it("resolves the venue to TAP1 without any change to the venue registry", () => {
+    expect(pages["HOLY PRIEST"]).toContain('"name":"TAP 1');
+    for (const entry of entries) {
+      const candidate = parseGravityEventDetailHtml(pages[entry.title], entry);
+      expect(resolveVenue(candidate.venueName!, VENUES)?.venue.id, entry.title).toBe("v-tap1");
+    }
+  });
+
+  it("leaves any other venue name as written, so it is reviewed rather than assumed to be TAP1", () => {
+    const entry = entries.find((e) => e.title === "HOLY PRIEST")!;
+    const moved = pages["HOLY PRIEST"].replace(/"name":"TAP 1[^"]*"/, '"name":"Another Hall"');
+    expect(parseGravityEventDetailHtml(moved, entry).venueName).toBe("Another Hall");
+  });
+});

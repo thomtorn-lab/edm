@@ -103,8 +103,10 @@ interface GravityJsonLd {
 }
 
 function extractGravityJsonLd(html: string): GravityJsonLd | null {
+  // The URL's slashes may be JSON-escaped ("https:\/\/schema.org"): the pages
+  // published from December 2026 are, CamelPhat's was not. Same value once parsed.
   const match = html.match(
-    /<script type="application\/ld\+json">(\{"@context":"https:\/\/schema\.org","@type":"MusicEvent".*?)<\/script>/,
+    /<script type="application\/ld\+json"[^>]*>\s*(\{"@context":"https:(?:\\?\/){2}schema\.org","@type":"MusicEvent".*?)<\/script>/,
   );
   if (!match) return null;
   try {
@@ -114,6 +116,16 @@ function extractGravityJsonLd(html: string): GravityJsonLd | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Gravity writes the one venue it uses several ways. "TAP 1 · COPENHAGEN"
+ * (Holy Priest, December 2026) is brought to the "TAP1 Copenhagen" its other
+ * pages use, which the venue registry already knows. Any other name is
+ * returned as written.
+ */
+function normalizeGravityVenueName(name: string): string {
+  return /^TAP\s*1\s*·\s*Copenhagen$/i.test(name) ? "TAP1 Copenhagen" : name;
 }
 
 /** Fields common to both extraction paths, assembled into a RawCandidateEvent by parseGravityEventDetailHtml. */
@@ -194,7 +206,7 @@ function tryJsonLdFields(html: string): GravityCoreFields | null {
   const startDatetime = new Date(jsonLd.startDate).toISOString();
   const endDatetime = jsonLd.endDate && !Number.isNaN(Date.parse(jsonLd.endDate)) ? new Date(jsonLd.endDate).toISOString() : null;
 
-  const venueName = jsonLd.location?.name ? decodeHtmlEntities(jsonLd.location.name).trim() : null;
+  const venueName = jsonLd.location?.name ? normalizeGravityVenueName(decodeHtmlEntities(jsonLd.location.name).trim()) : null;
   if (!venueName) return null;
 
   const fullDescriptionText = jsonLd.description ? decodeHtmlEntities(jsonLd.description).trim() : "";
