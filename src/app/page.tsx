@@ -58,9 +58,8 @@ export default async function HomePage() {
     <div>
       {/* Artist Alerts entry point: homepage only, whenever /artists takes signups. */}
       {artistAlerts && <ArtistAlertsBanner />}
-      {/* With the banner, the space above the headline's capitals equals the
-          space between the banner and the divider (12px, 16px from sm); the
-          headline's own line box adds about 2px. */}
+      {/* With the banner, this padding adds to the banner's own bottom
+          padding: 23px from banner to headline, 31px from sm. */}
       <div className={`mx-auto max-w-6xl px-4 pb-2 sm:px-6 ${artistAlerts ? "pt-2.5 sm:pt-3.5" : "pt-4 sm:pt-8"}`}>
         <h1 className="font-display text-2xl font-extrabold uppercase leading-none tracking-tight text-text-primary sm:text-[2rem]">
           Electronic music in Copenhagen

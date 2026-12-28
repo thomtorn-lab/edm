@@ -16,10 +16,10 @@ describe("ArtistAlertsBanner", () => {
     expect(container.querySelector("button")).toBeNull();
   });
 
-  it("keeps the desktop layout (md+) exactly as before: label, explanation, FIND ARTISTS → at the right", () => {
+  it("keeps the desktop layout (md+): label, explanation, FIND ARTISTS → at the right", () => {
     const { container } = render(<ArtistAlertsBanner />);
     const desktop = container.querySelector("a > span.md\\:flex") as HTMLElement;
-    expect(desktop.className.split(/\s+/)).toEqual(expect.arrayContaining(["hidden", "md:flex", "md:min-h-[50px]", "md:py-0"]));
+    expect(desktop.className.split(/\s+/)).toEqual(expect.arrayContaining(["hidden", "md:flex", "md:min-h-[42px]", "md:py-0"]));
     expect(desktop.textContent).toBe("Artist AlertsFind artists Get email alerts for new events with artists you follow.");
   });
 
@@ -35,6 +35,14 @@ describe("ArtistAlertsBanner", () => {
     expect(arrow.getAttribute("aria-hidden")).toBe("true");
   });
 
+  it("is 36px high on mobile and 44px from sm, its two 1px lines included (2026-12-28)", () => {
+    const { container } = render(<ArtistAlertsBanner />);
+    const mobile = container.querySelector("a > span.md\\:hidden") as HTMLElement;
+    const desktop = container.querySelector("a > span.md\\:flex") as HTMLElement;
+    expect(mobile.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-h-[34px]", "sm:min-h-[42px]", "items-center"]));
+    expect(desktop.className.split(/\s+/)).toEqual(expect.arrayContaining(["md:min-h-[42px]", "items-center"]));
+  });
+
   it("sets the label in the navigation's font, semibold, not the logo's display font (2026-12-28)", () => {
     render(<ArtistAlertsBanner />);
     const labels = screen.getAllByText("Artist Alerts");
@@ -46,10 +54,10 @@ describe("ArtistAlertsBanner", () => {
     }
   });
 
-  it("keeps its own top and bottom border, with the header divider below it (2026-12-25)", () => {
+  it("keeps its own top and bottom border, with no divider below it (2026-12-28)", () => {
     const { container } = render(<ArtistAlertsBanner />);
     const wrapper = container.querySelector("[data-header-banner]") as HTMLElement;
-    expect(wrapper.className.split(/\s+/)).toEqual(expect.arrayContaining(["border-b", "border-border", "pb-3"]));
+    expect(wrapper.className).not.toMatch(/\bborder/);
     const classes = wrapper.querySelector("a")!.className.split(/\s+/);
     expect(classes).toContain("border-y");
     expect(classes).not.toContain("border");
