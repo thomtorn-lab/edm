@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const adminClearRescheduledStatusMock = vi.fn().mockResolvedValue(undefined);
 
+// Access control is covered in src/lib/adminAuth; here the caller is an admin.
+vi.mock("@/lib/adminAuth/guard", () => ({ adminDenied: async () => null }));
 vi.mock("@/db/writes", () => ({
   adminClearRescheduledStatus: (...args: unknown[]) => adminClearRescheduledStatusMock(...args),
 }));

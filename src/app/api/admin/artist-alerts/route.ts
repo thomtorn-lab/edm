@@ -3,6 +3,7 @@ import { decideAppearance } from "@/db/artistAppearances";
 import { resolveRequestedArtist_admin, type ResolvedRequest } from "@/db/artistAlerts";
 import { artistAlertsMode } from "@/lib/artistAlerts/config";
 import { sendRequestResultEmails } from "@/lib/artistAlerts/notify";
+import { adminDenied } from "@/lib/adminAuth/guard";
 
 /**
  * Admin review actions for Artist Alerts (behind /api/admin Basic Auth in
@@ -11,6 +12,8 @@ import { sendRequestResultEmails } from "@/lib/artistAlerts/notify";
  * emails each confirmed requester once (allowlist only in test mode).
  */
 export async function POST(request: NextRequest) {
+  const denied = await adminDenied(request);
+  if (denied) return denied;
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body.action !== "string") return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   const str = (v: unknown) => (typeof v === "string" && v.length > 0 && v.length < 300 ? v : null);

@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { ignoreDiscoveryItem } from "@/db/writes";
+import { adminDenied } from "@/lib/adminAuth/guard";
 
-export async function POST(_request: Request, context: { params: Promise<{ id: string }> }) {
+export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+  const denied = await adminDenied(request);
+  if (denied) return denied;
   const { id } = await context.params;
   try {
     await ignoreDiscoveryItem(id);

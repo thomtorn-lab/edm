@@ -7,6 +7,9 @@ import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { YoutubeVideoDetails } from "@/lib/enrichment/youtubeClient";
 
+// Access control is covered in src/lib/adminAuth; here the caller is an admin.
+vi.mock("@/lib/adminAuth/guard", () => ({ adminDenied: async () => null }));
+
 /**
  * The 30-day rule and per-video rejection against a REAL, disposable
  * PostgreSQL built from this repository's migrations (same harness as

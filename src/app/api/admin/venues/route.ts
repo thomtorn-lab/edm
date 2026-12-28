@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createVenue, VenueNeedsConfirmationError } from "@/db/writes";
+import { adminDenied } from "@/lib/adminAuth/guard";
 
 /**
  * Admin-only venue creation (source onboarding follow-up). Human-gated: this
@@ -7,6 +8,8 @@ import { createVenue, VenueNeedsConfirmationError } from "@/db/writes";
  * sync/ingestion path — no automated code creates a venue row.
  */
 export async function POST(request: NextRequest) {
+  const denied = await adminDenied(request);
+  if (denied) return denied;
   const body = await request.json().catch(() => ({}));
   const name = typeof body?.name === "string" ? body.name.trim() : "";
   const address = typeof body?.address === "string" ? body.address.trim() : "";

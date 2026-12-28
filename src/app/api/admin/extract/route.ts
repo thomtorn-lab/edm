@@ -11,6 +11,7 @@ import { findBestDuplicateMatch } from "@/lib/dedup";
 import { isResidentAdvisorUrl } from "@/lib/links";
 import type { RawCandidateEvent } from "@/lib/adapters/types";
 import { reconcileArtistsSoon } from "@/lib/artistAlerts/trigger";
+import { adminDenied } from "@/lib/adminAuth/guard";
 
 /**
  * Best-effort metadata extraction for the "Add event from URL" admin tool
@@ -36,6 +37,8 @@ function extractTitleTag(html: string): string | null {
 }
 
 export async function POST(request: NextRequest) {
+  const denied = await adminDenied(request);
+  if (denied) return denied;
   const body = await request.json().catch(() => null);
   const url = typeof body?.url === "string" ? body.url.trim() : "";
 

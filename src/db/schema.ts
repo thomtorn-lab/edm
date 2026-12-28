@@ -862,3 +862,6 @@ export const alertEmails = pgTable("alert_emails", {
   sentAt: timestamp("sent_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Admin login tables, in their own Postgres schema (Better Auth). */
+export * from "./adminAuthSchema";

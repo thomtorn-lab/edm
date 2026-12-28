@@ -13,6 +13,8 @@ const setEventYoutubeVideo = vi.fn();
 const hideEventYoutubeVideo = vi.fn();
 const resetEventYoutubeToAuto = vi.fn();
 
+// Access control is covered in src/lib/adminAuth; here the caller is an admin.
+vi.mock("@/lib/adminAuth/guard", () => ({ adminDenied: async () => null }));
 vi.mock("@/db/eventYoutubeAdmin", async () => {
   class EventYoutubeAdminError extends Error {
     constructor(

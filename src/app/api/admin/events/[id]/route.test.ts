@@ -11,6 +11,8 @@ import { NextRequest } from "next/server";
 
 const applyAdminEventEditMock = vi.fn().mockResolvedValue(undefined);
 
+// Access control is covered in src/lib/adminAuth; here the caller is an admin.
+vi.mock("@/lib/adminAuth/guard", () => ({ adminDenied: async () => null }));
 vi.mock("@/db/writes", () => ({
   applyAdminEventEdit: (...args: unknown[]) => applyAdminEventEditMock(...args),
 }));

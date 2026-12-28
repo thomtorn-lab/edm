@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { adminClearRescheduledStatus } from "@/db/writes";
+import { adminDenied } from "@/lib/adminAuth/guard";
 
 /**
  * Clears an incorrect/outdated "Rescheduled" status (rescheduled-status
@@ -11,7 +12,9 @@ import { adminClearRescheduledStatus } from "@/db/writes";
  * own doc comment), the same "dedicated route, not the generic editor"
  * pattern as /override-cancellation.
  */
-export async function POST(_request: Request, context: { params: Promise<{ id: string }> }) {
+export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+  const denied = await adminDenied(request);
+  if (denied) return denied;
   const { id } = await context.params;
   try {
     await adminClearRescheduledStatus(id);

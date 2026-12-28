@@ -21,6 +21,8 @@ const createVenueMock = vi.fn();
 // shape) keeps this test independent of any database or environment config.
 // Defined inside the factory since vi.mock is hoisted above module-level
 // declarations.
+// Access control is covered in src/lib/adminAuth; here the caller is an admin.
+vi.mock("@/lib/adminAuth/guard", () => ({ adminDenied: async () => null }));
 vi.mock("@/db/writes", () => {
   class VenueNeedsConfirmationError extends Error {
     constructor(message: string) {
