@@ -177,7 +177,7 @@ src/db/
   verifyProductionBootstrap.ts          `npm run db:verify-bootstrap` — proves empty DB -> migrate
                                          -> production bootstrap -> real sync end to end
 src/app/api/sync/[source]/route.ts      Scheduling entry point, `x-sync-token`-protected
-src/proxy.ts                             Outer HTTP Basic Auth gate for /admin + /api/admin/*
+src/proxy.ts                             HTTP Basic Auth on creating the admin account only
 src/db/inspectSource.ts                  Permanent read-only source diagnostics (see
                                           SOURCE_ONBOARDING.md), wrapped by inspect-source.yml
 scripts/scaffold-source.mjs              New-source adapter/test/workflow scaffold generator
@@ -356,7 +356,7 @@ own scheduled runs proved too unreliable (Artist Alerts ran ~4 times a day inste
   the deployed app. Both are one-time setup after deploying — see the comment at the top of the
   workflow file. `sync-culture-box.yml` reuses these same three repository-level secrets/variable
   (`SYNC_BASE_URL`, `SYNC_TRIGGER_TOKEN`, `VERCEL_AUTOMATION_BYPASS_SECRET`) rather than needing
-  its own. `ADMIN_USERNAME`/`ADMIN_PASSWORD` (below) are separate and only gate the admin.
+  its own. `ADMIN_USERNAME`/`ADMIN_PASSWORD` (below) are separate: setup credentials for the admin account.
 - **Concurrent runs**: two layers. Each workflow's own `concurrency:` group (`sync-hangaren` /
   `sync-culture-box`) serializes overlapping *GitHub Actions* runs of that one workflow. The real
   guarantee is inside the app: `runSourceSync` (`src/db/sync.ts`) takes a Postgres advisory lock
@@ -384,8 +384,8 @@ management (`src/lib/adminAuth/`).
   `auth.ts` does. Remove it once a Better Auth release we run rejects used codes.
 - **Attempt limits**: 5 password attempts per address per 15 minutes; two-factor locks for 15
   minutes after 10 wrong codes.
-- **HTTP Basic Auth** (`ADMIN_USERNAME`/`ADMIN_PASSWORD`, `src/proxy.ts`) is still in front of all of
-  it as an outer layer, and is required to create the account.
+- **Setup credentials** (`ADMIN_USERNAME`/`ADMIN_PASSWORD`, HTTP Basic Auth in `src/proxy.ts`) are
+  asked for only when creating the account, so nobody else can claim it after a reset. Keep them set.
 
 First run: set `BETTER_AUTH_SECRET`, deploy, open `/admin`, create the account, add it to an
 authenticator app and save the backup codes. Without the secret the admin is closed; the public site

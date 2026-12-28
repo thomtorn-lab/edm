@@ -4,7 +4,7 @@ import { ADMIN_SESSION_SECONDS, ADMIN_USER_ID, adminOrigin, getAdminAuth, isAdmi
 
 /**
  * Server-side access control for the admin: called by every admin page and
- * every /api/admin route, next to the data, not only in src/proxy.ts.
+ * every /api/admin route, next to the data.
  */
 
 type SessionState = "none" | "password-only" | "verified";

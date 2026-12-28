@@ -76,7 +76,7 @@ export default function AdminLogin({ firstRun, passwordMinLength }: { firstRun: 
       <form onSubmit={submit(setup ? createAccount : signIn)} className="space-y-4">
         {setup && (
           <p className="text-sm text-text-secondary">
-            Create the admin account. Use a new password of at least {passwordMinLength} characters, not the one you just entered in the browser&rsquo;s prompt.
+            Create the admin account. Use a new password of at least {passwordMinLength} characters. The browser then asks for the setup credentials, ADMIN_USERNAME and ADMIN_PASSWORD.
           </p>
         )}
         <label className="block text-sm text-text-primary">

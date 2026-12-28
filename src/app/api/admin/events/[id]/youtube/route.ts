@@ -14,8 +14,8 @@ import { adminDenied } from "@/lib/adminAuth/guard";
 /**
  * Per-event YouTube video from the admin UI (2026-10-24) — the in-admin
  * counterpart of the event-youtube-override workflow (see
- * src/db/eventYoutubeAdmin.ts). Gated by the same Basic Auth proxy as every
- * other /api/admin/* route (src/proxy.ts).
+ * src/db/eventYoutubeAdmin.ts). Behind the admin login (adminDenied), like
+ * every other /api/admin/* route.
  *
  *   GET                                  current state (shown video, override, automated match)
  *   PUT  { mode: "video", video: "…" }   choose/replace this event's video (validated with YouTube first)
