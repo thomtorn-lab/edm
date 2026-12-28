@@ -19,7 +19,7 @@ describe("ArtistAlertsBanner", () => {
   it("keeps the desktop layout (md+): label, explanation, FIND ARTISTS → at the right", () => {
     const { container } = render(<ArtistAlertsBanner />);
     const desktop = container.querySelector("a > span.md\\:flex") as HTMLElement;
-    expect(desktop.className.split(/\s+/)).toEqual(expect.arrayContaining(["hidden", "md:flex", "md:min-h-[42px]", "md:py-0"]));
+    expect(desktop.className.split(/\s+/)).toEqual(expect.arrayContaining(["hidden", "md:flex", "md:min-h-[36px]", "md:py-0"]));
     expect(desktop.textContent).toBe("Artist AlertsFind artists Get email alerts for new events with artists you follow.");
   });
 
@@ -35,12 +35,12 @@ describe("ArtistAlertsBanner", () => {
     expect(arrow.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("is 36px high on mobile and 44px from sm, its two 1px lines included (2026-12-28)", () => {
+  it("is 30px high on mobile and 38px from sm, its two 1px lines included (2026-12-29)", () => {
     const { container } = render(<ArtistAlertsBanner />);
     const mobile = container.querySelector("a > span.md\\:hidden") as HTMLElement;
     const desktop = container.querySelector("a > span.md\\:flex") as HTMLElement;
-    expect(mobile.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-h-[34px]", "sm:min-h-[42px]", "items-center"]));
-    expect(desktop.className.split(/\s+/)).toEqual(expect.arrayContaining(["md:min-h-[42px]", "items-center"]));
+    expect(mobile.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-h-[28px]", "sm:min-h-[36px]", "items-center"]));
+    expect(desktop.className.split(/\s+/)).toEqual(expect.arrayContaining(["md:min-h-[36px]", "items-center"]));
   });
 
   it("sets the label in the navigation's font, semibold, not the logo's display font (2026-12-28)", () => {
