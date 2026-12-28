@@ -26,6 +26,9 @@ function BannerArrow({ className }: { className: string }) {
  * the content on the page's max-w-6xl column: label, explanation, "Find
  * artists →" at the right.
  *
+ * The label uses the navigation's font (Inter, semibold), not the logo's
+ * display font, so it reads as a feature and not a second logo (2026-12-28).
+ *
  * Part of the header section (2026-12-25): a full-width band directly under
  * the navigation at every size, with no side borders. The header's own
  * divider sits below the banner (12px, 16px from sm; page.tsx matches it
@@ -45,13 +48,13 @@ export default function ArtistAlertsBanner() {
       >
         {/* Mobile layout (below md): everything on one line. */}
         <span className="flex items-center gap-x-3 px-4 py-2.5 sm:px-6 md:hidden">
-          <span className="shrink-0 font-display text-base font-bold uppercase leading-none tracking-tight text-accent">Artist Alerts</span>
+          <span className="shrink-0 text-[0.8rem] font-semibold uppercase leading-none text-accent">Artist Alerts</span>
           <span className="min-w-0 flex-1 text-xs text-text-secondary">Follow artists. Get alerts.</span>
           <BannerArrow className="h-3.5 w-3.5" />
         </span>
         {/* Desktop layout (md+). */}
         <span className="mx-auto hidden max-w-6xl flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-2 md:flex md:min-h-[50px] md:flex-nowrap md:gap-x-6 md:px-6 md:py-0">
-          <span className="order-1 shrink-0 font-display text-lg font-bold uppercase leading-none tracking-tight text-accent">
+          <span className="order-1 shrink-0 text-[0.9rem] font-semibold uppercase leading-none text-accent">
             Artist Alerts
           </span>
           <span className="order-2 ml-auto flex shrink-0 items-center gap-1 text-xs font-semibold uppercase tracking-wide text-accent md:order-3">
