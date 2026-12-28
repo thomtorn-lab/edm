@@ -57,3 +57,14 @@ export function buildEventJsonLd(event: EventWithVenue, canonicalUrl: string) {
     offers,
   };
 }
+
+/**
+ * JSON for an inline <script type="application/ld+json">. JSON.stringify does
+ * not escape "<", so event text containing "</script>" would end the block and
+ * run as markup. "\u003c" is the same character to any JSON parser, so the
+ * structured data search engines read is unchanged. Every inline JSON-LD block
+ * must go through this function.
+ */
+export function serializeJsonLd(data: object): string {
+  return JSON.stringify(data).replace(/</g, "\\u003c");
+}
