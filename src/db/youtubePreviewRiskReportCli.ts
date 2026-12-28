@@ -14,6 +14,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
+import { readEditorialState, shownVideoLines } from "./editorialState";
 import { readReportConnectionString } from "./reportReadOnlyGuard";
 import { checkReportConnection, runYoutubePreviewRiskReport, type EventEntry, type JournalEntry, type NameEntry, type RiskReport } from "./youtubePreviewRiskReport";
 import type { AcceptedReplay } from "@/lib/enrichment/youtubePreviewRuleReplay";
@@ -178,6 +179,8 @@ async function main() {
     const journal = (JSON.parse(readFileSync(path.join(process.cwd(), "src/db/migrations/meta/_journal.json"), "utf8")) as { entries: JournalEntry[] }).entries;
     const report = await runYoutubePreviewRiskReport(client, new Date(), journal.map((j) => ({ tag: j.tag, when: j.when })));
     printReport(report);
+    console.log("\n== Editorial decisions, SoundCloud links and shown videos (for comparing two runs) ==");
+    for (const line of [...(await readEditorialState(client)), ...shownVideoLines(report.events)]) console.log(line);
     const out = readOptionalArg("out");
     if (out) {
       writeFileSync(out, JSON.stringify(report, null, 2));
