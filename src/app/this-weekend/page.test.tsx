@@ -183,4 +183,21 @@ describe("/this-weekend — same list as the homepage This weekend filter at the
       expect(homepageFilterLinks(EVENTS, now)).toEqual(page);
     });
   }
+
+  it("lists Friday starts between 00:00 and 06:00, across a year rollover, on both", async () => {
+    const now = new Date("2026-12-29T11:00:00.000Z"); // Tue 29 Dec 12:00
+    vi.setSystemTime(now);
+    const events = [
+      makeEvent("thu-2359", "2026-12-31T22:59:00.000Z"),
+      makeEvent("fri-0000", "2026-12-31T23:00:00.000Z"),
+      makeEvent("fri-0100", "2027-01-01T00:00:00.000Z", "2027-01-01T09:00:00.000Z"),
+      makeEvent("mon-0559", "2027-01-04T04:59:00.000Z"),
+      makeEvent("mon-0600", "2027-01-04T05:00:00.000Z"),
+    ];
+    const doc = parse(await pageHtml(events));
+    const page = eventLinks(doc);
+    expect(page).toEqual(["/events/fri-0000", "/events/fri-0100", "/events/mon-0559"]);
+    expect(doc.querySelector('[data-testid="weekend-dates"]')?.textContent).toBe("Friday 1 – Sunday 3 January 2027");
+    expect(homepageFilterLinks(events, now)).toEqual(page);
+  });
 });
