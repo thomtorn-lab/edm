@@ -97,6 +97,16 @@ export function printReport(report: RiskReport): void {
   console.log(`Replay outcomes for accepted rows (manual_pin = hand-picked, never judged by a rule): ${JSON.stringify(rules.outcomeCounts)}`);
   console.log(`\nAccepted matches touched by a proposed rule (${rules.affectedByProposedRules.length}) — none of them is blocked or replaced by this report:`);
   for (const r of rules.affectedByProposedRules) console.log(formatReplay(r));
+  const change = report.ruleChange;
+  if (change) {
+    console.log(`\nStored matches hidden by today's title rules, upcoming events (${change.hidden.length}):`);
+    for (const h of change.hidden) console.log(`  - ${h.artist}: ${h.videoId} "${h.videoTitle ?? ""}" (${h.channelTitle ?? "?"}) — ${h.events.join(", ")}`);
+    console.log(`\nStored candidates today's rules accept, not confirmed with YouTube (${change.toConfirm.length} artists):`);
+    for (const t of change.toConfirm) console.log(`  - ${t.artist} — ${t.events.join(", ")}: ${t.candidates.map((c) => `${c.videoId} "${c.title}" (${c.channelTitle})`).join(" ;; ")}`);
+    console.log(`\nMatches on a channel with an approved name but another id (${change.unapprovedChannelId.length}):`);
+    for (const u of change.unapprovedChannelId) console.log(`  - ${u.artist}: ${u.channelTitle} ${u.channelId}`);
+  }
+
   console.log(`\nAccepted matches today's production rules would no longer accept (${rules.failingCurrentRules.length}):`);
   for (const r of rules.failingCurrentRules) console.log(formatReplay(r));
   console.log(`\nAccepted rows that could not be replayed (${rules.notReplayable.length}):`);

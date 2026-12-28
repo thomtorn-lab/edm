@@ -6,6 +6,9 @@ import {
   replayAcceptedRow,
   trustedChannelSpaceContinuationOk,
 } from "./youtubePreviewRuleReplay";
+import { trustedChannelByName } from "./youtubeTrustedChannels";
+
+const channelIdOf = (title: string) => trustedChannelByName(title)?.id ?? `ch-${title}`;
 
 type Channel = "own" | "trusted";
 
@@ -31,7 +34,7 @@ function attempt(query: string, candidates: FixtureCandidate[], selectedId: stri
     structurallyEligible: eligible.map((c) => ({
       videoId: c.videoId,
       title: c.title,
-      channelId: `ch-${c.channelTitle}`,
+      channelId: channelIdOf(c.channelTitle),
       channelTitle: c.channelTitle,
       channelMatch: c.channelMatch ?? "own",
       publishedAt: c.publishedAt ?? "2025-01-01T00:00:00Z",
@@ -41,7 +44,7 @@ function attempt(query: string, candidates: FixtureCandidate[], selectedId: stri
       .filter((c) => c.safe !== undefined)
       .map((c) => ({ videoId: c.videoId, durationSeconds: c.safe ? 3600 : 60, embeddable: true, privacyStatus: "public" })),
     selected: selected
-      ? { videoId: selected.videoId, title: selected.title, channelId: `ch-${selected.channelTitle}`, channelTitle: selected.channelTitle, channelMatch: selected.channelMatch ?? "own" }
+      ? { videoId: selected.videoId, title: selected.title, channelId: channelIdOf(selected.channelTitle), channelTitle: selected.channelTitle, channelMatch: selected.channelMatch ?? "own" }
       : null,
     rejectedAfterVerification: [],
   };

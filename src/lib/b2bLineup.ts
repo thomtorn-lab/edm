@@ -7,7 +7,7 @@
  * without a showcase name, the title. Pages read it back from there.
  */
 
-const CULTURE_BOX_SOURCE_ID = "src-culture-box";
+export const CULTURE_BOX_SOURCE_ID = "src-culture-box";
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const namePattern = (name: string) => name.trim().split(/\s+/).map(escapeRegExp).join("\\s+");

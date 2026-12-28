@@ -1,3 +1,4 @@
+import { trustedChannelByName } from "./youtubeTrustedChannels";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { decodeHtmlEntities, searchVideos, type YoutubeSearchItem, type YoutubeVideoDetails } from "./youtubeClient";
 import {
@@ -12,7 +13,7 @@ import {
 /** Regression tests for the 2026-12-27 matcher changes. Titles are the ones YouTube really returned (as escaped by search.list). */
 
 const NOW = new Date("2026-12-27T12:00:00Z");
-const item = (over: Partial<YoutubeSearchItem>): YoutubeSearchItem => ({ videoId: "v", channelId: "c", channelTitle: "Boiler Room", title: "", publishedAt: "2024-01-01T00:00:00Z", description: "", ...over });
+const item = (over: Partial<YoutubeSearchItem>): YoutubeSearchItem => ({ videoId: "v", channelId: trustedChannelByName(over.channelTitle ?? "Boiler Room")?.id ?? "c", channelTitle: "Boiler Room", title: "", publishedAt: "2024-01-01T00:00:00Z", description: "", ...over });
 
 function client(items: YoutubeSearchItem[], details: Partial<YoutubeVideoDetails> = {}) {
   const searches: string[] = [];

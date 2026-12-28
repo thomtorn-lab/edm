@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "./client";
 import { artistYoutubePreviewCache } from "./schema";
+import { previewLookupNames } from "@/lib/enrichment/b2bPair";
 import { cleanArtistDisplayName, normalizeArtistName, type RejectedVideo } from "@/lib/enrichment/youtubePreviewMatching";
 
 /**
@@ -33,8 +34,9 @@ export async function allowArtistVideo(artistName: string, videoId: string, now:
     .where(eq(c.artistNameNormalized, keyOf(artistName)));
 }
 
-/** Rejected videos for the names in a lineup, in lineup order. */
-export async function rejectedVideosForLineup(artists: string[]): Promise<{ artistName: string; videoId: string }[]> {
+/** Rejected videos for the names in a lineup (a B2B pair: the pair and each artist), in lineup order. */
+export async function rejectedVideosForLineup(lineup: string[]): Promise<{ artistName: string; videoId: string }[]> {
+  const artists = previewLookupNames(lineup);
   if (artists.length === 0) return [];
   const rows = await db.select({ key: c.artistNameNormalized, rejected: c.rejectedVideos }).from(c).where(inArray(c.artistNameNormalized, [...new Set(artists.map(keyOf))]));
   const byKey = new Map(rows.map((r) => [r.key, r.rejected ?? []]));

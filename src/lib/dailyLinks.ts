@@ -1,5 +1,6 @@
 import { cleanArtistDisplayName, isPlaceholderArtistName, normalizeArtistName } from "./enrichment/genreEnrichment";
 import { cachedVideoMeetsContentRules, isRejectedVideo, type RejectedVideo } from "./enrichment/youtubePreviewMatching";
+import { previewLookupNames, splitB2bPair } from "./enrichment/b2bPair";
 import type { YoutubeDataReport } from "./youtubeDataRetention";
 import { discogsCacheKey, discogsLookupCandidates } from "./soundcloudEvidence/discogsSoundcloud";
 
@@ -51,6 +52,19 @@ export interface DailyLinksEvent {
   title: string;
   startDatetime: string;
   artists: string[];
+  /** Culture Box only: the lineup with its B2B pairs joined (src/lib/b2bLineup.ts). */
+  lineupEntries?: string[];
+}
+
+/** The names an event's video is looked up under, in order: a B2B pair, then its artists. */
+export function youtubeLookupNames(e: Pick<DailyLinksEvent, "artists" | "lineupEntries">): string[] {
+  return previewLookupNames(e.artists, e.lineupEntries);
+}
+
+/** A headliner's own names: "A b2b B" as a headliner covers A and B, and two headliners playing together cover their pair. */
+function isHeadlinerName(name: string, headliners: readonly string[]): boolean {
+  if (previewLookupNames(headliners).includes(name)) return true;
+  return splitB2bPair(name)?.every((artist) => headliners.includes(artist)) ?? false;
 }
 
 /**
@@ -113,7 +127,8 @@ export function youtubeCandidateGroups(
   const groups: { eventId: string; artists: string[] }[] = [];
   for (const e of eventsByDate) {
     if (overrideEventIds.has(e.id)) continue;
-    const names = eventIdsWithVideo.has(e.id) ? e.artists.filter((a) => headliners.get(e.id)?.includes(a)) : e.artists;
+    const all = youtubeLookupNames(e);
+    const names = eventIdsWithVideo.has(e.id) ? all.filter((a) => isHeadlinerName(a, headliners.get(e.id) ?? [])) : all;
     const artists: string[] = [];
     const seen = new Set<string>();
     for (const name of names) {
@@ -160,7 +175,14 @@ export interface NewYoutubeVideo {
 export interface DailyLinksReport {
   eventsChecked: number;
   soundcloud: { lookedUp: number; remaining: number; added: NewSoundcloudLink[] };
-  youtube: { enabled: boolean; artistsLookedUp: number; remaining: number; added: NewYoutubeVideo[] };
+  youtube: {
+    enabled: boolean;
+    artistsLookedUp: number;
+    remaining: number;
+    added: NewYoutubeVideo[];
+    /** Stored lookups judged again by changed rules, without a new search, and how many got a video that way. */
+    rechecked?: { artists: number; found: number };
+  };
   /** Stored YouTube data kept within the 30-day limit (src/db/youtubeDataRetention.ts); its errors are in `errors`. */
   youtubeData?: Omit<YoutubeDataReport, "errors">;
   errors: string[];
@@ -205,6 +227,8 @@ export function formatDailyLinksReport(report: DailyLinksReport, events: Readonl
     "",
     `Opslag: Discogs ${report.soundcloud.lookedUp} (${report.soundcloud.remaining} venter), YouTube ${report.youtube.artistsLookedUp} (${report.youtube.remaining} venter).`,
   );
+  const rechecked = report.youtube.rechecked;
+  if (rechecked && rechecked.artists > 0) lines.push(`Genvurderet efter nye regler uden ny søgning: ${rechecked.artists} artister, ${rechecked.found} fik en egnet video (metadata-screenet).`);
   const data = report.youtubeData;
   if (data) lines.push(`YouTube-data (30-dagesregel): ${data.refreshed} opdateret, ${data.dropped} fjernet, ${data.searchRecordsDeleted} søgeposter slettet.`);
   const subject = `Electronic CPH links: +${sc.length} SoundCloud, +${report.youtube.enabled ? yt.length : 0} YouTube${report.errors.length > 0 ? `, ${report.errors.length} fejl` : ""}`;

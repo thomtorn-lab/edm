@@ -11,6 +11,7 @@ import {
   type PreviewStatus,
 } from "@/lib/enrichment/youtubePreviewMatching";
 import { isPlaceholderArtistName } from "@/lib/enrichment/genreEnrichment";
+import { previewLookupNames, splitB2bPair } from "@/lib/enrichment/b2bPair";
 
 /**
  * Postgres-backed cache store for
@@ -82,12 +83,19 @@ export const drizzleCacheStore: ArtistPreviewCacheStore = {
  * falls back to "no preview" for whatever artist failed and never blocks
  * event ingestion, exactly like enrichEventGenre's own per-artist
  * try/catch (src/lib/enrichment/genreEnrichment.ts).
+ *
+ * A name that is a B2B pair is looked up as the identical matchup first; its
+ * two artists are looked up on their own only when that finds nothing.
  */
 export async function enrichArtistYoutubePreviews(artistNames: string[]): Promise<void> {
-  for (const name of artistNames) {
+  const lineup = new Set(artistNames);
+  const covered = new Set<string>();
+  for (const name of previewLookupNames(artistNames)) {
     if (isPlaceholderArtistName(name)) continue; // never looked up, never cached
+    if (covered.has(name) && !lineup.has(name)) continue;
     try {
-      await getOrMatchArtistYoutubePreview(name, drizzleCacheStore, youtubeClient);
+      const entry = await getOrMatchArtistYoutubePreview(name, drizzleCacheStore, youtubeClient);
+      if (entry?.status === "accepted" && !entry.manualBlock) for (const artist of splitB2bPair(name) ?? []) covered.add(artist);
     } catch (err) {
       console.error(`[youtube-preview] match failed for "${name}": ${err instanceof Error ? err.message : String(err)}`);
       // No preview for this artist this run — never blocks the rest of the lineup or the event write itself.

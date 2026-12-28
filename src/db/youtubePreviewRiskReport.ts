@@ -1,8 +1,11 @@
 import { classifyArtistName, type NameRule, type NameVerdict } from "@/lib/enrichment/artistNameClassification";
 import { fold, identifyHeadliners, type HeadlinerResult } from "@/lib/enrichment/eventHeadliners";
 import { cleanArtistDisplayName, normalizeArtistName } from "@/lib/enrichment/genreEnrichment";
+import { lineupEntriesFor } from "@/lib/b2bLineup";
+import { previewLookupNames, splitB2bPair } from "@/lib/enrichment/b2bPair";
 import { resolveEventOverride, type EventOverrideDecision } from "@/lib/eventYoutubeOverride";
-import { cachedVideoMeetsContentRules, isRejectedVideo, type RejectedVideo } from "@/lib/enrichment/youtubePreviewMatching";
+import { cachedVideoMeetsContentRules, isRejectedVideo, storedCandidatesToConfirm, type RejectedVideo, type StoredSearchCandidate } from "@/lib/enrichment/youtubePreviewMatching";
+import { trustedChannelByName } from "@/lib/enrichment/youtubeTrustedChannels";
 import { assertReadOnlyRole, type GuardResult } from "./reportReadOnlyGuard";
 import {
   billedPartners,
@@ -51,7 +54,7 @@ export const READ_ONLY_TX_STATEMENTS = {
 } as const;
 
 /** rejected_videos goes through to_jsonb so the report also runs against a database where migration 0026 is not applied yet. */
-export const CACHE_SQL = `SELECT artist_name_normalized, status, match_rule, video_id, video_title, channel_title, manual_block, expires_at, evidence,
+export const CACHE_SQL = `SELECT artist_name_normalized, status, match_rule, video_id, video_title, channel_id, channel_title, manual_block, expires_at, evidence,
   to_jsonb(artist_youtube_preview_cache)->'rejected_videos' AS rejected_videos
 FROM artist_youtube_preview_cache
 ORDER BY artist_name_normalized`;
@@ -130,6 +133,7 @@ export interface CacheRow {
   match_rule?: string | null;
   video_id: string | null;
   video_title: string | null;
+  channel_id?: string | null;
   channel_title: string | null;
   manual_block: boolean;
   rejected_videos?: RejectedVideo[] | null;
@@ -476,8 +480,51 @@ export interface RiskReport {
   connection: Pick<GuardResult, "role" | "warnings">;
   manualChoices: ManualChoicesSection;
   rules: RuleReplaySection;
+  ruleChange?: RuleChangeSection;
   names: NameSection;
   events: EventSection | EventSectionSkipped;
+}
+
+/** Effect of today's matching rules on stored lookups, for the names of upcoming events without a manual choice (PR 2A). */
+export interface RuleChangeSection {
+  /** Accepted earlier, not shown by today's title rules. */
+  hidden: { artist: string; events: string[]; videoId: string; videoTitle: string | null; channelTitle: string | null }[];
+  /** No usable video now, but a stored candidate passes today's rules. Length, embedding and category are not known yet. */
+  toConfirm: { artist: string; events: string[]; candidates: StoredSearchCandidate[] }[];
+  /** Accepted match on a channel that has an approved channel's name but not its id. */
+  unapprovedChannelId: { artist: string; channelId: string | null; channelTitle: string | null }[];
+}
+
+export function buildRuleChangeSection(eventRows: EventRow[], cacheRows: CacheRow[], overrides: OverrideRow[] | "table_not_present" = []): RuleChangeSection {
+  const manual = new Set(overrides === "table_not_present" ? [] : overrides.map((o) => o.event_id));
+  const eventsByKey = new Map<string, string[]>();
+  for (const e of eventRows) {
+    if (manual.has(e.id)) continue;
+    const entries = lineupEntriesFor({ canonicalSourceId: e.canonical_source_id, title: e.title, description: e.description, artists: e.artists ?? [] });
+    for (const name of previewLookupNames(e.artists ?? [], entries)) eventsByKey.set(keyOf(name), [...(eventsByKey.get(keyOf(name)) ?? []), e.slug]);
+  }
+  const section: RuleChangeSection = { hidden: [], toConfirm: [], unapprovedChannelId: [] };
+  for (const row of cacheRows) {
+    const artist = row.artist_name_normalized;
+    const events = eventsByKey.get(artist);
+    if (!events || row.manual_block) continue;
+    if (isShowable(row)) {
+      const approved = trustedChannelByName(row.channel_title);
+      if (approved && row.channel_title?.trim().toLowerCase() !== artist && approved.id !== row.channel_id) section.unapprovedChannelId.push({ artist, channelId: row.channel_id ?? null, channelTitle: row.channel_title });
+      continue;
+    }
+    if (row.status === "accepted" && row.video_id) section.hidden.push({ artist, events, videoId: row.video_id, videoTitle: row.video_title, channelTitle: row.channel_title });
+    const candidates = storedCandidatesToConfirm({
+      artistNameNormalized: artist,
+      status: row.status as "accepted" | "abstain",
+      matchRule: (row.match_rule ?? null) as "A" | null,
+      manualBlock: row.manual_block,
+      rejectedVideos: row.rejected_videos ?? [],
+      evidence: row.evidence,
+    }).flat();
+    if (candidates.length > 0) section.toConfirm.push({ artist, events, candidates });
+  }
+  return section;
 }
 
 export function buildRuleReplaySection(rows: CacheRow[]): RuleReplaySection {
@@ -584,10 +631,11 @@ function isShowable(row: CacheRow | undefined): row is CacheRow & { video_id: st
  * Exactly the event page's choice (src/lib/queries.ts::getArtistYoutubePreviewForLineup):
  * the first lineup entry, by first occurrence of its normalized name, whose
  * cache row is accepted, not manually blocked, has a video id, and whose
- * video meets today's content rules (cachedVideoMeetsContentRules).
+ * video meets today's content rules (cachedVideoMeetsContentRules). A B2B
+ * pair counts as the pair first, then as each artist (previewLookupNames).
  */
-export function shownPreviewArtist(lineup: string[], cacheByKey: Map<string, CacheRow>): { artist: string; row: CacheRow & { video_id: string } } | null {
-  const rawByKey = new Map(lineup.map((name) => [keyOf(name), name]));
+export function shownPreviewArtist(storedLineup: string[], cacheByKey: Map<string, CacheRow>): { artist: string; row: CacheRow & { video_id: string } } | null {
+  const rawByKey = new Map(previewLookupNames(storedLineup).map((name) => [keyOf(name), name]));
   for (const key of rawByKey.keys()) {
     const row = cacheByKey.get(key);
     if (isShowable(row)) return { artist: rawByKey.get(key) ?? key, row };
@@ -606,7 +654,7 @@ function cacheStatusOf(row: CacheRow | undefined): CacheStatus {
 
 function inLineup(name: string, lineup: string[]): boolean {
   const f = fold(cleanArtistDisplayName(name));
-  return lineup.some((a) => fold(cleanArtistDisplayName(a)) === f);
+  return previewLookupNames(lineup).some((a) => fold(cleanArtistDisplayName(a)) === f);
 }
 
 export function buildEventSection(eventRows: EventRow[], cacheRows: CacheRow[], overrides: OverrideRow[] | "table_not_present" = []): EventSection {
@@ -674,7 +722,9 @@ export function buildEventSection(eventRows: EventRow[], cacheRows: CacheRow[], 
       titleCopyNeedsReview.push(`${e.slug} — "${e.title}"`);
     }
 
-    const headlinerKeys = new Set(result.headliners.map(keyOf));
+    const headlinerKeys = new Set(previewLookupNames(result.headliners).map(keyOf));
+    const isHeadlinerName = (name: string) => headlinerKeys.has(keyOf(name)) || (splitB2bPair(name)?.every((a) => headlinerKeys.has(keyOf(a))) ?? false);
+    const lookupNames = previewLookupNames(lineup, lineupEntriesFor({ canonicalSourceId: e.canonical_source_id, title: e.title, description: e.description, artists: lineup }));
     const override = overrideByEvent.get(e.id) ?? null;
     const decision = decisionOf(override ?? undefined);
     const manualOverride = override ? { mode: override.mode, videoId: override.video_id, available: override.available, decision: decision.kind } : null;
@@ -700,17 +750,17 @@ export function buildEventSection(eventRows: EventRow[], cacheRows: CacheRow[], 
         outsiders: partners.filter((p) => !inLineup(p, lineup)),
         // A person chose it: never judged by a rule.
         proposedFailures: [],
-        isHeadliner: artist !== null && headlinerKeys.has(keyOf(artist)),
+        isHeadliner: artist !== null && isHeadlinerName(artist),
         manualPin: false,
         source: "event_override",
       };
     } else {
-      const shown = shownPreviewArtist(lineup, cacheByKey);
+      const shown = shownPreviewArtist(lookupNames, cacheByKey);
       shownTodayBasis = shown ? "artist_cache" : "no_cached_match";
       if (shown) {
         shownToday = {
           ...videoView(shown.artist, shown.row, lineup),
-          isHeadliner: headlinerKeys.has(keyOf(shown.artist)),
+          isHeadliner: isHeadlinerName(shown.artist),
           manualPin: shown.row.match_rule === "manual",
           source: "artist_cache",
         };
@@ -954,6 +1004,7 @@ export async function runYoutubePreviewRiskReport(client: QueryClient, now: Date
       connection: { role: guard.role, warnings: guard.warnings },
       manualChoices: buildManualChoicesSection(cacheRows, latestApplied, journal, overrides),
       rules: buildRuleReplaySection(cacheRows),
+      ...(overrides !== "unreadable" && { ruleChange: buildRuleChangeSection(eventRows, cacheRows, overrides) }),
       names: buildNameSection(eventNames, discoveryNames, cacheRows),
       events,
     };

@@ -36,6 +36,7 @@ let retention: typeof import("./youtubeDataRetention");
 let rejection: typeof import("./youtubeVideoRejection");
 let store: typeof import("./youtubePreview").drizzleCacheStore;
 let queries: typeof import("@/lib/queries");
+let recheck: typeof import("./youtubeRecheck");
 
 function run(cmd: string, args: string[]) {
   const r = spawnSync(path.join(PG_BIN!, cmd), args, { encoding: "utf-8" });
@@ -95,6 +96,7 @@ describe.runIf(CAN_RUN)("stored YouTube data against a real PostgreSQL", () => {
     rejection = await import("./youtubeVideoRejection");
     store = (await import("./youtubePreview")).drizzleCacheStore;
     queries = await import("@/lib/queries");
+    recheck = await import("./youtubeRecheck");
     await admin.query("SET session_replication_role = replica"); // fixtures need no venue/source rows
   }, 60_000);
 
@@ -229,8 +231,8 @@ describe.runIf(CAN_RUN)("stored YouTube data against a real PostgreSQL", () => {
     const fetchMock = vi.fn(async (url: string) =>
       Response.json(
         url.includes("/search")
-          ? { items: found.map(([id, title, d]) => ({ id: { kind: "youtube#video", videoId: id }, snippet: { title, channelId: "br", channelTitle: "Boiler Room", publishedAt: `${d}T00:00:00Z` } })) }
-          : { items: found.map(([id, title]) => ({ id, snippet: { title, categoryId: "10", channelId: "br", channelTitle: "Boiler Room" }, contentDetails: { duration: "PT1H" }, status: { embeddable: true, privacyStatus: "public" } })) },
+          ? { items: found.map(([id, title, d]) => ({ id: { kind: "youtube#video", videoId: id }, snippet: { title, channelId: "UCGBpxWJr9FNOcFYA5GkKrMg", channelTitle: "Boiler Room", publishedAt: `${d}T00:00:00Z` } })) }
+          : { items: found.map(([id, title]) => ({ id, snippet: { title, categoryId: "10", channelId: "UCGBpxWJr9FNOcFYA5GkKrMg", channelTitle: "Boiler Room" }, contentDetails: { duration: "PT1H" }, status: { embeddable: true, privacyStatus: "public" } })) },
       ),
     );
     vi.stubGlobal("fetch", fetchMock);
@@ -253,4 +255,99 @@ describe.runIf(CAN_RUN)("stored YouTube data against a real PostgreSQL", () => {
       vi.unstubAllEnvs();
     }
   });
+
+  describe("judging stored searches again after a rule change (PR 2A)", () => {
+    const kiosk = (name: string) => ({ videoId: `k-${name}`, title: `${name} @ Kiosk Radio 19.12.2026`, channelTitle: "Kiosk Radio", reason: "channel" });
+    const record = (name: string, over: object = {}) => ({ cleanedName: name, primaryAttempt: { query: "q", rejected: [kiosk(name)] }, fallbackAttempt: null, ...over });
+    const abstain = (name: string, over: Record<string, unknown> = {}) =>
+      artist(name, { status: "abstain", match_rule: null, video_id: null, video_title: null, channel_id: null, channel_title: null, last_verified_at: null, expires_at: ago(-25), evidence: record(name), ...over });
+    const kioskYoutube = () => ({
+      getVideoDetails: vi.fn(async (ids: string[]): Promise<YoutubeVideoDetails[]> =>
+        ids.map((videoId) => ({ videoId, title: `${videoId.slice(2)} @ Kiosk Radio 19.12.2026`, channelId: "UCal_TyiLk79vN9-OzEzUM6A", channelTitle: "Kiosk Radio", publishedAt: "2026-12-19T00:00:00Z", durationSeconds: 3600, embeddable: true, privacyStatus: "public", categoryId: "10" })),
+      ),
+    });
+
+    it("gives the artist a video at once, on the page too, and judges each lookup once", async () => {
+      await abstain("om unit");
+      await abstain("nobody", { evidence: { cleanedName: "nobody", primaryAttempt: { query: "q", rejected: [] } } });
+      const yt = kioskYoutube();
+      const changing = vi.fn(async () => {});
+      expect(await recheck.recheckStoredYoutubeSearches(["om unit", "nobody"], NOW, changing, yt)).toEqual({ artists: 2, found: 1, errors: [] });
+      expect(changing.mock.calls).toEqual([["om unit"]]);
+      expect(await row("om unit")).toMatchObject({ status: "accepted", match_rule: "A", video_id: "k-om unit", last_verified_at: NOW, matched_at: ago(5) });
+      expect(await queries.getEventYoutubePreview({ id: "e", artists: ["Om Unit"] })).toMatchObject({ videoId: "k-om unit" });
+      expect((await row("nobody")).evidence.rulesVersion).toBe(2);
+      expect(await recheck.recheckStoredYoutubeSearches(["om unit", "nobody"], NOW, changing, yt)).toEqual({ artists: 0, found: 0, errors: [] });
+      expect(yt.getVideoDetails).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves blocks, hand-picked videos, rejected videos and good matches exactly as they are", async () => {
+      await abstain("blocked", { manual_block: true });
+      await artist("picked", { match_rule: "manual", video_title: "no cue", evidence: record("picked") });
+      await abstain("refused", { rejected_videos: [{ videoId: "k-refused", rejectedAt: "x" }] });
+      await artist("fine", { evidence: record("fine") });
+      await abstain("purged", { evidence: { searchDataRemovedAt: "x" } });
+      const before = await Promise.all(["blocked", "picked", "purged"].map(row));
+      const yt = kioskYoutube();
+      expect((await recheck.recheckStoredYoutubeSearches(["blocked", "picked", "refused", "fine", "purged"], NOW, undefined, yt)).found).toBe(0);
+      expect(yt.getVideoDetails).not.toHaveBeenCalled();
+      expect(await Promise.all(["blocked", "picked", "purged"].map(row))).toEqual(before);
+      expect(await row("refused")).toMatchObject({ status: "abstain", video_id: null, rejected_videos: [{ videoId: "k-refused", rejectedAt: "x" }] });
+      expect(await row("fine")).toMatchObject({ status: "accepted", video_id: "v-fine" });
+    });
+
+    it.each<[string, () => Promise<void>]>([
+      ["blocks the artist", async () => void (await admin.query("UPDATE artist_youtube_preview_cache SET manual_block = true"))],
+      ["rejects that very video", () => rejection.rejectArtistVideo("om unit", "k-om unit", NOW)],
+    ])("an editor who %s while YouTube is being asked wins", async (_label, edit) => {
+      await abstain("om unit");
+      const report = await recheck.recheckStoredYoutubeSearches(["om unit"], NOW, edit, kioskYoutube());
+      expect(report).toMatchObject({ found: 0, errors: [] });
+      expect(await row("om unit")).toMatchObject({ status: "abstain", video_id: null });
+    });
+
+    it("writes nothing when YouTube fails, and tries again next time", async () => {
+      await abstain("om unit");
+      const before = await row("om unit");
+      const failing = await recheck.recheckStoredYoutubeSearches(["om unit"], NOW, undefined, down);
+      expect(failing).toMatchObject({ artists: 0, found: 0, errors: [expect.stringMatching(/om unit.*503/)] });
+      expect(await row("om unit")).toEqual(before);
+      expect((await recheck.recheckStoredYoutubeSearches(["om unit"], NOW, undefined, kioskYoutube())).found).toBe(1);
+    });
+
+    it("replaces a stored match the new title rule rejects, and hides it meanwhile", async () => {
+      await artist("om unit", { video_title: "om unit | Mixmag", channel_title: "Mixmag", evidence: record("om unit") });
+      expect(await queries.getEventYoutubePreview({ id: "e", artists: ["Om Unit"] })).toBeNull();
+      expect((await recheck.recheckStoredYoutubeSearches(["om unit"], NOW, undefined, kioskYoutube())).found).toBe(1);
+      expect(await row("om unit")).toMatchObject({ status: "accepted", video_id: "k-om unit" });
+    });
+
+    it("the search record is still deleted on time after a new match", async () => {
+      await abstain("om unit", { matched_at: ago(28) });
+      await recheck.recheckStoredYoutubeSearches(["om unit"], NOW, undefined, kioskYoutube());
+      await retention.refreshStoredYoutubeData(ago(-2), kioskYoutube());
+      const { evidence, video_id } = await row("om unit");
+      expect(video_id).toBe("k-om unit");
+      expect(evidence.primaryAttempt).toBeUndefined();
+      expect(evidence.rulesVersion).toBe(2);
+    });
+  });
+
+  describe("B2B pairs on the event page", () => {
+    it("shows the identical matchup before either artist, and each artist's own block still counts", async () => {
+      await artist("a", { video_title: "a live set", channel_title: "a" });
+      await artist("b", { video_title: "b live set", channel_title: "b" });
+      const page = () => queries.getEventYoutubePreview({ id: "e", artists: ["A b2b B"] });
+      expect(await page()).toMatchObject({ artistName: "A", videoId: "v-a" });
+      await artist("a b2b b", { video_title: "B b2b A live", channel_title: "a" });
+      expect(await page()).toMatchObject({ artistName: "A b2b B", videoId: "v-a b2b b" });
+      await rejection.rejectArtistVideo("A b2b B", "v-a b2b b", NOW);
+      await admin.query("UPDATE artist_youtube_preview_cache SET manual_block = true WHERE artist_name_normalized = 'a'");
+      expect(await page()).toMatchObject({ artistName: "B", videoId: "v-b" });
+      expect(await rejection.rejectedVideosForLineup(["A b2b B"])).toEqual([{ artistName: "A b2b B", videoId: "v-a b2b b" }]);
+      // Culture Box stores the two names apart; the joined display entry leads to the same lookups.
+      expect(await queries.getPreviewAvailabilityForEvents([{ id: "e", artists: ["A", "B"], lineupEntries: ["A B2B B"] }])).toEqual([true]);
+    });
+  });
+
 });

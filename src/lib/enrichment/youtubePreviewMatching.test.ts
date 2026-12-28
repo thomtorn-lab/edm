@@ -19,6 +19,7 @@ import {
 } from "./youtubePreviewMatching";
 import type { YoutubeSearchItem, YoutubeVideoDetails } from "./youtubeClient";
 import { parseIso8601Duration } from "./youtubeClient";
+import { trustedChannelByName } from "./youtubeTrustedChannels";
 
 /** In-memory cache — same shape/behavior as the Drizzle-backed one in src/db/youtubePreview.ts. */
 function inMemoryCache(): ArtistPreviewCacheStore & { store: Map<string, ArtistPreviewCacheEntry> } {
@@ -62,7 +63,8 @@ function fakeYoutubeClient(script: ScriptedResponse): YoutubePreviewClient & { s
 function video(overrides: Partial<YoutubeSearchItem> = {}): YoutubeSearchItem {
   return {
     videoId: "v1",
-    channelId: "c1",
+    // An approved channel gets its real id unless a test says otherwise.
+    channelId: trustedChannelByName(overrides.channelTitle)?.id ?? "c1",
     channelTitle: "Some Channel",
     title: "Untitled",
     publishedAt: "2026-01-01T00:00:00Z",
@@ -179,9 +181,19 @@ describe("matchArtistYoutubePreview — Rule A", () => {
     expect(client.detailsCalls).toHaveLength(0);
   });
 
-  it("the original four trusted channels are still matched by name", async () => {
+  it.each(["Boiler Room", "Tomorrowland", "DGTL Festival", "UKF On Air"])("%s is recognised by its channel id only, never by name (PR 2A)", async (channelTitle) => {
+    const run = (channelId: string) =>
+      matchArtistYoutubePreview(
+        "Fabian Krooss",
+        fakeYoutubeClient({ search: { "Fabian Krooss dj set": [video({ videoId: "t5", channelTitle, channelId, title: "Fabian Krooss DJ Set" })] }, details: { t5: details({ videoId: "t5" }) } }),
+      );
+    expect((await run("UCimpostor000000000000")).status).toBe("abstain");
+    expect((await run(trustedChannelByName(channelTitle)!.id)).status).toBe("accepted");
+  });
+
+  it("a Boiler Room set is accepted in the channel's own title format", async () => {
     const client = fakeYoutubeClient({
-      search: { "Fabian Krooss dj set": [video({ videoId: "t5", channelTitle: "Boiler Room", channelId: "any", title: "Fabian Krooss | Boiler Room Berlin" })] },
+      search: { "Fabian Krooss dj set": [video({ videoId: "t5", channelTitle: "Boiler Room", title: "Fabian Krooss | Boiler Room Berlin" })] },
       details: { t5: details({ videoId: "t5", durationSeconds: 3600 }) },
     });
     expect((await matchArtistYoutubePreview("Fabian Krooss", client)).status).toBe("accepted");
@@ -438,7 +450,7 @@ describe("matchArtistYoutubePreview — Rule A", () => {
     expect(cachedVideoMeetsContentRules("Someone @ Studio - Podcast #4", "Someone", "someone")).toBe(false); // rejection rules still win
   });
 
-  it("trusted live channels keep their existing rules — no performance cue needed", async () => {
+  it("a trusted live channel's own series name in the title counts as showing a performance", async () => {
     const client = fakeYoutubeClient({
       search: { "Lele Sacchi dj set": [video({ videoId: "br", channelTitle: "Boiler Room", title: "Lele Sacchi | Boiler Room Milan: Apollo" })] },
       details: { br: details({ videoId: "br" }) },
