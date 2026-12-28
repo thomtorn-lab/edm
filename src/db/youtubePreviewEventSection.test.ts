@@ -1,5 +1,6 @@
+import { trustedChannelByName } from "@/lib/enrichment/youtubeTrustedChannels";
 import { describe, expect, it } from "vitest";
-import { buildEventSection, shownPreviewArtist, type CacheRow, type EventRow } from "./youtubePreviewRiskReport";
+import { buildEventSection, buildRuleChangeSection, shownPreviewArtist, type CacheRow, type EventRow } from "./youtubePreviewRiskReport";
 
 interface Cand {
   videoId: string;
@@ -11,7 +12,7 @@ interface Cand {
 
 /** A cache row with evidence in exactly the shape youtubePreviewMatching.ts stores. */
 function accepted(key: string, cleanedName: string, current: Cand, others: Cand[] = [], manualBlock = false): CacheRow {
-  const all = [current, ...others].map((c) => ({ channelId: `ch-${c.channelTitle}`, channelMatch: c.channelMatch ?? "own", publishedAt: c.publishedAt ?? "2025-01-01T00:00:00Z", ...c }));
+  const all = [current, ...others].map((c) => ({ channelId: trustedChannelByName(c.channelTitle)?.id ?? `ch-${c.channelTitle}`, channelMatch: c.channelMatch ?? "own", publishedAt: c.publishedAt ?? "2025-01-01T00:00:00Z", ...c }));
   return {
     artist_name_normalized: key,
     status: "accepted",
@@ -338,5 +339,26 @@ describe("buildEventSection — missing evidence is not 'no suitable video'", ()
   it("a searched abstain stays headliner_no_match", () => {
     const night = event({ id: "n1", artists: ["Big Name"], description: "Big Name headlines." });
     expect(buildEventSection([night], [abstain("big name")], []).events[0].outcome).toBe("headliner_no_match");
+  });
+});
+
+describe("buildRuleChangeSection — what changed title rules do to stored lookups (PR 2A)", () => {
+  const event = (id: string, artists: string[]): EventRow => ({ id, slug: id, title: id, description: null, artists, image_url: null, start_datetime: "2027-01-02T22:00:00Z", canonical_source_id: null, source_ids: [] });
+  const stored = (over: object) => ({ manual_block: false, video_id: null, video_title: null, channel_title: null, status: "abstain", match_rule: null, evidence: {}, ...over }) as Parameters<typeof buildRuleChangeSection>[1][number];
+  const kiosk = { videoId: "k", title: "Om Unit @ Kiosk Radio 19.12.2026", channelTitle: "Kiosk Radio" };
+
+  it("lists hidden matches, candidates to confirm and channels that only share the name — not blocked artists or manual events", () => {
+    const rows = [
+      stored({ artist_name_normalized: "om unit", evidence: { cleanedName: "Om Unit", primaryAttempt: { rejected: [kiosk] } } }),
+      stored({ artist_name_normalized: "blocked", manual_block: true, evidence: { cleanedName: "Om Unit", primaryAttempt: { rejected: [kiosk] } } }),
+      stored({ artist_name_normalized: "bicep", status: "accepted", match_rule: "A", video_id: "b", video_title: "Bicep | Mixmag", channel_title: "Mixmag" }),
+      stored({ artist_name_normalized: "alok", status: "accepted", match_rule: "A", video_id: "a", video_title: "Alok | Tomorrowland Thailand 2026", channel_title: "Tomorrowland", channel_id: "UCimpostor" }),
+      stored({ artist_name_normalized: "chosen", status: "accepted", match_rule: "A", video_id: "c", video_title: "Chosen | Mixmag", channel_title: "Mixmag" }),
+    ];
+    const override = { event_id: "manual", mode: "hidden", video_id: null, available: true };
+    const section = buildRuleChangeSection([event("night", ["Om Unit b2b Bicep", "Blocked", "Alok"]), event("manual", ["Chosen"])], rows, [override]);
+    expect(section.hidden.map((h) => h.artist)).toEqual(["bicep"]);
+    expect(section.toConfirm).toEqual([{ artist: "om unit", events: ["night"], candidates: [expect.objectContaining(kiosk)] }]);
+    expect(section.unapprovedChannelId).toEqual([{ artist: "alok", channelId: "UCimpostor", channelTitle: "Tomorrowland" }]);
   });
 });

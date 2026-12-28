@@ -40,6 +40,8 @@ export interface YoutubeVideoDetails {
   title?: string;
   channelId?: string;
   channelTitle?: string;
+  /** Upload time — which of several usable videos is newest. */
+  publishedAt?: string;
 }
 
 const NAMED_ENTITIES: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " " };
@@ -268,7 +270,7 @@ export async function getVideoDetails(videoIds: string[]): Promise<YoutubeVideoD
   })) as {
     items?: {
       id?: string;
-      snippet?: { categoryId?: string; title?: string; channelId?: string; channelTitle?: string };
+      snippet?: { categoryId?: string; title?: string; channelId?: string; channelTitle?: string; publishedAt?: string };
       contentDetails?: { duration?: string };
       status?: { embeddable?: boolean; privacyStatus?: string };
     }[];
@@ -282,6 +284,7 @@ export async function getVideoDetails(videoIds: string[]): Promise<YoutubeVideoD
     title: item.snippet?.title,
     channelId: item.snippet?.channelId,
     channelTitle: item.snippet?.channelTitle,
+    publishedAt: item.snippet?.publishedAt,
   }));
 }
 

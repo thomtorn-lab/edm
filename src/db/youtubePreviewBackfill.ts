@@ -4,6 +4,7 @@ import { db } from "./client";
 import { events, artistYoutubePreviewCache, discoveryQueue, sources } from "./schema";
 import { cleanArtistDisplayName, normalizeArtistName, isPlaceholderArtistName } from "@/lib/enrichment/genreEnrichment";
 import { cachedVideoMeetsContentRules, getOrMatchArtistYoutubePreview } from "@/lib/enrichment/youtubePreviewMatching";
+import { previewLookupNames } from "@/lib/enrichment/b2bPair";
 import * as youtubeClient from "@/lib/enrichment/youtubeClient";
 import { YoutubeDailyQuotaExhaustedError } from "@/lib/enrichment/youtubeClient";
 import { drizzleCacheStore } from "./youtubePreview";
@@ -198,7 +199,7 @@ async function buildWorklist(): Promise<WorklistEntry[]> {
     (row) => !isPastEvent({ startDatetime: row.startDatetime.toISOString(), endDatetime: row.endDatetime?.toISOString() ?? null }, now),
   );
   for (const row of visibleEventRows) {
-    for (const raw of row.artists) addMention(raw, row.startDatetime);
+    for (const raw of previewLookupNames(row.artists)) addMention(raw, row.startDatetime);
   }
 
   // B. Pending discovery_queue rows classified NEEDS_REVIEW or VENUE_BLOCKED.
@@ -255,7 +256,7 @@ async function buildWorklist(): Promise<WorklistEntry[]> {
     );
     if (category !== "needs_review" && category !== "venue_blocked") continue;
     const earliestStart = row.probableStart ?? NO_KNOWN_DATE_SENTINEL;
-    for (const raw of row.detectedLineup) addMention(raw, earliestStart);
+    for (const raw of previewLookupNames(row.detectedLineup)) addMention(raw, earliestStart);
   }
 
   return [...byNormalized.values()].sort(

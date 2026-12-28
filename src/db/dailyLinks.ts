@@ -1,14 +1,17 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "./client";
+import { b2bLineupColumns } from "./b2bLineupColumns";
 import { artistGenreCache, artistYoutubePreviewCache, events, sourceEventLinks } from "./schema";
 import { resolveDiscogsSoundcloud } from "./discogsSoundcloud";
 import { drizzleCacheStore as youtubeCacheStore } from "./youtubePreview";
 import { refreshStoredYoutubeData } from "./youtubeDataRetention";
+import { recheckStoredYoutubeSearches } from "./youtubeRecheck";
 import * as youtubeClient from "@/lib/enrichment/youtubeClient";
 import { getOrMatchArtistYoutubePreview } from "@/lib/enrichment/youtubePreviewMatching";
 import { identifyHeadliners } from "@/lib/enrichment/eventHeadliners";
 import { discogsCacheKey, needsDiscogsSoundcloudLookup } from "@/lib/soundcloudEvidence/discogsSoundcloud";
 import { getEventYoutubePreview, getPreviewAvailabilityForEvents, getSoundcloudLinksForEvents, readEventOverrides, upcomingCandidateCondition } from "@/lib/queries";
+import { lineupEntriesFor } from "@/lib/b2bLineup";
 import { isPastEvent } from "@/lib/datetime";
 import { sendEmail } from "@/lib/email";
 import {
@@ -19,6 +22,7 @@ import {
   soundcloudCandidates,
   youtubeCandidateGroups,
   youtubeKey,
+  youtubeLookupNames,
   type DailyLinksConfig,
   type DailyLinksEvent,
   type DailyLinksReport,
@@ -35,6 +39,8 @@ import {
  *     allowance than their two lookups per run;
  *   - YouTube (off unless DAILY_LINKS_YOUTUBE_ENABLED=true):
  *     getOrMatchArtistYoutubePreview (artist_youtube_preview_cache).
+ *     Before that, lookups stored under older rules are judged again without
+ *     a new search (src/db/youtubeRecheck.ts).
  * It also keeps stored YouTube data within YouTube's 30-day limit, whether
  * or not YouTube matching is on (src/db/youtubeDataRetention.ts).
  * Never writes events, event links, blocks or overrides. "Added" in the
@@ -73,13 +79,23 @@ const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(r
 
 async function upcomingEvents(now: Date): Promise<DailyLinksEvent[]> {
   const rows = await db
-    .select({ id: events.id, title: events.title, startDatetime: events.startDatetime, endDatetime: events.endDatetime, artists: events.artists })
+    .select({
+      id: events.id,
+      title: events.title,
+      startDatetime: events.startDatetime,
+      endDatetime: events.endDatetime,
+      artists: events.artists,
+      ...b2bLineupColumns,
+    })
     .from(events)
     .where(and(eq(events.published, true), upcomingCandidateCondition(now)));
   return rows
     .filter((r) => !isPastEvent({ startDatetime: r.startDatetime.toISOString(), endDatetime: r.endDatetime?.toISOString() ?? null }, now))
     .sort((a, b) => a.startDatetime.getTime() - b.startDatetime.getTime() || a.id.localeCompare(b.id))
-    .map((r) => ({ id: r.id, title: r.title, startDatetime: r.startDatetime.toISOString(), artists: r.artists }));
+    .map((r) => {
+      const lineupEntries = lineupEntriesFor(r);
+      return { id: r.id, title: r.title, startDatetime: r.startDatetime.toISOString(), artists: r.artists, ...(lineupEntries && { lineupEntries }) };
+    });
 }
 
 /**
@@ -189,9 +205,26 @@ export async function runDailyLinks(deps: DailyLinksDeps = {}): Promise<DailyLin
       const overrides = await readEventOverrides(list.map((e) => e.id));
       // A failed override read must never let automation work around an admin's choice.
       if (!overrides) throw new Error("kunne ikke læse event-overrides — YouTube springes over");
+      const automatic = list.filter((e) => !overrides.has(e.id));
+
+      // Stored lookups first: what changed rules accept now needs no new search.
+      const recheckedShownBefore = new Map<string, string | null>();
+      try {
+        const recheck = await recheckStoredYoutubeSearches(automatic.flatMap(youtubeLookupNames).map(youtubeKey), clock(), async (key) => {
+          for (const e of automatic) {
+            if (recheckedShownBefore.has(e.id) || !youtubeLookupNames(e).some((n) => youtubeKey(n) === key)) continue;
+            recheckedShownBefore.set(e.id, (await getEventYoutubePreview(e))?.videoId ?? null);
+          }
+        });
+        report.youtube.rechecked = { artists: recheck.artists, found: recheck.found };
+        report.errors.push(...recheck.errors);
+      } catch (err) {
+        report.errors.push(`Genvurdering af gemte YouTube-søgninger fejlede: ${message(err)}`);
+      }
+
       const availability = await getPreviewAvailabilityForEvents(list);
       const withVideo = new Set(list.filter((_, i) => availability[i]).map((e) => e.id));
-      const keys = [...new Set(list.flatMap((e) => e.artists.map(youtubeKey)).filter(Boolean))];
+      const keys = [...new Set(list.flatMap((e) => youtubeLookupNames(e).map(youtubeKey)).filter(Boolean))];
       const cacheRows =
         keys.length === 0
           ? []
@@ -214,8 +247,10 @@ export async function runDailyLinks(deps: DailyLinksDeps = {}): Promise<DailyLin
       const shownBefore = new Map<string, string | null>();
       for (const g of groups) if (withVideo.has(g.eventId)) shownBefore.set(g.eventId, (await getEventYoutubePreview(list.find((e) => e.id === g.eventId)!))?.videoId ?? null);
 
+      for (const [id, videoId] of recheckedShownBefore) shownBefore.set(id, videoId);
+
       const tried = new Set<string>();
-      const touchedEvents = new Set<string>();
+      const touchedEvents = new Set<string>(recheckedShownBefore.keys());
       let consecutiveFailures = 0;
       let stopped = false;
       for (const group of groups) {

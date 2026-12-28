@@ -1,5 +1,7 @@
 import { and, asc, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { db } from "./client";
+import { b2bLineupColumns } from "./b2bLineupColumns";
+import { lineupEntriesFor } from "@/lib/b2bLineup";
 import { artistYoutubePreviewCache, eventYoutubePreviewOverrides, events } from "./schema";
 import type { VerifyUpdate } from "@/lib/eventYoutubeOverride";
 
@@ -22,6 +24,8 @@ export interface EventSummary {
   artists: string[];
   startDatetime: Date;
   published: boolean;
+  /** Culture Box only: the lineup with its B2B pairs joined, as the event page has it (findEvent only). */
+  lineupEntries?: string[];
 }
 
 const eventSummaryColumns = {
@@ -35,11 +39,14 @@ const eventSummaryColumns = {
 
 export async function findEvent(ref: { id: string } | { slug: string }): Promise<EventSummary | null> {
   const [row] = await db
-    .select(eventSummaryColumns)
+    .select({ ...eventSummaryColumns, ...b2bLineupColumns })
     .from(events)
     .where("id" in ref ? eq(events.id, ref.id) : eq(events.slug, ref.slug))
     .limit(1);
-  return row ?? null;
+  if (!row) return null;
+  const { canonicalSourceId, description, ...event } = row;
+  const lineupEntries = lineupEntriesFor({ ...event, canonicalSourceId, description });
+  return lineupEntries ? { ...event, lineupEntries } : event;
 }
 
 export async function getOverride(eventId: string): Promise<OverrideRow | null> {
