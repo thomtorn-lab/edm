@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { lt } from "drizzle-orm";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
@@ -26,6 +28,30 @@ export function adminOrigin(): string {
 
 export function isAdminAuthConfigured(): boolean {
   return (process.env.BETTER_AUTH_SECRET ?? "").length >= 32;
+}
+
+const TOTP_PATH = "/two-factor/verify-totp";
+
+/**
+ * RFC 6238 §5.2: a code works once. Better Auth (1.7.32) does not enforce that
+ * itself; its own fix was merged and then reverted. Remove this function and its
+ * call below once a release we run rejects used codes
+ * (github.com/better-auth/better-auth/issues/10387); the "used codes" tests stay.
+ *
+ * One statement, so of two simultaneous uses only one gets a row back. Better
+ * Auth's own cleanup deletes the expired rows.
+ */
+async function claimTotpCode(userId: string, code: string): Promise<boolean> {
+  const id = `totp-used:${createHash("sha256").update(`${userId}:${code}`).digest("hex")}`;
+  const now = new Date();
+  // Better Auth accepts a code for at most 90 seconds.
+  const row = { id, identifier: id, value: "used", expiresAt: new Date(now.getTime() + 120_000), createdAt: now, updatedAt: now };
+  const claimed = await db
+    .insert(adminVerification)
+    .values(row)
+    .onConflictDoUpdate({ target: adminVerification.id, set: row, setWhere: lt(adminVerification.expiresAt, now) })
+    .returning({ id: adminVerification.id });
+  return claimed.length === 1;
 }
 
 function createAdminAuth() {
@@ -92,9 +118,13 @@ function createAdminAuth() {
     databaseHooks: {
       session: {
         create: {
-          before: async (session, ctx) => ({
-            data: { ...session, twoFactorVerified: SECOND_FACTOR_PATHS.has(ctx?.path ?? "") },
-          }),
+          before: async (session, ctx) => {
+            // Runs only once the code has been found correct, and before any session exists.
+            if (ctx?.path === TOTP_PATH && !(await claimTotpCode(session.userId, String(ctx.body?.code)))) {
+              throw new APIError("UNAUTHORIZED", { message: "This code has already been used. Reload the page and sign in again with the next one.", code: "CODE_ALREADY_USED" });
+            }
+            return { data: { ...session, twoFactorVerified: SECOND_FACTOR_PATHS.has(ctx?.path ?? "") } };
+          },
         },
       },
     },

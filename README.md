@@ -379,6 +379,9 @@ management (`src/lib/adminAuth/`).
 - **Login data** is in its own Postgres schema, `admin_auth`, outside `public` and therefore outside
   what Supabase's Data API exposes by default. The authenticator key and the single-use backup codes
   are encrypted with `BETTER_AUTH_SECRET`. Trusted devices are off.
+- **An authenticator code works once** (RFC 6238 §5.2). Better Auth does not enforce this yet
+  ([#10387](https://github.com/better-auth/better-auth/issues/10387)), so `claimTotpCode` in
+  `auth.ts` does. Remove it once a Better Auth release we run rejects used codes.
 - **Attempt limits**: 5 password attempts per address per 15 minutes; two-factor locks for 15
   minutes after 10 wrong codes.
 - **HTTP Basic Auth** (`ADMIN_USERNAME`/`ADMIN_PASSWORD`, `src/proxy.ts`) is still in front of all of

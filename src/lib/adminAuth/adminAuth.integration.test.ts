@@ -78,7 +78,9 @@ class Browser {
   }
 }
 
-const totp = (uri: string) => createOTP(new TextDecoder().decode(base32.decode(new URL(uri).searchParams.get("secret")!)), { digits: 6, period: 30 }).totp();
+/** The code shown now, or `ahead` steps from now: the next one is accepted early, and a code works only once. */
+const totp = (uri: string, ahead = 0) =>
+  createOTP(new TextDecoder().decode(base32.decode(new URL(uri).searchParams.get("secret")!)), { digits: 6, period: 30 }).hotp(Math.floor(Date.now() / 30_000) + ahead);
 const createAccount = (body: unknown = { email: EMAIL, password: PASSWORD }, over: Record<string, string> = {}) =>
   setup.POST(new Browser().request("/api/admin/setup", body, { authorization: BASIC, ...over }));
 
@@ -174,7 +176,7 @@ describe.runIf(CAN_RUN)("admin login against a real PostgreSQL", () => {
       expect(await browser.denied()).toBeNull();
       const b = await atSecondStep();
       expect(await b.state()).toBe("none");
-      expect((await b.auth("/two-factor/verify-totp", { code: await totp(totpURI) })).status).toBe(200);
+      expect((await b.auth("/two-factor/verify-totp", { code: await totp(totpURI, 1) })).status).toBe(200);
       expect(await b.state()).toBe("verified");
     });
 
@@ -215,6 +217,61 @@ describe.runIf(CAN_RUN)("admin login against a real PostgreSQL", () => {
       const { browser } = await enrolled();
       for (const [k, v] of browser.cookies) browser.cookies.set(k, v.slice(0, -6) + "AAAAA%3D");
       expect(await browser.state()).toBe("none");
+    });
+  });
+
+  describe("used codes", () => {
+    const usedCodes = async () => (await db.query("SELECT 1 FROM admin_auth.verification WHERE id LIKE 'totp-used:%'")).rowCount;
+    const sessions = async () => (await db.query("SELECT 1 FROM admin_auth.session")).rowCount;
+
+    it("are refused at the next login, including the one from enrolment", async () => {
+      const { totpURI, backupCodes } = await enrolled();
+      const code = await totp(totpURI, 1);
+      const first = await atSecondStep("203.0.113.31");
+      expect((await first.auth("/two-factor/verify-totp", { code })).status).toBe(200);
+      const before = await sessions();
+      for (const used of [code, await totp(totpURI)]) {
+        const b = await atSecondStep("203.0.113.32");
+        const res = await b.auth("/two-factor/verify-totp", { code: used });
+        expect(res.status).toBe(401);
+        expect(await res.json()).toMatchObject({ code: "CODE_ALREADY_USED" });
+        expect(await b.state()).toBe("none");
+      }
+      expect(await sessions()).toBe(before);
+      const b = await atSecondStep("203.0.113.33");
+      expect((await b.auth("/two-factor/verify-backup-code", { code: backupCodes[0] })).status).toBe(200);
+    });
+
+    it("let one of several simultaneous logins through", async () => {
+      const { totpURI } = await enrolled();
+      const browsers: Browser[] = [];
+      for (let i = 0; i < 8; i++) {
+        browsers.push(await atSecondStep(`203.0.113.${100 + i}`));
+        await db.query("DELETE FROM admin_auth.rate_limit");
+      }
+      const code = await totp(totpURI, 1);
+      await Promise.all(browsers.map((b) => b.auth("/two-factor/verify-totp", { code })));
+      expect((await Promise.all(browsers.map((b) => b.state()))).filter((s) => s === "verified")).toHaveLength(1);
+    });
+
+    it("are recorded only once found correct, and without the code itself", async () => {
+      const { totpURI } = await enrolled();
+      await db.query("DELETE FROM admin_auth.verification WHERE id LIKE 'totp-used:%'");
+      const code = await totp(totpURI, 1);
+      const b = await atSecondStep();
+      expect((await b.auth("/two-factor/verify-totp", { code: code === "000000" ? "111111" : "000000" })).status).toBe(401);
+      expect(await usedCodes()).toBe(0);
+      expect((await b.auth("/two-factor/verify-totp", { code })).status).toBe(200);
+      expect(await usedCodes()).toBe(1);
+      expect(JSON.stringify((await db.query("SELECT id, identifier, value FROM admin_auth.verification")).rows)).not.toContain(`"${code}"`);
+    });
+
+    it("do not block the same digits once the record has expired", async () => {
+      const { totpURI } = await enrolled();
+      const code = await totp(totpURI, 1);
+      expect((await (await atSecondStep("203.0.113.41")).auth("/two-factor/verify-totp", { code })).status).toBe(200);
+      await db.query("UPDATE admin_auth.verification SET expires_at = now() - interval '1 second' WHERE id LIKE 'totp-used:%'");
+      expect((await (await atSecondStep("203.0.113.42")).auth("/two-factor/verify-totp", { code })).status).toBe(200);
     });
   });
 
