@@ -76,6 +76,14 @@ describe("runIngestionPipeline", () => {
       expect(result.secondaryGenreSuggestion).toBe("techno");
     });
 
+    it("suggests the second genre from the same family too, and changes nothing else about the decision", () => {
+      const candidate = { startDatetime: FUTURE, genreHint: "melodic-techno", genreConfidenceHint: "high" } as const;
+      const withField = runIngestionPipeline(raw({ ...candidate, structuredGenreField: "Techno, Melodic Techno" }), { venues: VENUES, existingEvents: [] });
+      const withoutField = runIngestionPipeline(raw(candidate), { venues: VENUES, existingEvents: [] });
+      expect(withField.secondaryGenreSuggestion).toBe("techno");
+      expect({ ...withField, secondaryGenreSuggestion: null }).toEqual(withoutField);
+    });
+
     it("future-only: the identical candidate, dated in the past, never gets a secondary suggestion", () => {
       const result = runIngestionPipeline(
         raw({

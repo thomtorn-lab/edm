@@ -111,7 +111,7 @@ describe("suggestSecondaryGenre", () => {
       expect(suggestSecondaryGenre("Trance, Psytrance", "techno", "high")).toBeNull();
     });
 
-    it("a same-family pair (two siblings of the primary's own group) is not a genuinely second genre — abstains", () => {
+    it("two genres from the primary's own family, neither of them the primary — unclear which is second, abstains", () => {
       expect(suggestSecondaryGenre("House, Tech House", "deep-house", "high")).toBeNull();
     });
   });
@@ -143,9 +143,29 @@ describe("genre system revision (2026-10-24) — suggestions follow the pair rul
     expect(suggestSecondaryGenre("Techno, Electronic", "techno", "high")).not.toBe("electronic-other");
   });
 
-  it("never suggests a main genre's own subgenre or parent", () => {
-    expect(suggestSecondaryGenre("Trance, Psytrance", "trance", "high")).toBeNull();
-    expect(suggestSecondaryGenre("Hard Techno, Techno", "hard-techno", "high")).toBeNull();
+  it.each([
+    ["Trance, Psytrance", "trance", "psytrance"],
+    ["Trance, Psytrance", "psytrance", "trance"],
+    ["Hard Techno, Techno", "hard-techno", "techno"],
+    ["Techno, Melodic Techno", "melodic-techno", "techno"],
+    ["Deep House, House", "deep-house", "house"],
+    ["Hard Techno, Hypnotic Techno", "hard-techno", "hypnotic-techno"],
+    ["Tech House, Deep House", "deep-house", "tech-house"],
+  ] as const)("suggests the other named genre from the same family (allowed since PR #296): %s, primary %s -> %s", (field, primary, secondary) => {
+    expect(suggestSecondaryGenre(field, primary, "high")).toBe(secondary);
+    expect(suggestSecondaryGenre(field, primary, "low")).toBeNull();
+  });
+
+  it("one compound genre name is one genre, never a pair with its main genre", () => {
+    expect(suggestSecondaryGenre("Melodic Techno", "melodic-techno", "high")).toBeNull();
+  });
+
+  it("three genres from the same family stay ambiguous", () => {
+    expect(suggestSecondaryGenre("Techno, Hard Techno, Melodic Techno", "hard-techno", "high")).toBeNull();
+  });
+
+  it("Electronic / Other as primary never gets a second genre", () => {
+    expect(suggestSecondaryGenre("Techno, House", "electronic-other", "high")).toBeNull();
   });
 
   it("still suggests a genre from a different family", () => {

@@ -70,6 +70,7 @@ Overgenrer udledes altid af hierarkiet (`withDerivedParents`). En udledt overgen
 - To forskellige genrer kan frit kombineres i begge rækkefølger, også en hovedgenre med sin egen undergenre og to undergenrer fra samme hovedgenre.
   **Ændret beslutning 2026-12-27 (PR #296):** Den godkendte model fra 2026-10-24 (PR #172) tillod ikke en hovedgenre sammen med sin egen undergenre. Den regel er ophævet. Resten af modellen gælder uændret.
 - Electronic / Other kun alene.
+- **Automatisk forslag til sekundær genre** (`suggestSecondaryGenre`, kun nye rækker i Discovery Queue): Når kildens verificerede genrefelt angiver præcis to forskellige genrer, og den ene er den primære, foreslås den anden, også når de er i samme genrefamilie. Nævnes den primære ikke selv, kræves det fortsat, at præcis én af de to er i dens familie. Tre eller flere genrer, lav sikkerhed eller fri tekst giver intet forslag. Et event, der publiceres automatisk uden om køen, får fortsat én genre.
 - Valideringen køres kun, når en gem-handling ændrer et genrefelt. Eksisterende admin-låste kombinationer bevares og blokerer ikke andre redigeringer.
 
 **Lagring og lås** (2026-11-02, `genreFieldsFromTags`, `resolveAdminGenreTags`, `GENRE_LOCK_FIELDS`):
@@ -173,7 +174,7 @@ I dag linker kun mærket "Techno" til `/genres/techno`.
 | K2 | Discogs-styles | `discogsGenreMapping.test.ts` |
 | K3/K4 | Parregler i admin og API; eksisterende låste kombinationer bevares | `taxonomy.test.ts`, `db/writes.test.ts`, `admin/EventManager.test.tsx` |
 | K5 | Industrial-loft; legacy-hint tildeles aldrig | `adapters/pipeline.test.ts` |
-| K6 | Forslag til sekundær genre følger parreglerne | `secondaryGenreSuggestion.test.ts` |
+| K6 | Forslag til sekundær genre følger parreglerne, også inden for samme genrefamilie | `secondaryGenreSuggestion.test.ts` |
 | N | Nyhedsbrevets valg og bagudkompatibilitet | `taxonomy.test.ts`, `NewsletterPreferencesForm.test.tsx`, `newsletter/genreMatching.test.ts` |
 | D3 | Statiske data og seed-data er gyldige | `src/lib/data/genreData.test.ts` |
 | S1–S7 | `/genres/techno` (200, index, self-canonical, title/H1/description, også uden events), central allowlist (kun Techno), ingen dynamisk genre-route (ikke-godkendte = 404), sitemap kun fra allowlisten og uden parameter-URL'er, forsidens canonical og robots uændret | `genres/techno/page.test.tsx`, `genres/genreRoutes.test.ts`, `sitemap.test.ts`, `page.test.tsx`, `robotsMeta.test.ts` |

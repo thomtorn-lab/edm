@@ -45,8 +45,8 @@ import { findAllGenreMatches } from "./deterministicGenreMapping";
  * This module makes no such attempt — it never looks at free prose at all.
  *
  * Still never raw keyword frequency, never qualifier/influence-phrase
- * stripping: a structured field naming three or more distinct genre
- * families is ambiguous (which two actually matter?) and is never a
+ * stripping: a structured field naming three or more distinct
+ * genres is ambiguous (which two actually matter?) and is never a
  * candidate — precision over recall, exactly as the three-and-more-genre
  * real examples in the original investigation (e.g. a lineup "spanning
  * Melodic Techno, Garage, Hypnotic Techno, Trance, and Hard Techno") are
@@ -70,40 +70,41 @@ function familyOf(slug: GenreSlug): GenreSlug {
 
 /**
  * Given a qualifying pair and the already-resolved primary genre, decides
- * whether the pair corroborates that primary (one element shares its exact
- * slug or its genre FAMILY — see familyOf) and, if
- * so, returns the OTHER element as the secondary candidate — but only when
- * that other element is in a genuinely DIFFERENT group than the primary.
+ * whether the pair corroborates that primary and, if so, returns the OTHER
+ * element as the secondary candidate:
+ *   - One element IS the primary: the source names the primary and one more
+ *     genre, so the other one is the candidate, whatever its family. Since
+ *     2026-12-27 (PR #296) any two different genres may be combined, so
+ *     "Techno, Melodic Techno" or "House, Deep House" is a valid pair.
+ *   - Neither element is the primary, but exactly one belongs to its genre
+ *     FAMILY (see familyOf): the family match corroborates the primary, and
+ *     the element from the other family is the candidate.
+ *   - Neither element is the primary and both are in its family (e.g.
+ *     "House, Tech House" against a "deep-house" primary): the field doesn't
+ *     name the primary and doesn't say which of the two is second. Abstains.
+ *   - Neither element relates to the primary: conflicting evidence. Abstains.
  *
  * This is what makes a bare "house"/"garage" mention safe here even though
  * neither may independently trigger classification elsewhere: it is never
  * read alone — it only ever matters as one half of an explicit pair drawn
- * from a verified structured field, and only ever becomes a secondary
- * suggestion when the OTHER half already anchors to the existing primary's
- * own family. Two pair elements that both share the primary's group (e.g.
- * "house" and "tech house" against a "deep-house" primary) are a
- * same-family pair, not a genuinely second genre, and are never promoted —
- * matching every real manually-curated dual-genre event found in the
- * original investigation, every one of which pairs across two DIFFERENT
- * groups, never two siblings in the same one.
+ * from a verified structured field whose OTHER half anchors to the primary.
  */
 function secondaryCandidateFromPair(pair: GenrePair, primaryGenre: GenreSlug): GenreSlug | null {
-  const primaryFamily = familyOf(primaryGenre);
   const [a, b] = pair;
-  const aAnchorsPrimary = a === primaryGenre || familyOf(a) === primaryFamily;
-  const bAnchorsPrimary = b === primaryGenre || familyOf(b) === primaryFamily;
+  let candidate: GenreSlug | null = null;
+  if (a === primaryGenre) candidate = b;
+  else if (b === primaryGenre) candidate = a;
+  else {
+    const primaryFamily = familyOf(primaryGenre);
+    const aAnchorsPrimary = familyOf(a) === primaryFamily;
+    const bAnchorsPrimary = familyOf(b) === primaryFamily;
+    if (aAnchorsPrimary !== bAnchorsPrimary) candidate = aAnchorsPrimary ? b : a;
+  }
 
   // The candidate must also be a valid second tag next to the primary
   // (taxonomy.ts validateGenreTags: never Electronic / Other, never a
   // legacy value).
-  const candidate = aAnchorsPrimary && !bAnchorsPrimary ? b : bAnchorsPrimary && !aAnchorsPrimary ? a : null;
-  if (candidate && isValidSecondaryGenre(primaryGenre, candidate)) return candidate;
-  // Neither element relates to the already-established primary (unrelated/
-  // conflicting evidence), or both do (a same-family pair — the model
-  // allows those, but this automatic suggestion
-  // stays conservative and leaves that to an admin) — either way, this
-  // field doesn't corroborate a secondary.
-  return null;
+  return candidate && isValidSecondaryGenre(primaryGenre, candidate) ? candidate : null;
 }
 
 /**
@@ -121,12 +122,12 @@ function secondaryCandidateFromPair(pair: GenrePair, primaryGenre: GenreSlug): G
  *   - no primary genre is resolved, or its confidence is "low";
  *   - the adapter supplied no structured genre field at all (by far the
  *     most common case — most sources have no such verified field);
- *   - the field doesn't name EXACTLY two distinct genre families (zero or
+ *   - the field doesn't name EXACTLY two distinct genres (zero or
  *     one is insufficient evidence of a SECOND genre; three or more is
  *     ambiguous — which two actually matter?);
- *   - the qualifying pair's two genres are both in the primary's own group
- *     (a same-family pair, not a second genre), or neither relates to the
- *     primary at all (unrelated/conflicting evidence).
+ *   - the field doesn't name the primary itself and either both genres are
+ *     in the primary's family (unclear which is second) or neither relates
+ *     to the primary at all (unrelated/conflicting evidence).
  */
 export function suggestSecondaryGenre(
   structuredGenreField: string | null | undefined,
