@@ -225,11 +225,20 @@ source — consistent with the brief's "a few minutes of exception handling," no
 
 ### Nightlife date logic (`datetime.ts`)
 
-Club nights routinely run past midnight, so a plain calendar day breaks "Tonight", weekend
-filters and archival timing. Every instant maps to a **nightlife day**: its calendar date, except
-anything before 06:00 local still belongs to the previous night. `isTonight`, `isThisWeekend`,
-`isNextWeekend`, month grouping, and archival (`isPastEvent`) all key off this, not the raw
-calendar date. `now` is read from the visitor's own browser clock (`EventExplorer` mounts before
+Club nights routinely run past midnight, so a plain calendar day breaks "Tonight" and archival
+timing. Every instant maps to a **nightlife day**: its calendar date, except anything before 06:00
+local still belongs to the previous night. `isTonight` and archival (`isPastEvent`) key off this,
+not the raw calendar date.
+
+Month grouping and the weekend filters follow the start date shown on the event instead (all
+Europe/Copenhagen): `groupByMonth` uses the calendar month the event starts in, and `isThisWeekend`
+/ `isNextWeekend` take events starting from Friday 00:00 up to, but not including, Monday 06:00. So
+an event starting 1 January at 00:30 is listed under January and, when that is a Friday, in that
+weekend — while Tonight still counts it as part of 31 December's night. `/this-weekend` uses the
+same selection as the homepage's This weekend filter. The filters switch to the next weekend on
+Monday at 06:00.
+
+`now` is read from the visitor's own browser clock (`EventExplorer` mounts before
 computing it) rather than baked in at build/request time, so correctness doesn't depend on cache
 freshness. See `src/lib/datetime.test.ts` for the edge cases this covers (midnight/month/year
 rollovers, weekend boundaries, overnight archival).
