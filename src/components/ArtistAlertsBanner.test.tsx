@@ -35,6 +35,17 @@ describe("ArtistAlertsBanner", () => {
     expect(arrow.getAttribute("aria-hidden")).toBe("true");
   });
 
+  it("sets the label in the navigation's font, semibold, not the logo's display font (2026-12-28)", () => {
+    render(<ArtistAlertsBanner />);
+    const labels = screen.getAllByText("Artist Alerts");
+    expect(labels).toHaveLength(2); // mobile and desktop layouts
+    for (const label of labels) {
+      const classes = label.className.split(/\s+/);
+      expect(classes).toEqual(expect.arrayContaining(["font-semibold", "uppercase", "text-accent"]));
+      expect(classes).not.toContain("font-display");
+    }
+  });
+
   it("keeps its own top and bottom border, with the header divider below it (2026-12-25)", () => {
     const { container } = render(<ArtistAlertsBanner />);
     const wrapper = container.querySelector("[data-header-banner]") as HTMLElement;
