@@ -7,6 +7,7 @@ import { getExternalLinks } from "@/lib/links";
 import { admissionStatus } from "@/lib/freeBefore";
 import { artistTitleDisplay, cleanEventTitle, formatLineupEntry, lineupDuplicatesTitle, subVenueLabel } from "@/lib/eventPresentation";
 import AddToCalendar from "./AddToCalendar";
+import { NavLink } from "./NavPendingHint";
 import StatusBadge, { getEventStatuses } from "./StatusBadge";
 import AccessStatus, { type AccessStatusValue } from "./AccessStatus";
 import { SITE_URL } from "@/lib/siteUrl";
@@ -78,6 +79,8 @@ const MOBILE_ICON_TARGET_FROM = {
     3: "group hidden min-[385px]:flex h-11 w-11 items-center justify-center text-text-secondary-strong",
   },
 } as const;
+/** Click-feedback underline of the Video/Audio targets: as wide as the 36px icon box, just below it, inside the 44px target. */
+const MOBILE_ICON_HINT = "inset-x-1 bottom-0";
 const MOBILE_ICON_BOX =
   "flex h-9 w-9 items-center justify-center rounded-[10px] border border-border-strong transition-colors group-hover:border-accent-dim group-hover:text-text-primary";
 /** AddToCalendar's own button, styled as the same icon target (its svg is the icon). */
@@ -413,14 +416,14 @@ export default function EventRow({
                     clean, title-specific accessible name instead of the
                     visible glyph + "Video" being read out separately. */}
                 {withMobileCalendar(
-                  <Link
+                  <NavLink
                     href={`${eventHref}#video`}
                     aria-label={`Go to artist preview video for ${displayTitle}`}
-                    className={`${TAP_AREA} inline-flex items-center gap-1 rounded-full border border-border-strong px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-tertiary transition-colors hover:border-accent-dim hover:text-text-primary focus-visible:border-accent-dim focus-visible:text-text-primary order-1 sm:order-none ${mediaBadgeOffset}`}
+                    className={`relative inline-flex items-center gap-1 rounded-full border border-border-strong px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-tertiary transition-colors hover:border-accent-dim hover:text-text-primary focus-visible:border-accent-dim focus-visible:text-text-primary order-1 sm:order-none ${mediaBadgeOffset}`}
                   >
                     <span aria-hidden="true" className="text-accent">▶</span>
                     Video
-                  </Link>
+                  </NavLink>
                 )}
               </>
             )}
@@ -440,24 +443,24 @@ export default function EventRow({
                 {/* Bound with the mobile Calendar only when there's no VIDEO
                     badge to carry it. */}
                 {event.hasArtistPreview ? (
-                  <Link
+                  <NavLink
                     href={`${eventHref}#soundcloud`}
                     aria-label={`Go to audio links for ${displayTitle}`}
-                    className={`${TAP_AREA} inline-flex items-center gap-1 rounded-full border border-border-strong px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-tertiary transition-colors hover:border-accent-dim hover:text-text-primary focus-visible:border-accent-dim focus-visible:text-text-primary order-1 sm:order-none ${mediaBadgeOffset}`}
+                    className={`relative inline-flex items-center gap-1 rounded-full border border-border-strong px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-tertiary transition-colors hover:border-accent-dim hover:text-text-primary focus-visible:border-accent-dim focus-visible:text-text-primary order-1 sm:order-none ${mediaBadgeOffset}`}
                   >
                     <span aria-hidden="true" className="text-accent">♫</span>
                     Audio
-                  </Link>
+                  </NavLink>
                 ) : (
                   withMobileCalendar(
-                    <Link
+                    <NavLink
                       href={`${eventHref}#soundcloud`}
                       aria-label={`Go to audio links for ${displayTitle}`}
-                      className={`${TAP_AREA} inline-flex items-center gap-1 rounded-full border border-border-strong px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-tertiary transition-colors hover:border-accent-dim hover:text-text-primary focus-visible:border-accent-dim focus-visible:text-text-primary order-1 sm:order-none ${mediaBadgeOffset}`}
+                      className={`relative inline-flex items-center gap-1 rounded-full border border-border-strong px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-tertiary transition-colors hover:border-accent-dim hover:text-text-primary focus-visible:border-accent-dim focus-visible:text-text-primary order-1 sm:order-none ${mediaBadgeOffset}`}
                     >
                       <span aria-hidden="true" className="text-accent">♫</span>
                       Audio
-                    </Link>
+                    </NavLink>
                   )
                 )}
               </>
@@ -530,13 +533,14 @@ export default function EventRow({
         </div>
         <Link
           href={eventHref}
-          className="group block break-words text-[19px] font-bold leading-[25px] tracking-[-0.01em] text-text-primary underline decoration-1 decoration-transparent underline-offset-4 hover:decoration-current focus-visible:decoration-current"
+          className="block break-words text-[19px] font-bold leading-[25px] tracking-[-0.01em] text-text-primary underline decoration-1 decoration-transparent underline-offset-4 hover:decoration-current focus-visible:decoration-current"
         >
           {titleHead}
-          {/* The arrow follows the title's last word (never wraps onto a line of its own). */}
+          {/* The arrow follows the title's last word (never wraps onto a line of its own)
+              and takes the title's own colour (currentColor). */}
           <span className="whitespace-nowrap">
             {titleTail}
-            <svg aria-hidden="true" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth={1.8} className="ml-1 inline-block h-[14px] w-[14px] align-[-1px] text-text-tertiary transition-colors group-hover:text-text-primary">
+            <svg aria-hidden="true" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth={1.8} className="ml-1 inline-block h-4 w-4 align-[-2px]">
               <path d="M2 9h13M10 4l5 5-5 5" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </span>
@@ -575,16 +579,16 @@ export default function EventRow({
               buttonClassName={MOBILE_CALENDAR_BUTTON}
             />
             {event.hasArtistPreview && (
-              <Link href={`${eventHref}#video`} aria-label={`Go to artist preview video for ${displayTitle}`} className={mobileIconClass(2)}>
+              <NavLink href={`${eventHref}#video`} aria-label={`Go to artist preview video for ${displayTitle}`} className={`relative ${mobileIconClass(2)}`} hintPosition={MOBILE_ICON_HINT}>
                 <span className={MOBILE_ICON_BOX}>
                   <svg aria-hidden="true" viewBox="0 0 14 14" fill="currentColor" className="h-3.5 w-3.5">
                     <path d="M3.5 2.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L4.4 1.7a.6.6 0 0 0-.9.5Z" />
                   </svg>
                 </span>
-              </Link>
+              </NavLink>
             )}
             {event.hasAudioLinks && (
-              <Link href={`${eventHref}#soundcloud`} aria-label={`Go to audio links for ${displayTitle}`} className={mobileIconClass(event.hasArtistPreview ? 3 : 2)}>
+              <NavLink href={`${eventHref}#soundcloud`} aria-label={`Go to audio links for ${displayTitle}`} className={`relative ${mobileIconClass(event.hasArtistPreview ? 3 : 2)}`} hintPosition={MOBILE_ICON_HINT}>
                 <span className={MOBILE_ICON_BOX}>
                   <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} className="h-4 w-4">
                     <path d="M7.5 15V4.5l9-2V13" strokeLinejoin="round" />
@@ -592,7 +596,7 @@ export default function EventRow({
                     <circle cx="14.25" cy="13" r="2.25" />
                   </svg>
                 </span>
-              </Link>
+              </NavLink>
             )}
           </div>
         </div>

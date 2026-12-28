@@ -1589,3 +1589,32 @@ describe("EventRow — one access status: SOLD OUT > FREE BEFORE (also beside Ti
     expect(tooltip.className.split(/\s+/)).toContain("block");
   });
 });
+
+describe("EventRow — title arrow and Video/Audio click feedback (2026-12-28)", () => {
+  afterEach(cleanup);
+
+  it("draws the mobile title arrow in the title's own colour at 16px", () => {
+    const { container } = render(<EventRow event={makeEvent()} />);
+    const arrow = container.querySelector('[data-mobile-only] a[href="/events/test-event"] svg')!;
+    const classes = arrow.getAttribute("class")!.split(/\s+/);
+    expect(arrow.getAttribute("stroke")).toBe("currentColor");
+    expect(classes.some((c) => c.includes("text-"))).toBe(false);
+    expect(classes).toEqual(expect.arrayContaining(["h-4", "w-4"]));
+  });
+
+  it.each(["#video", "#soundcloud"])("shows the shared underline at once on a plain click on %s, in both layouts", (hash) => {
+    const { container } = render(<EventRow event={{ ...makeEvent(), hasArtistPreview: true, hasAudioLinks: true }} />);
+    const links = container.querySelectorAll(`a[href$="${hash}"]`);
+    expect(links).toHaveLength(2);
+    links.forEach((link) => {
+      expect(link.className.split(/\s+/)).toContain("relative");
+      const hint = link.querySelector(".nav-pending-hint")!;
+      expect(hint.getAttribute("data-pending")).toBeNull();
+      // A new-tab click leaves this page alone, so it gives no feedback.
+      fireEvent.click(link, { button: 0, ctrlKey: true });
+      expect(hint.getAttribute("data-pending")).toBeNull();
+      fireEvent.click(link, { button: 0 });
+      expect(hint.getAttribute("data-pending")).toBe("true");
+    });
+  });
+});
