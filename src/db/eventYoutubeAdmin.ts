@@ -1,6 +1,7 @@
 import { clearEventOverride, findEvent, getOverride, hideEventVideo, setEventVideo, type OverrideRow } from "./eventYoutubeOverrides";
 import { allowArtistVideo, rejectArtistVideo, rejectedVideosForLineup } from "./youtubeVideoRejection";
 import { enrichArtistYoutubePreviews } from "./youtubePreview";
+import { previewLookupNames } from "@/lib/enrichment/b2bPair";
 import { getVideoSnippet, type YoutubeVideoSnippet } from "@/lib/enrichment/youtubeClient";
 import { isVideoPlayable, parseYoutubeVideoId, resolveEventOverride } from "@/lib/eventYoutubeOverride";
 import { getArtistYoutubePreviewForLineup } from "@/lib/queries";
@@ -77,8 +78,8 @@ export async function getEventYoutubeAdminState(eventId: string): Promise<EventY
   const event = await requireEvent(eventId);
   const [row, autoMatch, rejected] = await Promise.all([
     getOverride(event.id),
-    getArtistYoutubePreviewForLineup(event.artists),
-    rejectedVideosForLineup(event.artists),
+    getArtistYoutubePreviewForLineup(previewLookupNames(event.artists, event.lineupEntries)),
+    rejectedVideosForLineup(previewLookupNames(event.artists, event.lineupEntries)),
   ]);
   const decision = resolveEventOverride(row);
   const shown =
@@ -116,7 +117,7 @@ export async function getEventYoutubeAdminState(eventId: string): Promise<EventY
  */
 export async function rejectEventYoutubeMatch(eventId: string, videoId: unknown): Promise<EventYoutubeAdminState> {
   const event = await requireEvent(eventId);
-  const match = await getArtistYoutubePreviewForLineup(event.artists);
+  const match = await getArtistYoutubePreviewForLineup(previewLookupNames(event.artists, event.lineupEntries));
   if (!match || match.videoId !== videoId) {
     throw new EventYoutubeAdminError("That video is no longer the automatic match — nothing was saved. Reload to see the current one.", 409);
   }
@@ -128,7 +129,7 @@ export async function rejectEventYoutubeMatch(eventId: string, videoId: unknown)
 /** Takes back a rejection; the artist is looked up again, so the video can be chosen again if it still passes every rule. */
 export async function allowEventYoutubeVideo(eventId: string, videoId: unknown): Promise<EventYoutubeAdminState> {
   const event = await requireEvent(eventId);
-  const found = (await rejectedVideosForLineup(event.artists)).filter((r) => r.videoId === videoId);
+  const found = (await rejectedVideosForLineup(previewLookupNames(event.artists, event.lineupEntries))).filter((r) => r.videoId === videoId);
   if (found.length === 0) throw new EventYoutubeAdminError("That video isn't rejected for anyone in this lineup — nothing was changed.", 404);
   for (const r of found) await allowArtistVideo(r.artistName, r.videoId);
   await enrichArtistYoutubePreviews(found.map((r) => r.artistName));

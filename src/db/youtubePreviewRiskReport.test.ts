@@ -1,3 +1,4 @@
+import { trustedChannelByName } from "@/lib/enrichment/youtubeTrustedChannels";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -22,7 +23,7 @@ import {
 } from "./youtubePreviewRiskReport";
 
 function evidenceFor(name: string, videoId: string, title: string, channelTitle: string, channelMatch: "own" | "trusted") {
-  const candidate = { videoId, title, channelId: "c", channelTitle, channelMatch, publishedAt: "2025-01-01T00:00:00Z" };
+  const candidate = { videoId, title, channelId: trustedChannelByName(channelTitle)?.id ?? "c", channelTitle, channelMatch, publishedAt: "2025-01-01T00:00:00Z" };
   return {
     rawArtistName: name,
     cleanedName: name,

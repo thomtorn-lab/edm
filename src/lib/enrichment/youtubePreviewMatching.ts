@@ -1,7 +1,9 @@
 import { cleanArtistDisplayName, normalizeArtistName } from "./genreEnrichment";
 
 export { cleanArtistDisplayName, normalizeArtistName };
-import type { YoutubeSearchItem, YoutubeVideoDetails } from "./youtubeClient";
+import { decodeHtmlEntities, type YoutubeSearchItem, type YoutubeVideoDetails } from "./youtubeClient";
+import { splitB2bPair } from "./b2bPair";
+import { trustedChannelById, trustedChannelByName, trustedTitleShowsPerformance, type TrustedChannel } from "./youtubeTrustedChannels";
 
 /**
  * Pure(-ish) YouTube Artist Preview matching orchestration — Rule A only
@@ -128,35 +130,14 @@ export const VERIFY_STALE_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Globally-recognized third-party channels validated in the feasibility
- * audit, plus the live-set channels HÖR Berlin, Cercle, Mixmag and Keep Hush
- * (owner decision 2026-11-03) — never extended here without an explicit
- * decision. Exact (normalized) match only — no substring/fuzzy containment,
- * so "Not Tomorrowland Fanpage" or "Cercle Fan" never qualifies. A trusted
- * channel still needs the exact artist name in the title and passes the
- * short-continuation guard (checkTrustedChannelSuffix).
+ * Version of the content and channel rules a stored lookup was judged by
+ * (evidence.rulesVersion — our own data, so it survives the 30-day deletion
+ * of the search record). Raise it when a change can make an earlier rejected
+ * candidate acceptable: the daily job then judges the stored candidates once
+ * more, without a new search (rematchFromStoredSearch below).
+ * 2 = PR 2A: approved channels with a title requirement (2026-12-28).
  */
-export const TRUSTED_CHANNELS = new Set(["boiler room", "tomorrowland", "dgtl", "ukf on air", "hör berlin", "cercle", "mixmag", "keep hush"]);
-
-/**
- * The four live channels added 2026-11-03 qualify only with their own
- * channel id, not just their name — channel names are not unique on
- * YouTube. Each id was verified 2026-11-06 against the YouTube Data API
- * (videos.list on one of the channel's own uploads returned this id with
- * this exact channel name).
- */
-export const PINNED_TRUSTED_CHANNEL_IDS: ReadonlyMap<string, string> = new Map([
-  ["hör berlin", "UCmfF7JZv26UUKyRedViGIlw"],
-  ["cercle", "UCPKT_csvP72boVX0XrMtagQ"],
-  ["mixmag", "UCQdCIrTpkhEH5Z8KPsn7NvQ"],
-  ["keep hush", "UCQAnY_suiNH0MvdTHk5GiBA"],
-]);
-
-function isTrustedChannel(channelNormalized: string, channelId: string): boolean {
-  if (!TRUSTED_CHANNELS.has(channelNormalized)) return false;
-  const pinned = PINNED_TRUSTED_CHANNEL_IDS.get(channelNormalized);
-  return pinned === undefined || pinned === channelId;
-}
+export const RULES_VERSION = 2;
 
 /**
  * The three generic/common-word collisions the audit actually surfaced
@@ -245,12 +226,26 @@ export const NON_PERFORMANCE_TITLE_TERMS: readonly RegExp[] = [
   /\bbehind the scenes\b/i,
   /\btrack[\s-]by[\s-]track\b/i,
   /\bq\s*&\s*a\b/i,
+  // Added 2026-12-28 (PR 2A): music videos, still pictures, visualizers,
+  // audio-only uploads and clips about a performance.
+  /\bofficial (?:music |lyric |hd |4k )?(?:video|audio)\b/i,
+  /\b(?:music video|musikvideo|videoclip)\b/i,
+  /\bvisuali[sz]er\b/i,
+  /\blyrics?\b/i,
+  /\baudio only\b/i,
+  /\b(?:static|still) (?:image|picture)\b/i,
+  /\b(?:trailer|teaser|recap)\b/i,
+  /\bafter[\s-]?movie\b/i,
+  /\bhow i (?:play|dj)\b/i,
+  /\bradio mix\b/i,
 ];
 
 function withoutArtistName(title: string, artistName: string): string {
-  const name = artistName.trim();
-  if (!name) return title;
-  return title.replace(new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(name)}(?=[^\\p{L}\\p{N}]|$)`, "giu"), "$1 ");
+  // For a B2B pair each of the two names is removed, so "b2b" itself stays and counts.
+  const names = splitB2bPair(artistName) ?? [artistName.trim()];
+  return names
+    .filter(Boolean)
+    .reduce((rest, name) => rest.replace(new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(name)}(?=[^\\p{L}\\p{N}]|$)`, "giu"), "$1 "), title);
 }
 
 /** The first non-performance term found in the title (with the artist's own name removed first), or null. */
@@ -266,9 +261,9 @@ export function nonPerformanceTitleTerm(title: string | null | undefined, artist
 
 /**
  * Words that say the video IS a performance (2026-11-14). Required only for
- * a video on the artist's OWN channel: a trusted live channel (Boiler Room,
- * Cercle, ...) only uploads performances, but an artist's own channel also
- * holds vlogs, films and talk ("Ridin´ round NYC with Miss Bashful",
+ * a video on the artist's OWN channel; an approved third-party channel has
+ * its own, stricter requirement (youtubeTrustedChannels.ts). An artist's own
+ * channel also holds vlogs, films and talk ("Ridin´ round NYC with Miss Bashful",
  * "A Daughter's Conviction | Full Movie | LMN", "'Friends' Power Hour" were
  * all accepted on own-channel + 20 minutes alone). Deliberately not the bare
  * "mix" or "at": a home mix or "Artist at Somewhere" says nothing about a
@@ -320,10 +315,31 @@ export function cachedVideoMeetsContentRules(
   const channelTitle = storedChannelTitle && foldApostrophes(storedChannelTitle);
   const artistNameNormalized = foldApostrophes(storedNameNormalized);
   if (nonPerformanceTitleTerm(videoTitle, artistNameNormalized) !== null) return false;
-  const ownChannel = (channelTitle ?? "").trim().toLowerCase() === artistNameNormalized;
+  const ownChannel = isOwnChannel((channelTitle ?? "").trim().toLowerCase(), artistNameNormalized);
   if (ownChannel && !hasPerformanceTitleCue(videoTitle, artistNameNormalized)) return false;
   if (!ownChannel && !cachedTrustedChannelIdentityOk(videoTitle, channelTitle, artistNameNormalized)) return false;
   return true;
+}
+
+/** The channel is named after the artist — or, for a B2B pair, after the pair or one of its two artists. */
+function isOwnChannel(channelNormalized: string, artistNameNormalized: string): boolean {
+  if (channelNormalized === artistNameNormalized) return true;
+  return (splitB2bPair(artistNameNormalized) ?? []).some((n) => normalizeArtistName(n) === channelNormalized && !AUDIT_CONFIRMED_GENERIC_COLLISION_NAMES.has(channelNormalized));
+}
+
+/**
+ * What the name rules look for in the title: the artist's name, or for a
+ * pair the identical matchup as the title writes it, in either order
+ * ("A b2b B" or "B b2b A"). null when the title does not have it.
+ */
+function billedNameInTitle(title: string, cleanedName: string): string | null {
+  const pair = splitB2bPair(cleanedName);
+  if (!pair) return titleContainsExactName(title, cleanedName) ? cleanedName : null;
+  const [a, b] = pair.map(escapeRegExp);
+  const found = new RegExp(`(?:^|[^\\p{L}\\p{N}])(${a}\\s+b2b\\s+${b}|${b}\\s+b2b\\s+${a})(?=[^\\p{L}\\p{N}]|$)`, "iu").exec(title)?.[1];
+  // "A b2b B b2b C" is another matchup.
+  if (!found || (title.match(/\bb2b\b/gi) ?? []).length > 1) return null;
+  return titleContainsExactName(title, found) ? found : null;
 }
 
 /**
@@ -335,7 +351,8 @@ export function cachedVideoMeetsContentRules(
  * Room Milan: Apollo", Marius -> "Marius Reisser Boiler room Berlin DJ Set")
  * is no longer served, and is matched again from scratch by
  * getOrMatchArtistYoutubePreview — which can only pick a candidate that
- * passes today's rules, or abstain. Only rows on a trusted channel (by name)
+ * passes today's rules, or abstain. Since PR 2A the title must also show a
+ * performance (youtubeTrustedChannels.ts). Only rows on a trusted channel (by name)
  * are judged; own-channel rows have their own rule above, and anything else
  * is left as it is. The stored normalized name stands in for the cleaned
  * display name: all three guards match case-insensitively.
@@ -345,13 +362,26 @@ function cachedTrustedChannelIdentityOk(
   channelTitle: string | null | undefined,
   artistNameNormalized: string,
 ): boolean {
-  const channel = (channelTitle ?? "").trim();
-  if (!videoTitle || !TRUSTED_CHANNELS.has(channel.toLowerCase())) return true;
-  return (
-    checkTrustedChannelSuffix(videoTitle, artistNameNormalized, channel).safe &&
-    checkTrustedChannelPrefix(videoTitle, artistNameNormalized, channel).safe &&
-    trustedChannelSpaceContinuationOk(videoTitle, artistNameNormalized, channel)
-  );
+  const channel = trustedChannelByName(channelTitle);
+  if (!videoTitle || !channel) return true;
+  // A title that no longer has the name at all is left to the daily refresh, as before.
+  return trustedChannelProblem(channel, videoTitle, billedNameInTitle(videoTitle, artistNameNormalized) ?? artistNameNormalized, channelTitle ?? "") === null;
+}
+
+/** Every rule for a video on an approved third-party channel; null when it passes. */
+function trustedChannelProblem(channel: TrustedChannel, title: string, billedName: string, channelTitle: string): string | null {
+  const nameTitle = channel.nameTitle?.(title) ?? title;
+  const suffixCheck = checkTrustedChannelSuffix(nameTitle, billedName, channelTitle);
+  if (!suffixCheck.safe) return suffixCheck.reason;
+  const prefixCheck = checkTrustedChannelPrefix(nameTitle, billedName, channelTitle);
+  if (!prefixCheck.safe) return prefixCheck.reason;
+  if (!trustedChannelSpaceContinuationOk(nameTitle, billedName, channelTitle)) {
+    return "possible distinct stage name — trusted-channel match followed by an unrecognized word after only a space";
+  }
+  if (!trustedTitleShowsPerformance(channel, withoutArtistName(title, billedName))) {
+    return "approved channel, but the title does not show a performance (dj set, live from/at, full performance, or the channel's own format for filmed sets)";
+  }
+  return null;
 }
 
 /**
@@ -431,6 +461,13 @@ export const TRUSTED_CHANNEL_SAFE_CONTINUATION_WORDS = new Set([
   "full",
 ]);
 
+/** Words in the new channels' names that are too ordinary to vouch for a neighbouring word: "Radio Slave @ Kiosk Radio" is not "Slave". */
+const ORDINARY_CHANNEL_WORDS = new Set(["radio", "the", "club", "hard", "techno", "festival", "electric", "concert", "records"]);
+
+function channelWordsOf(channelTitle: string): string[] {
+  return channelTitle.trim().toLowerCase().split(/\s+/).map((w) => (ORDINARY_CHANNEL_WORDS.has(w) ? "" : w));
+}
+
 function checkTrustedChannelSuffix(title: string, cleanedName: string, channelTitle: string): { safe: boolean; reason: string | null } {
   const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(cleanedName)}([^\\p{L}\\p{N}]|$)`, "iu");
   const match = pattern.exec(title);
@@ -446,7 +483,7 @@ function checkTrustedChannelSuffix(title: string, cleanedName: string, channelTi
 
   const token = tokenMatch[0];
   const tokenLower = token.toLowerCase();
-  const channelFirstWord = channelTitle.trim().toLowerCase().split(/\s+/)[0] ?? "";
+  const channelFirstWord = channelWordsOf(channelTitle)[0];
   if (TRUSTED_CHANNEL_SAFE_CONTINUATION_WORDS.has(tokenLower) || tokenLower === channelFirstWord || token.length >= 3) {
     return { safe: true, reason: null };
   }
@@ -479,7 +516,7 @@ function checkTrustedChannelPrefix(title: string, cleanedName: string, channelTi
   if (!wordBefore) return { safe: true, reason: null }; // start of title, or a separator precedes the name
   const token = wordBefore[1];
   const tokenLower = token.toLowerCase();
-  const channelWords = channelTitle.trim().toLowerCase().split(/\s+/);
+  const channelWords = channelWordsOf(channelTitle);
   if (TRUSTED_CHANNEL_SAFE_CONTINUATION_WORDS.has(tokenLower) || channelWords.includes(tokenLower) || /\p{N}/u.test(token)) {
     return { safe: true, reason: null };
   }
@@ -512,7 +549,7 @@ export function trustedChannelSpaceContinuationOk(title: string, cleanedName: st
   if (!spaced) return true; // end of title, or a separator (| - – — : , @) starts a new clause
   const token = spaced[1];
   const lower = token.toLowerCase();
-  const channelFirstWord = channelTitle.trim().toLowerCase().split(/\s+/)[0] ?? "";
+  const channelFirstWord = channelWordsOf(channelTitle)[0];
   return TRUSTED_CHANNEL_SAFE_CONTINUATION_WORDS.has(lower) || lower === channelFirstWord || /\p{N}/u.test(token);
 }
 
@@ -520,38 +557,30 @@ export function checkStructuralEligibility(rawCleanedName: string, rawNormalized
   const cleanedName = foldApostrophes(rawCleanedName);
   const normalized = foldApostrophes(rawNormalized);
   const item = { ...rawItem, title: foldApostrophes(rawItem.title), channelTitle: foldApostrophes(rawItem.channelTitle) };
-  if (!titleContainsExactName(item.title, cleanedName)) {
-    return { eligible: false, channelMatch: null, reason: "title does not contain the exact artist name" };
+  const billedName = billedNameInTitle(item.title, cleanedName);
+  if (billedName === null) {
+    const what = splitB2bPair(cleanedName) ? "the identical B2B matchup" : "the exact artist name";
+    return { eligible: false, channelMatch: null, reason: `title does not contain ${what}` };
   }
+  const channel = trustedChannelById(item.channelId);
   const nonPerformance = nonPerformanceTitleTerm(item.title, cleanedName);
   if (nonPerformance) {
     return { eligible: false, channelMatch: null, reason: `title marks it as non-performance content ("${nonPerformance}") — not a live/DJ set` };
   }
-  const billed = countBilledNames(item.title);
+  const billed = countBilledNames(channel?.nameTitle?.(item.title) ?? item.title);
   if (billed >= 3) {
     return { eligible: false, channelMatch: null, reason: `title bills ${billed} artists (3+ excluded — diluted lineup stream)` };
   }
   const channelNormalized = item.channelTitle.trim().toLowerCase();
-  const ownChannel = channelNormalized === normalized;
-  const trustedChannel = isTrustedChannel(channelNormalized, item.channelId);
+  const ownChannel = isOwnChannel(channelNormalized, normalized);
 
-  const acceptTrusted = (): StructuralCheck => {
-    const suffixCheck = checkTrustedChannelSuffix(item.title, cleanedName, item.channelTitle);
-    if (!suffixCheck.safe) return { eligible: false, channelMatch: null, reason: suffixCheck.reason };
-    const prefixCheck = checkTrustedChannelPrefix(item.title, cleanedName, item.channelTitle);
-    if (!prefixCheck.safe) return { eligible: false, channelMatch: null, reason: prefixCheck.reason };
-    if (!trustedChannelSpaceContinuationOk(item.title, cleanedName, item.channelTitle)) {
-      return {
-        eligible: false,
-        channelMatch: null,
-        reason: "possible distinct stage name — trusted-channel match followed by an unrecognized word after only a space",
-      };
-    }
-    return { eligible: true, channelMatch: "trusted", reason: null };
+  const acceptTrusted = (approved: TrustedChannel): StructuralCheck => {
+    const problem = trustedChannelProblem(approved, item.title, billedName, item.channelTitle);
+    return problem ? { eligible: false, channelMatch: null, reason: problem } : { eligible: true, channelMatch: "trusted", reason: null };
   };
 
   if (AUDIT_CONFIRMED_GENERIC_COLLISION_NAMES.has(normalized)) {
-    if (trustedChannel) return acceptTrusted();
+    if (channel) return acceptTrusted(channel);
     return { eligible: false, channelMatch: null, reason: "generic/common-word name — own-channel match alone is not sufficient in Rule A" };
   }
   if (ownChannel) {
@@ -560,8 +589,17 @@ export function checkStructuralEligibility(rawCleanedName: string, rawNormalized
     }
     return { eligible: true, channelMatch: "own", reason: null };
   }
-  if (trustedChannel) return acceptTrusted();
+  if (channel) return acceptTrusted(channel);
   return { eligible: false, channelMatch: null, reason: "channel is neither the artist's own nor an allow-listed trusted channel" };
+}
+
+/** Why a video that passed the title and channel rules is still unusable, from its videos.list details; null when it is fine. */
+function videoProblem(detail: YoutubeVideoDetails): string | null {
+  if (detail.durationSeconds < MIN_DURATION_SECONDS) return `duration ${detail.durationSeconds}s below the 20-minute floor`;
+  if (!detail.embeddable) return "not embeddable";
+  if (detail.privacyStatus !== "public") return `privacyStatus is "${detail.privacyStatus}", not public`;
+  if (detail.categoryId != null && isNonMusicVideoCategory(detail.categoryId)) return nonMusicCategoryReason(detail.categoryId);
+  return null;
 }
 
 interface EligibleCandidate {
@@ -638,20 +676,9 @@ async function attemptMatch(
       rejectedAfterVerification.push({ videoId: candidate.videoId, reason: "no videos.list result returned" });
       continue;
     }
-    if (detail.durationSeconds < MIN_DURATION_SECONDS) {
-      rejectedAfterVerification.push({ videoId: candidate.videoId, reason: `duration ${detail.durationSeconds}s below the 20-minute floor` });
-      continue;
-    }
-    if (!detail.embeddable) {
-      rejectedAfterVerification.push({ videoId: candidate.videoId, reason: "not embeddable" });
-      continue;
-    }
-    if (detail.privacyStatus !== "public") {
-      rejectedAfterVerification.push({ videoId: candidate.videoId, reason: `privacyStatus is "${detail.privacyStatus}", not public` });
-      continue;
-    }
-    if (detail.categoryId != null && isNonMusicVideoCategory(detail.categoryId)) {
-      rejectedAfterVerification.push({ videoId: candidate.videoId, reason: nonMusicCategoryReason(detail.categoryId) });
+    const problem = videoProblem(detail);
+    if (problem) {
+      rejectedAfterVerification.push({ videoId: candidate.videoId, reason: problem });
       continue;
     }
     safeCandidates.push(candidate);
@@ -722,7 +749,7 @@ export async function matchArtistYoutubePreview(
     if (fallbackAttempt.selected) finalAttempt = fallbackAttempt;
   }
 
-  const evidence = { rawArtistName: artistNameRaw, cleanedName: cleaned, primaryAttempt, fallbackAttempt };
+  const evidence = { rulesVersion: RULES_VERSION, rawArtistName: artistNameRaw, cleanedName: cleaned, primaryAttempt, fallbackAttempt };
 
   if (!finalAttempt.selected) {
     return {
@@ -815,6 +842,103 @@ export function reverifiedEntry(cached: ArtistPreviewCacheEntry, detail: Youtube
     lastVerifiedAt: now,
     expiresAt: computeExpiry("abstain", now),
   };
+}
+
+export interface StoredSearchCandidate {
+  videoId: string;
+  title: string;
+  channelTitle: string;
+}
+
+/**
+ * Stored candidates of one earlier search that today's rules would accept.
+ * The search record keeps no channel id for a rejected candidate, so an
+ * approved channel is assumed from its name here; the real id is checked
+ * once YouTube has answered. Candidates that already failed on duration,
+ * embedding or category are left out: a rule change does not alter those.
+ */
+function acceptableStoredCandidates(attempt: unknown, cleanedName: string, normalized: string, rejectedIds: ReadonlySet<string>): StoredSearchCandidate[] {
+  const { structurallyEligible, rejected, rejectedAfterVerification } = evidenceObject(attempt) as Record<string, unknown>;
+  const list = <T>(value: unknown) => (Array.isArray(value) ? (value as T[]) : []);
+  const failed = new Set(list<{ videoId: string }>(rejectedAfterVerification).map((r) => r.videoId));
+  const seen = new Set<string>();
+  return [...list<StoredSearchCandidate>(structurallyEligible), ...list<StoredSearchCandidate>(rejected)]
+    .filter((c) => c && typeof c.videoId === "string" && typeof c.title === "string" && typeof c.channelTitle === "string")
+    .filter((c) => !failed.has(c.videoId) && !rejectedIds.has(c.videoId) && !seen.has(c.videoId) && seen.add(c.videoId))
+    // Records stored before 2026-12-27 kept YouTube's HTML escapes ("&amp;").
+    .map((c) => ({ ...c, title: decodeHtmlEntities(c.title), channelTitle: decodeHtmlEntities(c.channelTitle) }))
+    .filter((c) => {
+      const channelId = trustedChannelByName(c.channelTitle)?.id ?? "";
+      return checkStructuralEligibility(cleanedName, normalized, { ...c, channelId, publishedAt: "", description: "" }).eligible;
+    });
+}
+
+type StoredLookup = Pick<ArtistPreviewCacheEntry, "artistNameNormalized" | "status" | "matchRule" | "manualBlock" | "rejectedVideos" | "evidence">;
+
+/** The stored candidates to confirm, per search (primary first); none for a row an editor has blocked or hand-picked. */
+export function storedCandidatesToConfirm(entry: StoredLookup): StoredSearchCandidate[][] {
+  if (entry.manualBlock || (entry.status === "accepted" && entry.matchRule !== MATCH_RULE)) return [];
+  const evidence = evidenceObject(entry.evidence);
+  const rejectedIds = new Set((entry.rejectedVideos ?? []).map((r) => r.videoId));
+  return [evidence.primaryAttempt, evidence.fallbackAttempt]
+    .map((attempt) => acceptableStoredCandidates(attempt, lookedUpName(entry), entry.artistNameNormalized, rejectedIds))
+    .filter((candidates) => candidates.length > 0);
+}
+
+function lookedUpName(entry: Pick<StoredLookup, "artistNameNormalized" | "evidence">): string {
+  const { cleanedName } = evidenceObject(entry.evidence);
+  return typeof cleanedName === "string" && cleanedName ? cleanedName : entry.artistNameNormalized;
+}
+
+/**
+ * Judges the candidates stored with an earlier lookup by today's rules,
+ * without a new search (PR 2A). A candidate that now passes is confirmed with
+ * one videos.list call (1 quota unit): real channel id, current title,
+ * duration, embeddable, public and category all have to pass. Primary-query
+ * candidates still win over fallback ones, and the newest safe one is chosen.
+ *
+ * Returns the accepted entry, or null when nothing passes. Never for a row an
+ * editor has blocked or hand-picked, and never one of the row's rejected
+ * videos. matchedAt is kept, so the search record is still deleted on time
+ * under the 30-day rule. Throws when YouTube cannot be asked; the caller must
+ * then leave the row as it is.
+ */
+export async function rematchFromStoredSearch(
+  entry: ArtistPreviewCacheEntry,
+  client: Pick<YoutubePreviewClient, "getVideoDetails">,
+  now: Date,
+): Promise<ArtistPreviewCacheEntry | null> {
+  const evidence = evidenceObject(entry.evidence);
+  const cleaned = lookedUpName(entry);
+  const normalized = entry.artistNameNormalized;
+
+  for (const candidates of storedCandidatesToConfirm(entry)) {
+    const ids = candidates.map((c) => c.videoId);
+    const byId = new Map((await client.getVideoDetails(ids)).map((d) => [d.videoId, d]));
+    const safe: EligibleCandidate[] = [];
+    for (const videoId of ids) {
+      const d = byId.get(videoId);
+      if (!d || d.title === undefined || !d.channelId || d.channelTitle === undefined || videoProblem(d)) continue;
+      const item = { videoId, title: d.title, channelId: d.channelId, channelTitle: d.channelTitle, publishedAt: d.publishedAt ?? "" };
+      const check = checkStructuralEligibility(cleaned, normalized, { ...item, description: "" });
+      if (check.eligible && check.channelMatch) safe.push({ ...item, channelMatch: check.channelMatch });
+    }
+    const selected = selectNewestSafeCandidate(safe);
+    if (!selected) continue;
+    return {
+      ...entry,
+      status: "accepted",
+      matchRule: MATCH_RULE,
+      videoId: selected.videoId,
+      videoTitle: selected.title,
+      channelId: selected.channelId,
+      channelTitle: selected.channelTitle,
+      evidence: { ...evidence, rulesVersion: RULES_VERSION, rematchedFromStoredSearchAt: now.toISOString(), verifiedCategoryId: byId.get(selected.videoId)?.categoryId ?? null },
+      lastVerifiedAt: now,
+      expiresAt: computeExpiry("accepted", now),
+    };
+  }
+  return null;
 }
 
 /**

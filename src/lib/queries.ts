@@ -29,6 +29,7 @@ import { ADMIN_SOUNDCLOUD_SOURCE_ID, matchStoredLinksByIdentityKey, selectLineup
 import { discogsCacheKey, verifiedDiscogsProfile } from "./soundcloudEvidence/discogsSoundcloud";
 import { classifyAboutText, isDanishAboutText, type AboutKind } from "./aboutContent";
 import { lineupEntriesFor } from "./b2bLineup";
+import { previewLookupNames } from "./enrichment/b2bPair";
 import { isPastEvent } from "./datetime";
 import { resolveEventOverride, type EventOverrideRow } from "./eventYoutubeOverride";
 import type { DiscoveryQueueItem, DiscoveryQueueStatus, EventRecord, Source, Venue } from "./types";
@@ -465,8 +466,10 @@ const previewAvailabilityColumns = {
 };
 const previewDetailColumns = previewAvailabilityColumns;
 
-export async function getArtistYoutubePreviewForLineup(artistNames: string[]): Promise<ArtistYoutubePreview | null> {
-  if (artistNames.length === 0) return null;
+export async function getArtistYoutubePreviewForLineup(lineup: string[]): Promise<ArtistYoutubePreview | null> {
+  if (lineup.length === 0) return null;
+  // A B2B pair counts as the pair first, then as each artist alone.
+  const artistNames = previewLookupNames(lineup);
   const normalizedToRaw = new Map(artistNames.map((name) => [normalizeArtistName(cleanArtistDisplayName(name)), name]));
   const normalizedNames = [...normalizedToRaw.keys()];
 
@@ -515,7 +518,8 @@ export async function getArtistYoutubePreviewForLineup(artistNames: string[]): P
  * getArtistYoutubePreviewForLineup's own deploy-safety behavior — this is
  * optional presentation, never worth failing the homepage render over.
  */
-export async function getArtistPreviewAvailabilityForLineups(lineups: string[][]): Promise<boolean[]> {
+export async function getArtistPreviewAvailabilityForLineups(storedLineups: string[][]): Promise<boolean[]> {
+  const lineups = storedLineups.map((lineup) => previewLookupNames(lineup));
   const allNormalized = new Set<string>();
   for (const artists of lineups) {
     for (const name of artists) {
@@ -588,7 +592,7 @@ export type EventYoutubePreview = Omit<ArtistYoutubePreview, "artistName"> & { a
  * unchanged). The artist cache is not even read when an override decides, or
  * when the override read failed (no video then — see readEventOverrides).
  */
-export async function getEventYoutubePreview(event: { id: string; artists: string[] }): Promise<EventYoutubePreview | null> {
+export async function getEventYoutubePreview(event: { id: string; artists: string[]; lineupEntries?: string[] }): Promise<EventYoutubePreview | null> {
   const overrides = await readEventOverrides([event.id]);
   if (!overrides) return null;
   const decision = resolveEventOverride(overrides.get(event.id));
@@ -602,7 +606,7 @@ export async function getEventYoutubePreview(event: { id: string; artists: strin
       channelTitle: decision.channelTitle,
     };
   }
-  return getArtistYoutubePreviewForLineup(event.artists);
+  return getArtistYoutubePreviewForLineup(previewLookupNames(event.artists, event.lineupEntries));
 }
 
 /**
@@ -612,12 +616,12 @@ export async function getEventYoutubePreview(event: { id: string; artists: strin
  * query). Two queries total for the whole list, never per event. A failed
  * override read means no indicator anywhere, matching the event page.
  */
-export async function getPreviewAvailabilityForEvents(list: { id: string; artists: string[] }[]): Promise<boolean[]> {
+export async function getPreviewAvailabilityForEvents(list: { id: string; artists: string[]; lineupEntries?: string[] }[]): Promise<boolean[]> {
   const overrides = await readEventOverrides(list.map((e) => e.id));
   if (!overrides) return list.map(() => false);
   const decisions = list.map((e) => resolveEventOverride(overrides.get(e.id)));
   const autoIndexes = decisions.flatMap((d, i) => (d.kind === "auto" ? [i] : []));
-  const auto = await getArtistPreviewAvailabilityForLineups(autoIndexes.map((i) => list[i].artists));
+  const auto = await getArtistPreviewAvailabilityForLineups(autoIndexes.map((i) => previewLookupNames(list[i].artists, list[i].lineupEntries)));
   const result = decisions.map((d) => d.kind === "video");
   autoIndexes.forEach((listIndex, j) => {
     result[listIndex] = auto[j];

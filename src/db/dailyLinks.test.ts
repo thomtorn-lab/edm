@@ -11,6 +11,8 @@ vi.mock("./discogsSoundcloud", () => ({ resolveDiscogsSoundcloud: (...a: unknown
 vi.mock("./youtubePreview", () => ({ drizzleCacheStore: {} }));
 const refreshData = vi.fn();
 vi.mock("./youtubeDataRetention", () => ({ refreshStoredYoutubeData: (...a: unknown[]) => refreshData(...a) }));
+const recheck = vi.fn(async (): Promise<{ artists: number; found: number; errors: string[] }> => ({ artists: 0, found: 0, errors: [] }));
+vi.mock("./youtubeRecheck", () => ({ recheckStoredYoutubeSearches: (...a: unknown[]) => (recheck as (...b: unknown[]) => unknown)(...a) }));
 const getOrMatch = vi.fn();
 vi.mock("@/lib/enrichment/youtubePreviewMatching", async (orig) => ({ ...(await orig<object>()), getOrMatchArtistYoutubePreview: (...a: unknown[]) => getOrMatch(...a) }));
 const q = {
@@ -204,6 +206,48 @@ describe("runDailyLinks — YouTube", () => {
       await run({ youtubeEnabled: true, youtubeMaxArtists: 0 });
       expect(getOrMatch).not.toHaveBeenCalled();
     });
+  });
+
+  it("judges stored searches again first, never for an event with a manual choice, and reports what the page now shows", async () => {
+    q.readEventOverrides.mockResolvedValue(new Map([["late", { mode: "video" }]]));
+    (recheck as ReturnType<typeof vi.fn>).mockImplementationOnce(async (keys: unknown, _now: unknown, beforeChange: unknown) => {
+      expect(keys).toEqual(["amelie duchow", "byetone"]);
+      expect(q.getPreviewAvailabilityForEvents).not.toHaveBeenCalled();
+      await (beforeChange as (k: string) => Promise<void>)("byetone");
+      return { artists: 2, found: 1, errors: ["et opslag fejlede"] };
+    });
+    q.getPreviewAvailabilityForEvents.mockResolvedValue([true, false]);
+    tables.set(sourceEventLinks, []);
+    q.getEventYoutubePreview.mockResolvedValueOnce(null).mockResolvedValue({ artistName: "Byetone", videoId: "b1" });
+    const r = await run({ youtubeEnabled: true });
+    expect(getOrMatch).not.toHaveBeenCalled(); // the event has its video: no search spent
+    expect(r.youtube).toMatchObject({ rechecked: { artists: 2, found: 1 }, added: [{ eventId: "early", artistName: "Byetone", videoId: "b1" }] });
+    expect(r.errors).toContain("et opslag fejlede");
+  });
+
+  it("a failed re-check never stops the ordinary lookups", async () => {
+    recheck.mockRejectedValueOnce(new Error("db"));
+    const r = await run({ youtubeEnabled: true });
+    expect(getOrMatch).toHaveBeenCalled();
+    expect(r.errors[0]).toMatch(/Genvurdering/);
+  });
+
+  it("looks a B2B pair up as the matchup first and its artists only if that finds nothing", async () => {
+    const pairNight = (over: object = {}) => ({ id: "early", title: "Red Box", startDatetime: start("21"), endDatetime: null, canonicalSourceId: null, description: null, artists: ["A b2b B"], ...over });
+    q.getPreviewAvailabilityForEvents.mockResolvedValue([false]);
+    tables.set(events, [pairNight()]);
+    await run({ youtubeEnabled: true });
+    expect(getOrMatch.mock.calls.map((c) => c[0])).toEqual(["A b2b B", "A", "B"]);
+    getOrMatch.mockClear();
+    getOrMatch.mockResolvedValue({ status: "accepted" });
+    await run({ youtubeEnabled: true });
+    expect(getOrMatch.mock.calls.map((c) => c[0])).toEqual(["A b2b B"]);
+    // Culture Box: two stored names, the pair only in the text.
+    getOrMatch.mockClear();
+    getOrMatch.mockResolvedValue({ status: "abstain" });
+    tables.set(events, [pairNight({ canonicalSourceId: "src-culture-box", description: "Red Box\nA B2B B, C", artists: ["A", "B", "C"] })]);
+    await run({ youtubeEnabled: true });
+    expect(getOrMatch.mock.calls.map((c) => c[0])).toEqual(["A B2B B", "A", "B", "C"]);
   });
 
   it("honours the per-run artist cap", async () => {
