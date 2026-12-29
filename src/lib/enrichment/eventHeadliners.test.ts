@@ -89,7 +89,7 @@ describe("identifyHeadliners — supporting signals are never proof on their own
     expect(r).toMatchObject({ confidence: "supported_prioritized", headliners: ["Big Name"] });
   });
 
-  it("two names each with two groups is a conflict, not a choice", () => {
+  it("two names each with two groups: the one ABOUT mentions first (owner decision 2026-12-28)", () => {
     const r = identifyHeadliners(
       input({
         artists: ["Alpha Name", "Bravo Name"],
@@ -97,8 +97,33 @@ describe("identifyHeadliners — supporting signals are never proof on their own
         description: "Bravo Name returns to Copenhagen.",
       }),
     );
-    expect(r.confidence).toBe("supported_insufficient");
+    expect(r).toMatchObject({ confidence: "supported_prioritized", headliners: ["Bravo Name"] });
     expect(r.flags).toContain("conflicting_support");
+  });
+
+  it("ABOUT weighs most: its headline statement beats the title", () => {
+    const r = identifyHeadliners(input({ title: "Alpha Name + Bravo Name + friends", artists: ["Alpha Name", "Bravo Name", "Charlie Name"], description: "Charlie Name headlines the night." }));
+    expect(r).toMatchObject({ confidence: "documented", headliners: ["Charlie Name"] });
+  });
+
+  it("a title listing only the second room gives way when ABOUT and the lineup start with the same other artist", () => {
+    // Culture Box: "Black Box: MULTINOTES · Red Box: GALATIUS + TOTÉ", headlined by LEHAR.
+    const title = "Black Box: MULTINOTES · Red Box: GALATIUS + TOTÉ";
+    const artists = ["LEHAR", "RADECKT", "GALATIUS", "TOTÉ"];
+    expect(identifyHeadliners(input({ title, artists, description: "LEHAR is back in Copenhagen." })).headliners).toEqual(["LEHAR"]);
+    expect(identifyHeadliners(input({ title, artists, description: null })).headliners).toEqual(["GALATIUS", "TOTÉ"]);
+    // One name in the title is a statement of its own.
+    expect(identifyHeadliners(input({ title: "Absolute Bounce: DJ Achim", artists: ["Matriark", "DJ Achim"], description: "Matriark opens the night." })).headliners).toEqual(["DJ Achim"]);
+  });
+
+  it("being mentioned in ABOUT, however often, does not make a headliner", () => {
+    const artists = ["Alpha Name", "Bravo Name", "Charlie Name"];
+    for (const description of ["Charlie Name is a force.", "Charlie Name is a force. Expect Charlie Name for three hours. Charlie Name is back."]) {
+      expect(identifyHeadliners(input({ artists, description }))).toMatchObject({ confidence: "supported_insufficient", headliners: [] });
+    }
+    // Our House NYE Party: one of the acts is the only one the text names.
+    const nye = "In the afternoon, we are proud to invite talented Public Records (NYC) resident Sinéad to bring her best 2026 picks to Our House. Sinéad plays from noon.";
+    expect(identifyHeadliners(input({ title: "Our House NYE Party", artists: ["Ts Kahuna b2b Jake Mckay", "Sinéad", "Soft Pxrn"], description: nye })).headliners).toEqual([]);
   });
 
   it("a strong signal for another name beats supporting signals", () => {

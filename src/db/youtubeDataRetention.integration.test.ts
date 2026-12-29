@@ -275,12 +275,12 @@ describe.runIf(CAN_RUN)("stored YouTube data against a real PostgreSQL", () => {
       await abstain("nobody", { evidence: { cleanedName: "nobody", primaryAttempt: { query: "q", rejected: [] } } });
       const yt = kioskYoutube();
       const changing = vi.fn(async () => {});
-      expect(await recheck.recheckStoredYoutubeSearches(["om unit", "nobody"], NOW, changing, yt)).toEqual({ artists: 2, found: 1, errors: [] });
+      expect(await recheck.recheckStoredYoutubeSearches(["om unit", "nobody"], NOW, changing, { client: yt })).toEqual({ artists: 2, found: 1, dropped: 0, errors: [] });
       expect(changing.mock.calls).toEqual([["om unit"]]);
       expect(await row("om unit")).toMatchObject({ status: "accepted", match_rule: "A", video_id: "k-om unit", last_verified_at: NOW, matched_at: ago(5) });
       expect(await queries.getEventYoutubePreview({ id: "e", artists: ["Om Unit"] })).toMatchObject({ videoId: "k-om unit" });
-      expect((await row("nobody")).evidence.rulesVersion).toBe(2);
-      expect(await recheck.recheckStoredYoutubeSearches(["om unit", "nobody"], NOW, changing, yt)).toEqual({ artists: 0, found: 0, errors: [] });
+      expect((await row("nobody")).evidence.rulesVersion).toBe(3);
+      expect(await recheck.recheckStoredYoutubeSearches(["om unit", "nobody"], NOW, changing, { client: yt })).toEqual({ artists: 0, found: 0, dropped: 0, errors: [] });
       expect(yt.getVideoDetails).toHaveBeenCalledTimes(1);
     });
 
@@ -292,8 +292,8 @@ describe.runIf(CAN_RUN)("stored YouTube data against a real PostgreSQL", () => {
       await abstain("purged", { evidence: { searchDataRemovedAt: "x" } });
       const before = await Promise.all(["blocked", "picked", "purged"].map(row));
       const yt = kioskYoutube();
-      expect((await recheck.recheckStoredYoutubeSearches(["blocked", "picked", "refused", "fine", "purged"], NOW, undefined, yt)).found).toBe(0);
-      expect(yt.getVideoDetails).not.toHaveBeenCalled();
+      expect((await recheck.recheckStoredYoutubeSearches(["blocked", "picked", "refused", "fine", "purged"], NOW, undefined, { client: yt })).found).toBe(0);
+      expect(yt.getVideoDetails.mock.calls).toEqual([[expect.arrayContaining(["k-fine", "v-fine"])]]);
       expect(await Promise.all(["blocked", "picked", "purged"].map(row))).toEqual(before);
       expect(await row("refused")).toMatchObject({ status: "abstain", video_id: null, rejected_videos: [{ videoId: "k-refused", rejectedAt: "x" }] });
       expect(await row("fine")).toMatchObject({ status: "accepted", video_id: "v-fine" });
@@ -304,7 +304,7 @@ describe.runIf(CAN_RUN)("stored YouTube data against a real PostgreSQL", () => {
       ["rejects that very video", () => rejection.rejectArtistVideo("om unit", "k-om unit", NOW)],
     ])("an editor who %s while YouTube is being asked wins", async (_label, edit) => {
       await abstain("om unit");
-      const report = await recheck.recheckStoredYoutubeSearches(["om unit"], NOW, edit, kioskYoutube());
+      const report = await recheck.recheckStoredYoutubeSearches(["om unit"], NOW, edit, { client: kioskYoutube() });
       expect(report).toMatchObject({ found: 0, errors: [] });
       expect(await row("om unit")).toMatchObject({ status: "abstain", video_id: null });
     });
@@ -312,27 +312,65 @@ describe.runIf(CAN_RUN)("stored YouTube data against a real PostgreSQL", () => {
     it("writes nothing when YouTube fails, and tries again next time", async () => {
       await abstain("om unit");
       const before = await row("om unit");
-      const failing = await recheck.recheckStoredYoutubeSearches(["om unit"], NOW, undefined, down);
+      const failing = await recheck.recheckStoredYoutubeSearches(["om unit"], NOW, undefined, { client: down });
       expect(failing).toMatchObject({ artists: 0, found: 0, errors: [expect.stringMatching(/om unit.*503/)] });
       expect(await row("om unit")).toEqual(before);
-      expect((await recheck.recheckStoredYoutubeSearches(["om unit"], NOW, undefined, kioskYoutube())).found).toBe(1);
+      expect((await recheck.recheckStoredYoutubeSearches(["om unit"], NOW, undefined, { client: kioskYoutube() })).found).toBe(1);
     });
 
     it("replaces a stored match the new title rule rejects, and hides it meanwhile", async () => {
       await artist("om unit", { video_title: "om unit | Mixmag", channel_title: "Mixmag", evidence: record("om unit") });
       expect(await queries.getEventYoutubePreview({ id: "e", artists: ["Om Unit"] })).toBeNull();
-      expect((await recheck.recheckStoredYoutubeSearches(["om unit"], NOW, undefined, kioskYoutube())).found).toBe(1);
+      const both = kioskYoutube();
+      const client = { getVideoDetails: async (ids: string[]) => (await both.getVideoDetails(ids)).map((d) => (d.videoId === "v-om unit" ? { ...d, title: "om unit | Mixmag", channelId: "UCQdCIrTpkhEH5Z8KPsn7NvQ", channelTitle: "Mixmag" } : d)) };
+      expect((await recheck.recheckStoredYoutubeSearches(["om unit"], NOW, undefined, { client })).found).toBe(1);
       expect(await row("om unit")).toMatchObject({ status: "accepted", video_id: "k-om unit" });
+    });
+
+    it("drops a match on a same-name channel without a music signal and searches it again at once (PR 2B)", async () => {
+      await artist("slumberland", { video_title: "SLUMBERLAND LIVE @ HAVENHAUS (FULL SET)", channel_title: "Slumberland", evidence: { searchDataRemovedAt: "x" } });
+      const rock = { getVideoDetails: async (ids: string[]): Promise<YoutubeVideoDetails[]> => ids.map((videoId) => ({ videoId, title: "SLUMBERLAND LIVE @ HAVENHAUS (FULL SET)", channelId: "c", channelTitle: "Slumberland", publishedAt: "2026-12-19T00:00:00Z", durationSeconds: 1783, embeddable: true, privacyStatus: "public", categoryId: "22", topics: ["Music", "Rock_music"] })) };
+      const changing = vi.fn(async () => {});
+      expect(await recheck.recheckStoredYoutubeSearches(["slumberland"], NOW, changing, { client: rock })).toEqual({ artists: 1, found: 0, dropped: 1, errors: [] });
+      expect(changing).toHaveBeenCalledTimes(1);
+      expect(await row("slumberland")).toMatchObject({ status: "abstain", video_id: null, video_title: null, expires_at: NOW });
+      expect(await queries.getEventYoutubePreview({ id: "e", artists: ["Slumberland"] })).toBeNull();
+    });
+
+    it("stops when its time is up and judges the rest next time", async () => {
+      await abstain("om unit");
+      expect(await recheck.recheckStoredYoutubeSearches(["om unit"], NOW, undefined, { client: kioskYoutube(), keepGoing: () => false })).toMatchObject({ artists: 0 });
+      expect((await recheck.recheckStoredYoutubeSearches(["om unit"], NOW, undefined, { client: kioskYoutube() })).found).toBe(1);
     });
 
     it("the search record is still deleted on time after a new match", async () => {
       await abstain("om unit", { matched_at: ago(28) });
-      await recheck.recheckStoredYoutubeSearches(["om unit"], NOW, undefined, kioskYoutube());
+      await recheck.recheckStoredYoutubeSearches(["om unit"], NOW, undefined, { client: kioskYoutube() });
       await retention.refreshStoredYoutubeData(ago(-2), kioskYoutube());
       const { evidence, video_id } = await row("om unit");
       expect(video_id).toBe("k-om unit");
       expect(evidence.primaryAttempt).toBeUndefined();
-      expect(evidence.rulesVersion).toBe(2);
+      expect(evidence.rulesVersion).toBe(3);
+    });
+  });
+
+  describe("the headliner's video on the event page (PR 2B)", () => {
+    const night = async (description: string | null) => admin.query(`INSERT INTO events (id, title, slug, description, artists, start_datetime, venue_id, primary_genre, canonical_source_id, published) VALUES ('hl','Friday','hl',$1,'{Opener,Topname}',now(),'v-a','techno','src-a',true)`, [description]);
+    const page = () => queries.getEventYoutubePreview({ id: "hl", artists: ["Opener", "Topname"] });
+    beforeEach(async () => {
+      await artist("opener");
+      await artist("topname", { video_title: "Topname b2b Stranger live" });
+    });
+    it("is shown when ABOUT names the headliner, even with someone else; otherwise solo and lineup order decide", async () => {
+      await night("Topname headlines the night.");
+      expect(await page()).toMatchObject({ artistName: "Topname" });
+      await admin.query("UPDATE events SET description = null WHERE id = 'hl'");
+      expect(await page()).toMatchObject({ artistName: "Opener" });
+    });
+    it("a block on the headliner still counts", async () => {
+      await night("Topname headlines the night.");
+      await admin.query("UPDATE artist_youtube_preview_cache SET manual_block = true WHERE artist_name_normalized = 'topname'");
+      expect(await page()).toMatchObject({ artistName: "Opener" });
     });
   });
 

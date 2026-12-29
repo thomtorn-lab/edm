@@ -1,6 +1,7 @@
 import { cleanArtistDisplayName, isPlaceholderArtistName, normalizeArtistName } from "./enrichment/genreEnrichment";
 import { cachedVideoMeetsContentRules, isRejectedVideo, type RejectedVideo } from "./enrichment/youtubePreviewMatching";
-import { previewLookupNames, splitB2bPair } from "./enrichment/b2bPair";
+import { previewLookupNames } from "./enrichment/b2bPair";
+import { headlinersFirst, isHeadlinerName } from "./enrichment/eventVideoChoice";
 import type { YoutubeDataReport } from "./youtubeDataRetention";
 import { discogsCacheKey, discogsLookupCandidates } from "./soundcloudEvidence/discogsSoundcloud";
 
@@ -61,12 +62,6 @@ export function youtubeLookupNames(e: Pick<DailyLinksEvent, "artists" | "lineupE
   return previewLookupNames(e.artists, e.lineupEntries);
 }
 
-/** A headliner's own names: "A b2b B" as a headliner covers A and B, and two headliners playing together cover their pair. */
-function isHeadlinerName(name: string, headliners: readonly string[]): boolean {
-  if (previewLookupNames(headliners).includes(name)) return true;
-  return splitB2bPair(name)?.every((artist) => headliners.includes(artist)) ?? false;
-}
-
 /**
  * Performers worth a Discogs -> SoundCloud lookup, earliest event first:
  * per event, only lineup names its page shows no SoundCloud link for (a
@@ -102,8 +97,8 @@ export function youtubeKey(name: string): string {
 }
 
 /**
- * Per event (earliest first), the lineup names to try on YouTube, in lineup
- * order. An event is skipped outright when it has any admin override
+ * Per event (earliest first), the lineup names to try on YouTube: headliners
+ * first (PR 2B), then lineup order. An event is skipped outright when it has any admin override
  * (chosen video, hidden, or chosen-but-unavailable) or already shows a
  * video. A name is skipped when it is a placeholder, manually blocked, or
  * has a fresh cache row (the same freshness rule as the backfill: an
@@ -127,8 +122,9 @@ export function youtubeCandidateGroups(
   const groups: { eventId: string; artists: string[] }[] = [];
   for (const e of eventsByDate) {
     if (overrideEventIds.has(e.id)) continue;
-    const all = youtubeLookupNames(e);
-    const names = eventIdsWithVideo.has(e.id) ? all.filter((a) => isHeadlinerName(a, headliners.get(e.id) ?? [])) : all;
+    const top = headliners.get(e.id) ?? [];
+    const all = headlinersFirst(youtubeLookupNames(e), top);
+    const names = eventIdsWithVideo.has(e.id) ? all.filter((a) => isHeadlinerName(a, top)) : all;
     const artists: string[] = [];
     const seen = new Set<string>();
     for (const name of names) {
@@ -181,7 +177,7 @@ export interface DailyLinksReport {
     remaining: number;
     added: NewYoutubeVideo[];
     /** Stored lookups judged again by changed rules, without a new search, and how many got a video that way. */
-    rechecked?: { artists: number; found: number };
+    rechecked?: { artists: number; found: number; dropped?: number };
   };
   /** Stored YouTube data kept within the 30-day limit (src/db/youtubeDataRetention.ts); its errors are in `errors`. */
   youtubeData?: Omit<YoutubeDataReport, "errors">;
@@ -228,7 +224,7 @@ export function formatDailyLinksReport(report: DailyLinksReport, events: Readonl
     `Opslag: Discogs ${report.soundcloud.lookedUp} (${report.soundcloud.remaining} venter), YouTube ${report.youtube.artistsLookedUp} (${report.youtube.remaining} venter).`,
   );
   const rechecked = report.youtube.rechecked;
-  if (rechecked && rechecked.artists > 0) lines.push(`Genvurderet efter nye regler uden ny søgning: ${rechecked.artists} artister, ${rechecked.found} fik en egnet video (metadata-screenet).`);
+  if (rechecked && rechecked.artists > 0) lines.push(`Genvurderet efter nye regler uden ny søgning: ${rechecked.artists} artister, ${rechecked.found} fik en ny video (metadata-screenet), ${rechecked.dropped ?? 0} mistede en uegnet.`);
   const data = report.youtubeData;
   if (data) lines.push(`YouTube-data (30-dagesregel): ${data.refreshed} opdateret, ${data.dropped} fjernet, ${data.searchRecordsDeleted} søgeposter slettet.`);
   const subject = `Electronic CPH links: +${sc.length} SoundCloud, +${report.youtube.enabled ? yt.length : 0} YouTube${report.errors.length > 0 ? `, ${report.errors.length} fejl` : ""}`;
