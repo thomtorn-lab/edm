@@ -85,6 +85,8 @@ Some events, typically festivals, are listed before the times, location, lineup 
 - A festival can also be listed on https://www.electroniccph.com/festivals, which is not in the snapshot. When its dates, location,
   genre or official link change, say in the same issue that the festival guide needs the update too. Currently listed in both:
   Bølgen (The Weekender), Distortion, Karrusel, O Days.
+- These four have the same genres, in the same order, in both places, decided by the owner on 2026-12-29: Bølgen Deep House +
+  Melodic Techno, Distortion Techno + House, Karrusel Techno + House, O Days House + UK Garage. Report only new evidence against them.
 
 ### Admission (part of `source_facts`)
 
