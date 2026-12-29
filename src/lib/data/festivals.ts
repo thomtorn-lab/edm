@@ -48,6 +48,11 @@ function mk(input: SeedFestivalInput): FestivalRecord {
  * some electronic acts does not qualify (see UNTOLD / Fusion Festival flags
  * below — kept for now pending a product decision, not auto-removed).
  *
+ * Genres: at most two direct tags per festival, same taxonomy as events, and
+ * identical tags in the same order for a festival that is also listed under
+ * Events (docs/GENRE_TAXONOMY.md). Entries from before 2026-12-29 may have more
+ * tags; they are only changed with the owner's approval.
+ *
  * `edition` (FestivalEditionStatus, src/lib/types.ts) is the single source
  * of truth for what's shown in place of a date: exact dates only when an
  * official/organizer source confirms them, otherwise the explicit status
@@ -570,7 +575,7 @@ export const FESTIVALS: FestivalRecord[] = [
     location: "Copenhagen",
     typicalMonth: "June",
     edition: confirmed("2–6 Jun 2027"),
-    genres: ["house", "techno", "electronic-other"],
+    genres: ["techno", "house"],
     description: "Copenhagen's own street-and-club festival week, closing with a large-scale harbour rave — the local bridge between the city's club scene and the wider European festival circuit.",
     officialUrl: "https://cphdistortion.dk/",
   }),
@@ -580,19 +585,19 @@ export const FESTIVALS: FestivalRecord[] = [
     location: "Refshaleøen, Copenhagen",
     typicalMonth: "August",
     edition: confirmed("26–28 Aug 2027"),
-    genres: ["house", "techno", "disco", "electronic-other"],
+    genres: ["techno", "house"],
     description: "Festival on Refshaleøen, a former shipyard area in Copenhagen, spanning house, disco and techno across multiple outdoor stages.",
     officialUrl: "https://www.karrusel.dk/",
   }),
   // Multi-genre festival with a strong electronic programme, not a dedicated electronic
-  // festival — its bill also carries pop/rock acts, so genre tags stay broad.
+  // festival — its bill also carries pop/rock acts.
   mk({
     name: "O Days",
     country: "Denmark",
     location: "Sønder Hoved, Refshaleøen, Copenhagen",
     typicalMonth: "July / August",
     edition: confirmed("5–7 Aug 2027"),
-    genres: ["house", "drum-and-bass", "electronic-other"],
+    genres: ["house", "garage"],
     description: "Three-day summer festival on Refshaleøen's former shipyard grounds in Copenhagen harbour, pairing a substantial electronic and club programme (Disclosure, Overmono, Nia Archives and Yaeji in 2026) with alternative acts, art installations and local food.",
     officialUrl: "https://www.odaysfestival.dk/",
     // Official ticket page; the festival guide does not render ticketUrl, so this never
@@ -608,7 +613,7 @@ export const FESTIVALS: FestivalRecord[] = [
     location: "Copenhagen",
     typicalMonth: "June",
     edition: confirmed("18–20 Jun 2027"),
-    genres: ["electronic-other"],
+    genres: ["deep-house", "melodic-techno"],
     description: "Three-day open-air electronic music festival in Copenhagen, curated by Bølgen, featuring three stages and more than 40 Danish and international artists.",
     officialUrl: "https://boelgen.com/the-festival",
     ticketUrl: "https://boelgen.com/tickets/",
