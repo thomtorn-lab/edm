@@ -16,20 +16,30 @@ const CLICK_FEEDBACK_MS = 400;
  * loading reads as "working". Absolutely positioned so it never shifts
  * layout.
  */
-export default function NavPendingHint({ active = false, pulse = true }: { active?: boolean; pulse?: boolean }) {
+export default function NavPendingHint({
+  active = false,
+  pulse = true,
+  position = "inset-x-0 -bottom-1",
+}: {
+  active?: boolean;
+  pulse?: boolean;
+  /** Where the underline sits inside the (relative) link. */
+  position?: string;
+}) {
   const { pending } = useLinkStatus();
   return (
     <span
       aria-hidden="true"
       data-pending={active || pending ? "true" : undefined}
       data-loading={pulse && pending ? "true" : undefined}
-      className="nav-pending-hint pointer-events-none absolute inset-x-0 -bottom-1 h-0.5 rounded-full bg-accent"
+      className={`nav-pending-hint pointer-events-none absolute ${position} h-0.5 rounded-full bg-accent`}
     />
   );
 }
 
 /**
- * Header <Link> with click feedback: a plain left-click shows the underline
+ * <Link> with click feedback (header links, "← All events" and the event
+ * rows' Video/Audio links): a plain left-click shows the underline
  * immediately for CLICK_FEEDBACK_MS (and longer while the navigation is still
  * pending). Modified clicks (new tab/window) get no feedback, since the
  * current page doesn't navigate. Navigation itself is untouched — this only
@@ -39,10 +49,13 @@ export function NavLink({
   children,
   onClick,
   pulse = true,
+  hintPosition,
   ...props
 }: ComponentProps<typeof Link> & {
   /** false: static underline only, no pulse while pending (e.g. Venues). */
   pulse?: boolean;
+  /** Underline position classes, for links whose box isn't the visible element. */
+  hintPosition?: string;
 }) {
   const [clicked, setClicked] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -62,7 +75,7 @@ export function NavLink({
   return (
     <Link {...props} onClick={handleClick}>
       {children}
-      <NavPendingHint active={clicked} pulse={pulse} />
+      <NavPendingHint active={clicked} pulse={pulse} position={hintPosition} />
     </Link>
   );
 }

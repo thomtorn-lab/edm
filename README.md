@@ -52,7 +52,7 @@ extraction → validation → normalization → dedup → genre classification �
 database → public site → subsequent source update, each running **on an actual schedule**
 (`.github/workflows/sync-hangaren.yml` and `.github/workflows/sync-culture-box.yml`, every 6h —
 see "Scheduling" below) rather than only being triggerable by hand. `/admin` and `/api/admin/*`
-are gated behind HTTP Basic Auth (see "Admin access" below) — not publicly writable.
+are gated behind a two-factor login (see "Admin access" below) — not publicly writable.
 `src/lib/data/*.ts` is no longer read by the running app — it's the seed source for both seed
 paths (see "Seeding" below) and fixture data for pure-logic unit tests. The other two first-party
 venues (Gravity, Den Anden Side) are evaluated in `src/lib/data/sources.ts`'s `integrationNote`
@@ -177,7 +177,7 @@ src/db/
   verifyProductionBootstrap.ts          `npm run db:verify-bootstrap` — proves empty DB -> migrate
                                          -> production bootstrap -> real sync end to end
 src/app/api/sync/[source]/route.ts      Scheduling entry point, `x-sync-token`-protected
-src/proxy.ts                             HTTP Basic Auth gate for /admin + /api/admin/*
+src/proxy.ts                             HTTP Basic Auth on creating the admin account only
 src/db/inspectSource.ts                  Permanent read-only source diagnostics (see
                                           SOURCE_ONBOARDING.md), wrapped by inspect-source.yml
 scripts/scaffold-source.mjs              New-source adapter/test/workflow scaffold generator
@@ -225,11 +225,20 @@ source — consistent with the brief's "a few minutes of exception handling," no
 
 ### Nightlife date logic (`datetime.ts`)
 
-Club nights routinely run past midnight, so a plain calendar day breaks "Tonight", weekend
-filters and archival timing. Every instant maps to a **nightlife day**: its calendar date, except
-anything before 06:00 local still belongs to the previous night. `isTonight`, `isThisWeekend`,
-`isNextWeekend`, month grouping, and archival (`isPastEvent`) all key off this, not the raw
-calendar date. `now` is read from the visitor's own browser clock (`EventExplorer` mounts before
+Club nights routinely run past midnight, so a plain calendar day breaks "Tonight" and archival
+timing. Every instant maps to a **nightlife day**: its calendar date, except anything before 06:00
+local still belongs to the previous night. `isTonight` and archival (`isPastEvent`) key off this,
+not the raw calendar date.
+
+Month grouping and the weekend filters follow the start date shown on the event instead (all
+Europe/Copenhagen): `groupByMonth` uses the calendar month the event starts in, and `isThisWeekend`
+/ `isNextWeekend` take events starting from Friday 00:00 up to, but not including, Monday 06:00. So
+an event starting 1 January at 00:30 is listed under January and, when that is a Friday, in that
+weekend — while Tonight still counts it as part of 31 December's night. `/this-weekend` uses the
+same selection as the homepage's This weekend filter. The filters switch to the next weekend on
+Monday at 06:00.
+
+`now` is read from the visitor's own browser clock (`EventExplorer` mounts before
 computing it) rather than baked in at build/request time, so correctness doesn't depend on cache
 freshness. See `src/lib/datetime.test.ts` for the edge cases this covers (midnight/month/year
 rollovers, weekend boundaries, overnight archival).
@@ -356,7 +365,7 @@ own scheduled runs proved too unreliable (Artist Alerts ran ~4 times a day inste
   the deployed app. Both are one-time setup after deploying — see the comment at the top of the
   workflow file. `sync-culture-box.yml` reuses these same three repository-level secrets/variable
   (`SYNC_BASE_URL`, `SYNC_TRIGGER_TOKEN`, `VERCEL_AUTOMATION_BYPASS_SECRET`) rather than needing
-  its own. `ADMIN_USERNAME`/`ADMIN_PASSWORD` (below) are separate and only gate `/admin`.
+  its own. `ADMIN_USERNAME`/`ADMIN_PASSWORD` (below) are separate: setup credentials for the admin account.
 - **Concurrent runs**: two layers. Each workflow's own `concurrency:` group (`sync-hangaren` /
   `sync-culture-box`) serializes overlapping *GitHub Actions* runs of that one workflow. The real
   guarantee is inside the app: `runSourceSync` (`src/db/sync.ts`) takes a Postgres advisory lock
@@ -369,13 +378,32 @@ own scheduled runs proved too unreliable (Artist Alerts ran ~4 times a day inste
 ## Admin access
 
 `/admin` (the review UI) and every `/api/admin/*` route (publish/edit/hide events, resolve the
-discovery queue) are gated behind HTTP Basic Auth in `src/proxy.ts`, checked against
-`ADMIN_USERNAME`/`ADMIN_PASSWORD` env vars using a timing-safe comparison. If either is unset,
-access is denied outright (fails closed, never silently open). This is deliberately not a user-
-management system — a single shared credential pair is the simplest production-appropriate
-stopgap for a small internal tool, per the brief. `/api/sync/[source]` is unaffected — it keeps
-its own separate `x-sync-token` check so the scheduler can call it without a Basic Auth prompt.
-Public pages are untouched.
+discovery queue) need a login with mandatory two-factor: Better Auth, one account, no user
+management (`src/lib/adminAuth/`).
+
+- **The check sits in every admin page and route** (`requireAdminPage` / `adminDenied` in
+  `guard.ts`), not only in `src/proxy.ts`; `guardCoverage.test.ts` fails if a new one lacks it. It
+  accepts only a session that itself passed a second factor, for 12 hours, and refuses writes from
+  any other origin (CSRF).
+- **Login data** is in its own Postgres schema, `admin_auth`, outside `public` and therefore outside
+  what Supabase's Data API exposes by default. The authenticator key and the single-use backup codes
+  are encrypted with `BETTER_AUTH_SECRET`. Trusted devices are off.
+- **An authenticator code works once** (RFC 6238 §5.2). Better Auth does not enforce this yet
+  ([#10387](https://github.com/better-auth/better-auth/issues/10387)), so `claimTotpCode` in
+  `auth.ts` does. Remove it once a Better Auth release we run rejects used codes.
+- **Attempt limits**: 5 password attempts per address per 15 minutes; two-factor locks for 15
+  minutes after 10 wrong codes.
+- **Setup credentials** (`ADMIN_USERNAME`/`ADMIN_PASSWORD`, HTTP Basic Auth in `src/proxy.ts`) are
+  asked for only when creating the account, so nobody else can claim it after a reset. Keep them set.
+
+First run: set `BETTER_AUTH_SECRET`, deploy, open `/admin`, create the account, add it to an
+authenticator app and save the backup codes. Without the secret the admin is closed; the public site
+is unaffected. New backup codes: Admin → Backup codes. Lost both the app and the codes, or changed
+the secret: delete the row in `admin_auth.user` in the database (sessions and codes go with it) and
+do the first run again.
+
+`/api/sync/[source]`, the cron routes and the GitHub workflows are unaffected: they keep their own
+tokens and never use the admin login.
 
 Shows source health, the discovery review queue, and the "Add event from URL" tool described
 above.

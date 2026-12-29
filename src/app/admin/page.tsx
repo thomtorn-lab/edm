@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { getAllEventsAdmin, getDiscoveryQueueForAdmin, getRecentSyncIdentityChanges, getSources, getVenues, getWithheldDescriptionsAdmin } from "@/lib/queries";
 import { buildDataQualityReport } from "@/lib/dataQuality";
 import DataQualityPanel from "@/components/admin/DataQualityPanel";
@@ -10,6 +11,8 @@ import { buildSeriesIndex } from "@/lib/seriesMemory";
 import AddEventFromUrl from "@/components/admin/AddEventFromUrl";
 import AdminQueueTabs from "@/components/admin/AdminQueueTabs";
 import EventManager from "@/components/admin/EventManager";
+import AdminSignOut from "@/components/admin/AdminSignOut";
+import { requireAdminPage } from "@/lib/adminAuth/guard";
 
 export const metadata: Metadata = {
   title: "Admin",
@@ -35,6 +38,7 @@ const HEALTH_COLOR: Record<string, string> = {
 };
 
 export default async function AdminPage() {
+  await requireAdminPage();
   const now = new Date();
   const [sources, discoveryQueueRows, venues, allEvents, recentIdentityChanges, withheldDescriptions] = await Promise.all([
     getSources(),
@@ -68,7 +72,7 @@ export default async function AdminPage() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-12">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-status-warn">
-        Internal tool · not linked from the public site · no auth in this preview build
+        Internal tool · not linked from the public site
       </p>
       <h1 className="font-display mt-2 text-3xl font-extrabold uppercase leading-none tracking-tight text-text-primary sm:text-4xl">
         Admin
@@ -80,6 +84,8 @@ export default async function AdminPage() {
         <a href="#discovery-queue" className="hover:text-text-primary">Discovery queue</a>
         <a href="#data-quality" className="hover:text-text-primary">Data quality</a>
         <a href="#source-health" className="hover:text-text-primary">Source health</a>
+        <Link href="/admin/security" className="hover:text-text-primary">Backup codes</Link>
+        <AdminSignOut />
       </nav>
 
       <section id="all-events" className="mt-8">

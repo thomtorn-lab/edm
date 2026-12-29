@@ -125,6 +125,31 @@ describe("weekend ranges", () => {
     expect(isThisWeekend(event, now)).toBe(true);
   });
 
+  // [label, now, last minute before, first minute in, last minute in, first minute after]
+  it.each([
+    ["ordinary weekend", "2026-08-12T12:00:00+02:00", "2026-08-13T23:59:00+02:00", "2026-08-14T00:00:00+02:00", "2026-08-17T05:59:00+02:00", "2026-08-17T06:00:00+02:00"],
+    ["month rollover on the Friday (1 May 2026)", "2026-04-29T12:00:00+02:00", "2026-04-30T23:59:00+02:00", "2026-05-01T00:00:00+02:00", "2026-05-04T05:59:00+02:00", "2026-05-04T06:00:00+02:00"],
+    ["year rollover on the Friday (1 Jan 2027)", "2026-12-29T12:00:00+01:00", "2026-12-31T23:59:00+01:00", "2027-01-01T00:00:00+01:00", "2027-01-04T05:59:00+01:00", "2027-01-04T06:00:00+01:00"],
+    ["DST ends on the Sunday (25 Oct 2026)", "2026-10-21T12:00:00+02:00", "2026-10-22T23:59:00+02:00", "2026-10-23T00:00:00+02:00", "2026-10-26T05:59:00+01:00", "2026-10-26T06:00:00+01:00"],
+    ["DST starts on the Sunday (28 Mar 2027)", "2027-03-24T12:00:00+01:00", "2027-03-25T23:59:00+01:00", "2027-03-26T00:00:00+01:00", "2027-03-29T05:59:00+02:00", "2027-03-29T06:00:00+02:00"],
+  ])("weekend filters take starts from Friday 00:00 until Monday 06:00 (exclusive): %s", (_label, nowIso, before, first, last, after) => {
+    const now = new Date(nowIso);
+    const weekBefore = new Date(now.getTime() - 7 * 86_400_000);
+    const starts = [before, first, last, after].map((startDatetime): NightlifeEvent => ({ startDatetime, endDatetime: null }));
+    expect(starts.map((e) => isThisWeekend(e, now))).toEqual([false, true, true, false]);
+    expect(starts.map((e) => isNextWeekend(e, weekBefore))).toEqual([false, true, true, false]);
+    expect(starts.map((e) => isNextWeekend(e, now))).toEqual([false, false, false, false]);
+  });
+
+  it("an after-midnight Friday start is in This weekend while Tonight still counts it as Thursday's night", () => {
+    const event: NightlifeEvent = { startDatetime: "2027-01-01T00:30:00+01:00", endDatetime: null };
+    const thursdayEvening = new Date("2026-12-31T20:00:00+01:00");
+    const fridayNoon = new Date("2027-01-01T12:00:00+01:00");
+    expect(isThisWeekend(event, thursdayEvening)).toBe(true);
+    expect(isTonight(event, thursdayEvening)).toBe(true);
+    expect(isTonight(event, fridayNoon)).toBe(false);
+  });
+
   it("isNextWeekend does not overlap isThisWeekend", () => {
     const now = new Date("2026-08-12T12:00:00+02:00");
     const event: NightlifeEvent = { startDatetime: "2026-08-21T23:00:00+02:00", endDatetime: null };
@@ -146,16 +171,26 @@ describe("sorting", () => {
 });
 
 describe("groupByMonth", () => {
-  it("buckets a post-midnight event into the month its night started, not the literal month", () => {
+  it("buckets a post-midnight event into the calendar month it starts in, not the month of its nightlife day", () => {
     const events: NightlifeEvent[] = [
       { startDatetime: "2026-09-01T01:30:00+02:00", endDatetime: null }, // Aug 31 night
+      { startDatetime: "2026-08-31T23:59:00+02:00", endDatetime: null },
       { startDatetime: "2026-09-05T23:00:00+02:00", endDatetime: null },
     ];
     const groups = groupByMonth(events);
-    expect(groups).toHaveLength(2);
-    expect(groups[0].monthKey).toBe("2026-08");
-    expect(groups[0].events).toHaveLength(1);
-    expect(groups[1].monthKey).toBe("2026-09");
+    expect(groups.map((g) => [g.monthKey, g.events.length])).toEqual([["2026-08", 1], ["2026-09", 2]]);
+  });
+
+  it("splits New Year's night by start date, using the Copenhagen date rather than UTC's", () => {
+    const events: NightlifeEvent[] = [
+      { startDatetime: "2026-12-31T22:59:00.000Z", endDatetime: null }, // Thu 31 Dec 23:59
+      { startDatetime: "2026-12-31T23:00:00.000Z", endDatetime: null }, // Fri 1 Jan 00:00
+      { startDatetime: "2027-01-01T04:00:00.000Z", endDatetime: null }, // Fri 1 Jan 05:00
+    ];
+    expect(groupByMonth(events).map((g) => [g.monthKey, g.year, g.month, g.events.length])).toEqual([
+      ["2026-12", 2026, 12, 1],
+      ["2027-01", 2027, 1, 2],
+    ]);
   });
 
   it("returns groups in chronological order", () => {
@@ -414,7 +449,7 @@ describe("selectThisWeekendEvents (/this-weekend + homepage This weekend filter)
     { id: "next-fri", startDatetime: "2026-08-21T23:00:00+02:00", endDatetime: null },
   ];
 
-  it("keeps only not-yet-over events on this weekend's nightlife days, in start order", () => {
+  it("keeps only not-yet-over events starting this weekend, in start order", () => {
     const now = new Date("2026-08-15T14:00:00+02:00");
     expect(selectThisWeekendEvents(events, now).map((e) => e.id)).toEqual(["sat", "sun-late"]);
   });

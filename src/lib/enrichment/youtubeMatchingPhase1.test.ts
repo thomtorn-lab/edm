@@ -75,7 +75,7 @@ describe("Cover Mix", () => {
   it.each(["The Mixmag Cover Mix: Bicep", "FJAAK DJ set |  Mixmag Cover Mix", "Artist - Covermix 12", "Cover-Mixes: Artist"])("rejects %s", (title) => {
     expect(nonPerformanceTitleTerm(title, "Bicep")).not.toBeNull();
   });
-  it.each(["Bicep | Mixmag Lab London", "Bicep Live Mix at Berghain", "Under Cover Mixed Bill: Bicep live"])("keeps %s", (title) => {
+  it.each(["Bicep | Mixmag Lab London", "Bicep Live Mix at Berghain", "Under Cover Mixed Bill: Bicep"])("keeps %s", (title) => {
     expect(nonPerformanceTitleTerm(title, "Bicep")).toBeNull();
   });
   it("hides an already stored Cover Mix at once and picks the filmed set at the next lookup", async () => {

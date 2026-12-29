@@ -13,6 +13,7 @@ import type { Metadata } from "next";
  * page's own noindex metadata still in force.
  */
 
+vi.mock("@/lib/adminAuth/guard", () => ({ requireAdminPage: async () => {} }));
 vi.mock("next/font/google", () => ({ Inter: () => ({ variable: "font-inter", className: "font-inter" }) }));
 vi.mock("next/font/local", () => ({ default: () => ({ variable: "font-big-shoulders", className: "font-big-shoulders" }) }));
 vi.mock("@/lib/queries", () => ({}));

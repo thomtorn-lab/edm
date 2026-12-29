@@ -24,12 +24,14 @@ import {
   venueRowToRecord,
 } from "@/db/mappers";
 import { cleanArtistDisplayName, normalizeArtistName } from "./enrichment/genreEnrichment";
-import { cachedVideoMeetsContentRules, isRejectedVideo } from "./enrichment/youtubePreviewMatching";
+import { MATCH_RULE, cachedVideoMeetsContentRules, isRejectedVideo } from "./enrichment/youtubePreviewMatching";
 import { ADMIN_SOUNDCLOUD_SOURCE_ID, matchStoredLinksByIdentityKey, selectLineupSoundcloudLinks, selectReusedSoundcloudProfiles, withManualLinksLast } from "./soundcloudLinks";
 import { discogsCacheKey, verifiedDiscogsProfile } from "./soundcloudEvidence/discogsSoundcloud";
 import { classifyAboutText, isDanishAboutText, type AboutKind } from "./aboutContent";
 import { lineupEntriesFor } from "./b2bLineup";
 import { previewLookupNames } from "./enrichment/b2bPair";
+import { chooseEventVideo, prioritizedHeadliners } from "./enrichment/eventVideoChoice";
+import type { EventHeadlinerInput } from "./enrichment/eventHeadliners";
 import { isPastEvent } from "./datetime";
 import { resolveEventOverride, type EventOverrideRow } from "./eventYoutubeOverride";
 import type { DiscoveryQueueItem, DiscoveryQueueStatus, EventRecord, Source, Venue } from "./types";
@@ -464,9 +466,9 @@ const previewAvailabilityColumns = {
   videoTitle: artistYoutubePreviewCache.videoTitle,
   channelTitle: artistYoutubePreviewCache.channelTitle,
 };
-const previewDetailColumns = previewAvailabilityColumns;
+const previewDetailColumns = { ...previewAvailabilityColumns, matchRule: artistYoutubePreviewCache.matchRule };
 
-export async function getArtistYoutubePreviewForLineup(lineup: string[]): Promise<ArtistYoutubePreview | null> {
+export async function getArtistYoutubePreviewForLineup(lineup: string[], readHeadliners: () => Promise<string[]> = async () => []): Promise<ArtistYoutubePreview | null> {
   if (lineup.length === 0) return null;
   // A B2B pair counts as the pair first, then as each artist alone.
   const artistNames = previewLookupNames(lineup);
@@ -493,17 +495,36 @@ export async function getArtistYoutubePreviewForLineup(lineup: string[]): Promis
   }
   const byNormalized = new Map(rows.map((r) => [r.artistNameNormalized, r]));
 
-  for (const normalized of normalizedNames) {
+  const usable = normalizedNames.flatMap((normalized) => {
     const row = byNormalized.get(normalized);
-    if (!isAcceptedPreviewRow(row)) continue;
-    return {
-      artistName: normalizedToRaw.get(normalized) ?? normalized,
-      videoId: row.videoId,
-      videoTitle: row.videoTitle,
-      channelTitle: row.channelTitle,
-    };
+    return isAcceptedPreviewRow(row) ? [{ name: normalizedToRaw.get(normalized) ?? normalized, videoId: row.videoId, videoTitle: row.videoTitle, channelTitle: row.channelTitle, pinned: row.matchRule !== null && row.matchRule !== MATCH_RULE }] : [];
+  });
+  // Who headlines only matters when there is a choice.
+  const shown = usable.length > 1 ? chooseEventVideo(usable, await readHeadliners()) : usable[0];
+  if (!shown) return null;
+  return { artistName: shown.name, videoId: shown.videoId, videoTitle: shown.videoTitle, channelTitle: shown.channelTitle };
+}
+
+/**
+ * What the headliner and format rules need for the given events (PR 2B):
+ * title, venue text, lineup, poster and sources. A failed read gives an empty
+ * map: the page then falls back to lineup order and still shows a video.
+ */
+export async function readHeadlinerInputs(eventIds: string[]): Promise<Map<string, EventHeadlinerInput>> {
+  if (eventIds.length === 0) return new Map();
+  try {
+    const [rows, links] = await Promise.all([
+      db
+        .select({ id: events.id, title: events.title, description: events.description, artists: events.artists, imageUrl: events.imageUrl, canonicalSourceId: events.canonicalSourceId })
+        .from(events)
+        .where(inArray(events.id, eventIds)),
+      db.select({ eventId: sourceEventLinks.eventId, sourceId: sourceEventLinks.sourceId }).from(sourceEventLinks).where(inArray(sourceEventLinks.eventId, eventIds)),
+    ]);
+    return new Map(rows.map(({ id, ...e }) => [id, { ...e, sourceIds: [...new Set(links.filter((l) => l.eventId === id).map((l) => l.sourceId))] }]));
+  } catch (err) {
+    console.error(`[youtube-preview] headliner lookup failed (using lineup order): ${err instanceof Error ? err.message : String(err)}`);
+    return new Map();
   }
-  return null;
 }
 
 /**
@@ -588,8 +609,8 @@ export type EventYoutubePreview = Omit<ArtistYoutubePreview, "artistName"> & { a
 /**
  * The event page's video: the event's own override when it has one (a chosen
  * video, or deliberately none — hidden, or the chosen video is unavailable),
- * otherwise the automated lineup match (getArtistYoutubePreviewForLineup,
- * unchanged). The artist cache is not even read when an override decides, or
+ * otherwise the automated lineup match: the headliner's, else another
+ * artist's (chooseEventVideo). The artist cache is not even read when an override decides, or
  * when the override read failed (no video then — see readEventOverrides).
  */
 export async function getEventYoutubePreview(event: { id: string; artists: string[]; lineupEntries?: string[] }): Promise<EventYoutubePreview | null> {
@@ -606,7 +627,10 @@ export async function getEventYoutubePreview(event: { id: string; artists: strin
       channelTitle: decision.channelTitle,
     };
   }
-  return getArtistYoutubePreviewForLineup(previewLookupNames(event.artists, event.lineupEntries));
+  return getArtistYoutubePreviewForLineup(previewLookupNames(event.artists, event.lineupEntries), async () => {
+    const input = (await readHeadlinerInputs([event.id])).get(event.id);
+    return input ? prioritizedHeadliners(input) : [];
+  });
 }
 
 /**

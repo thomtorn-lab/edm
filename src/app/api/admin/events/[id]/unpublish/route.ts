@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminUnpublishEvent } from "@/db/writes";
 import type { AdminUnpublishReason } from "@/lib/types";
+import { adminDenied } from "@/lib/adminAuth/guard";
 
 const VALID_REASONS: AdminUnpublishReason[] = ["cancelled", "irrelevant", "duplicate", "incorrect_data", "other"];
 
@@ -13,6 +14,8 @@ const VALID_REASONS: AdminUnpublishReason[] = ["cancelled", "irrelevant", "dupli
  * publishDiscoveryItem) now respects.
  */
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+  const denied = await adminDenied(request);
+  if (denied) return denied;
   const { id } = await context.params;
   const body = await request.json().catch(() => null);
   const reason = body?.reason;

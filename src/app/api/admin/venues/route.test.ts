@@ -5,10 +5,8 @@ import { NextRequest } from "next/server";
  * Route-level tests, scoped to what this handler itself is responsible for
  * — input validation and translating src/db/writes.ts's createVenue()
  * outcomes into the right HTTP response. Server-side authorization is a
- * separate concern, already covered directly against the real proxy() in
- * src/proxy.test.ts (this route carries no inline auth check by design —
- * see that file's header comment for why that's the correct, existing
- * convention, not a gap). createVenue is mocked here so no real database is
+ * separate concern, covered by guardCoverage.test.ts and
+ * adminAuth.integration.test.ts (src/lib/adminAuth). createVenue is mocked here so no real database is
  * touched — no Production/Preview data is created by these tests.
  */
 
@@ -21,6 +19,8 @@ const createVenueMock = vi.fn();
 // shape) keeps this test independent of any database or environment config.
 // Defined inside the factory since vi.mock is hoisted above module-level
 // declarations.
+// Access control is covered in src/lib/adminAuth; here the caller is an admin.
+vi.mock("@/lib/adminAuth/guard", () => ({ adminDenied: async () => null }));
 vi.mock("@/db/writes", () => {
   class VenueNeedsConfirmationError extends Error {
     constructor(message: string) {

@@ -3,6 +3,7 @@ import { fold, identifyHeadliners, type HeadlinerResult } from "@/lib/enrichment
 import { cleanArtistDisplayName, normalizeArtistName } from "@/lib/enrichment/genreEnrichment";
 import { lineupEntriesFor } from "@/lib/b2bLineup";
 import { previewLookupNames, splitB2bPair } from "@/lib/enrichment/b2bPair";
+import { chooseEventVideo } from "@/lib/enrichment/eventVideoChoice";
 import { resolveEventOverride, type EventOverrideDecision } from "@/lib/eventYoutubeOverride";
 import { cachedVideoMeetsContentRules, isRejectedVideo, storedCandidatesToConfirm, type RejectedVideo, type StoredSearchCandidate } from "@/lib/enrichment/youtubePreviewMatching";
 import { trustedChannelByName } from "@/lib/enrichment/youtubeTrustedChannels";
@@ -491,6 +492,8 @@ export interface RuleChangeSection {
   hidden: { artist: string; events: string[]; videoId: string; videoTitle: string | null; channelTitle: string | null }[];
   /** No usable video now, but a stored candidate passes today's rules. Length, embedding and category are not known yet. */
   toConfirm: { artist: string; events: string[]; candidates: StoredSearchCandidate[] }[];
+  /** Has a usable video, and other stored candidates pass too: the preferred one is chosen when they are confirmed (PR 2B). */
+  alternatives: { artist: string; events: string[]; shown: string; candidates: StoredSearchCandidate[] }[];
   /** Accepted match on a channel that has an approved channel's name but not its id. */
   unapprovedChannelId: { artist: string; channelId: string | null; channelTitle: string | null }[];
 }
@@ -503,17 +506,11 @@ export function buildRuleChangeSection(eventRows: EventRow[], cacheRows: CacheRo
     const entries = lineupEntriesFor({ canonicalSourceId: e.canonical_source_id, title: e.title, description: e.description, artists: e.artists ?? [] });
     for (const name of previewLookupNames(e.artists ?? [], entries)) eventsByKey.set(keyOf(name), [...(eventsByKey.get(keyOf(name)) ?? []), e.slug]);
   }
-  const section: RuleChangeSection = { hidden: [], toConfirm: [], unapprovedChannelId: [] };
+  const section: RuleChangeSection = { hidden: [], toConfirm: [], alternatives: [], unapprovedChannelId: [] };
   for (const row of cacheRows) {
     const artist = row.artist_name_normalized;
     const events = eventsByKey.get(artist);
     if (!events || row.manual_block) continue;
-    if (isShowable(row)) {
-      const approved = trustedChannelByName(row.channel_title);
-      if (approved && row.channel_title?.trim().toLowerCase() !== artist && approved.id !== row.channel_id) section.unapprovedChannelId.push({ artist, channelId: row.channel_id ?? null, channelTitle: row.channel_title });
-      continue;
-    }
-    if (row.status === "accepted" && row.video_id) section.hidden.push({ artist, events, videoId: row.video_id, videoTitle: row.video_title, channelTitle: row.channel_title });
     const candidates = storedCandidatesToConfirm({
       artistNameNormalized: artist,
       status: row.status as "accepted" | "abstain",
@@ -522,6 +519,13 @@ export function buildRuleChangeSection(eventRows: EventRow[], cacheRows: CacheRo
       rejectedVideos: row.rejected_videos ?? [],
       evidence: row.evidence,
     }).flat();
+    if (isShowable(row)) {
+      if (candidates.some((v) => v.videoId !== row.video_id)) section.alternatives.push({ artist, events, shown: row.video_id, candidates });
+      const approved = trustedChannelByName(row.channel_title);
+      if (approved && row.channel_title?.trim().toLowerCase() !== artist && approved.id !== row.channel_id) section.unapprovedChannelId.push({ artist, channelId: row.channel_id ?? null, channelTitle: row.channel_title });
+      continue;
+    }
+    if (row.status === "accepted" && row.video_id) section.hidden.push({ artist, events, videoId: row.video_id, videoTitle: row.video_title, channelTitle: row.channel_title });
     if (candidates.length > 0) section.toConfirm.push({ artist, events, candidates });
   }
   return section;
@@ -629,18 +633,19 @@ function isShowable(row: CacheRow | undefined): row is CacheRow & { video_id: st
 
 /**
  * Exactly the event page's choice (src/lib/queries.ts::getArtistYoutubePreviewForLineup):
- * the first lineup entry, by first occurrence of its normalized name, whose
- * cache row is accepted, not manually blocked, has a video id, and whose
+ * the preferred lineup entry (chooseEventVideo: headliner, solo, lineup
+ * order) whose cache row is accepted, not manually blocked, has a video id, and whose
  * video meets today's content rules (cachedVideoMeetsContentRules). A B2B
  * pair counts as the pair first, then as each artist (previewLookupNames).
  */
-export function shownPreviewArtist(storedLineup: string[], cacheByKey: Map<string, CacheRow>): { artist: string; row: CacheRow & { video_id: string } } | null {
+export function shownPreviewArtist(storedLineup: string[], cacheByKey: Map<string, CacheRow>, headliners: readonly string[] = []): { artist: string; row: CacheRow & { video_id: string } } | null {
   const rawByKey = new Map(previewLookupNames(storedLineup).map((name) => [keyOf(name), name]));
-  for (const key of rawByKey.keys()) {
+  const usable = [...rawByKey].flatMap(([key, name]) => {
     const row = cacheByKey.get(key);
-    if (isShowable(row)) return { artist: rawByKey.get(key) ?? key, row };
-  }
-  return null;
+    return isShowable(row) ? [{ name, videoTitle: row.video_title, pinned: row.match_rule === "manual", row }] : [];
+  });
+  const shown = chooseEventVideo(usable, headliners);
+  return shown && { artist: shown.name, row: shown.row };
 }
 
 function cacheStatusOf(row: CacheRow | undefined): CacheStatus {
@@ -755,7 +760,7 @@ export function buildEventSection(eventRows: EventRow[], cacheRows: CacheRow[], 
         source: "event_override",
       };
     } else {
-      const shown = shownPreviewArtist(lookupNames, cacheByKey);
+      const shown = shownPreviewArtist(lookupNames, cacheByKey, result.confidence === "documented" || result.confidence === "supported_prioritized" ? result.headliners : []);
       shownTodayBasis = shown ? "artist_cache" : "no_cached_match";
       if (shown) {
         shownToday = {

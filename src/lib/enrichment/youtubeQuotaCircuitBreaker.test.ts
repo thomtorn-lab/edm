@@ -165,7 +165,7 @@ describe("daily-quota circuit breaker + getOrMatchArtistYoutubePreview integrati
       if (url.includes("/search")) return Promise.resolve(jsonResponse(429, DAILY_QUOTA_EXHAUSTED_BODY));
       return Promise.resolve(
         jsonResponse(200, {
-          items: [{ id: "stale-video-id", contentDetails: { duration: "PT5M0S" }, status: { embeddable: true, privacyStatus: "public" } }],
+          items: [{ id: "stale-video-id", topicDetails: { topicCategories: ["https://en.wikipedia.org/wiki/Electronic_music"] }, contentDetails: { duration: "PT5M0S" }, status: { embeddable: true, privacyStatus: "public" } }],
         }),
       );
     });

@@ -2,19 +2,31 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "./client";
 import { artistYoutubePreviewCache } from "./schema";
 import { drizzleCacheStore } from "./youtubePreview";
-import { cachedVideoMeetsContentRules, isRejectedVideo, MATCH_RULE, rematchFromStoredSearch, RULES_VERSION, type YoutubePreviewClient } from "@/lib/enrichment/youtubePreviewMatching";
+import {
+  cachedVideoMeetsContentRules,
+  isRejectedVideo,
+  MATCH_RULE,
+  rematchFromStoredSearch,
+  reverifiedEntry,
+  RULES_VERSION,
+  storedCandidatesToConfirm,
+  type YoutubePreviewClient,
+} from "@/lib/enrichment/youtubePreviewMatching";
+import type { PerformanceFormat } from "@/lib/enrichment/youtubeVideoRanking";
 import * as youtubeClient from "@/lib/enrichment/youtubeClient";
 
 /**
- * Judges stored lookups again when the matching rules have changed (PR 2A):
- * the candidates YouTube returned last time are tried against today's rules,
- * and one that now passes is confirmed with a single videos.list call —
- * never search.list. Without this a "no suitable video" answer would stand
- * until its cache entry runs out (30 days).
+ * Judges stored lookups again when the matching rules have changed (PR 2A,
+ * extended in PR 2B), with videos.list only — never search.list:
+ *   - a "no suitable video" answer, or a match that is not the preferred one:
+ *     the candidates YouTube returned last time are tried against today's
+ *     rules, and the preferred one that passes is used;
+ *   - a match that no longer passes and has no stored replacement is dropped
+ *     and searched again in the same run.
  *
- * Each lookup is judged once per RULES_VERSION. Its reach is the stored
- * search record, which is deleted after 29 days under YouTube's 30-day rule;
- * an older negative answer simply waits for its ordinary new search.
+ * Each lookup is judged once per RULES_VERSION. Stored candidates only exist
+ * while the search record does (deleted after 29 days under YouTube's 30-day
+ * rule); an older negative answer simply waits for its ordinary new search.
  *
  * Writes only automatic matches. Never touches a blocked or hand-picked row,
  * never chooses a video an editor has rejected for the artist, and the caller
@@ -23,11 +35,23 @@ import * as youtubeClient from "@/lib/enrichment/youtubeClient";
 
 const c = artistYoutubePreviewCache;
 const CONSECUTIVE_FAILURE_LIMIT = 3;
+/** Lookups read and confirmed together, so videos.list is asked for many artists at once. */
+const BATCH = 20;
 
 export interface YoutubeRecheckReport {
   artists: number;
+  /** Got a video, or a better one. */
   found: number;
+  /** Lost a video that no longer passes. */
+  dropped: number;
   errors: string[];
+}
+
+export interface YoutubeRecheckOptions {
+  /** The format an upcoming event announces, by artist key. */
+  formats?: ReadonlyMap<string, PerformanceFormat>;
+  keepGoing?: () => boolean;
+  client?: Pick<YoutubePreviewClient, "getVideoDetails">;
 }
 
 const evidenceIsObject = sql`jsonb_typeof(${c.evidence}) = 'object'`;
@@ -35,61 +59,75 @@ const evidenceIsObject = sql`jsonb_typeof(${c.evidence}) = 'object'`;
 export async function recheckStoredYoutubeSearches(
   artistKeys: readonly string[],
   now: Date = new Date(),
-  /** Called right before an artist's row gets a video, so the caller can record what its pages show. */
+  /** Called right before an artist's video changes, so the caller can record what its pages show. */
   beforeChange: (artistKey: string) => Promise<void> = async () => {},
-  client: Pick<YoutubePreviewClient, "getVideoDetails"> = youtubeClient,
+  { formats = new Map(), keepGoing = () => true, client = youtubeClient }: YoutubeRecheckOptions = {},
 ): Promise<YoutubeRecheckReport> {
-  const report: YoutubeRecheckReport = { artists: 0, found: 0, errors: [] };
+  const report: YoutubeRecheckReport = { artists: 0, found: 0, dropped: 0, errors: [] };
   const keys = [...new Set(artistKeys)].filter(Boolean);
   if (keys.length === 0) return report;
 
   // The search record itself is large, so it is read only for the rows that need judging.
   const due = await db
-    .select({ key: c.artistNameNormalized, status: c.status, videoId: c.videoId, videoTitle: c.videoTitle, channelTitle: c.channelTitle, rejectedVideos: c.rejectedVideos })
+    .select({ key: c.artistNameNormalized })
     .from(c)
     .where(
       and(
         inArray(c.artistNameNormalized, keys),
         eq(c.manualBlock, false),
-        or(eq(c.status, "abstain"), eq(c.matchRule, MATCH_RULE)),
         evidenceIsObject,
-        sql`${c.evidence} ? 'primaryAttempt'`,
+        or(and(eq(c.status, "accepted"), eq(c.matchRule, MATCH_RULE)), and(eq(c.status, "abstain"), sql`${c.evidence} ? 'primaryAttempt'`)),
         sql`coalesce(${c.evidence}->>'rulesVersion', '') <> ${String(RULES_VERSION)}`,
       ),
     );
 
-  const judged: string[] = [];
   let consecutiveFailures = 0;
-  for (const row of due) {
-    const stillFine = row.status === "accepted" && cachedVideoMeetsContentRules(row.videoTitle, row.channelTitle, row.key) && !isRejectedVideo(row.rejectedVideos, row.videoId);
-    if (stillFine) {
-      judged.push(row.key);
+  for (let i = 0; i < due.length && keepGoing() && consecutiveFailures < CONSECUTIVE_FAILURE_LIMIT; i += BATCH) {
+    const entries = (await Promise.all(due.slice(i, i + BATCH).map((r) => drizzleCacheStore.get(r.key)))).filter((e): e is Entry => e !== null);
+    const ids = [...new Set(entries.flatMap((e) => [...(e.videoId ? [e.videoId] : []), ...storedCandidatesToConfirm(e).flat().map((v) => v.videoId)]))];
+    let details: Map<string, youtubeClient.YoutubeVideoDetails>;
+    try {
+      details = new Map((await client.getVideoDetails(ids)).map((d) => [d.videoId, d]));
+      consecutiveFailures = 0;
+    } catch (err) {
+      // Not judged: the rows are untouched and are tried again in the next run.
+      report.errors.push(`Genvurdering af ${entries.length} gemte YouTube-opslag (${entries[0]?.artistNameNormalized} m.fl.) fejlede: ${err instanceof Error ? err.message : String(err)}`);
+      consecutiveFailures++;
       continue;
     }
-    try {
-      const entry = await drizzleCacheStore.get(row.key);
-      if (!entry) continue;
-      const next = await rematchFromStoredSearch(entry, client, now);
-      consecutiveFailures = 0;
-      report.artists++;
-      if (next) {
-        await beforeChange(row.key);
-        if (await saveUnlessChanged(entry, next)) report.found++;
-      } else {
-        judged.push(row.key);
-      }
-    } catch (err) {
-      // Not judged: the row is untouched and is tried again in the next run.
-      report.errors.push(`Genvurdering af "${row.key}" fejlede: ${err instanceof Error ? err.message : String(err)}`);
-      if (++consecutiveFailures >= CONSECUTIVE_FAILURE_LIMIT) break;
-    }
-  }
+    const known = { getVideoDetails: async (wanted: string[]) => wanted.flatMap((id) => details.get(id) ?? []) };
 
-  if (judged.length > 0) {
-    await db
-      .update(c)
-      .set({ evidence: sql`${c.evidence} || jsonb_build_object('rulesVersion', ${RULES_VERSION}::int)` })
-      .where(and(inArray(c.artistNameNormalized, judged), evidenceIsObject));
+    const judged: string[] = [];
+    for (const entry of entries) {
+      const key = entry.artistNameNormalized;
+      report.artists++;
+      const next = await rematchFromStoredSearch(entry, known, now, formats.get(key) ?? null);
+      // The same video is written again only when its stored title is what fails the rules.
+      const storedTitleFails = entry.status === "accepted" && !cachedVideoMeetsContentRules(entry.videoTitle, entry.channelTitle, key);
+      if (next && (next.videoId !== entry.videoId || storedTitleFails)) {
+        await beforeChange(key);
+        if (await saveUnlessChanged(entry, next)) report.found++;
+        continue;
+      }
+      if (!next && entry.status === "accepted") {
+        const checked = reverifiedEntry(entry, details.get(entry.videoId as string), now);
+        const fine = checked.status === "accepted" && cachedVideoMeetsContentRules(checked.videoTitle, checked.channelTitle, key) && !isRejectedVideo(entry.rejectedVideos, entry.videoId);
+        if (!fine && checked.status !== "accepted") {
+          await beforeChange(key);
+          // Expired at once: the artist is searched again under today's rules.
+          if (await saveUnlessChanged(entry, { ...checked, evidence: { ...(checked.evidence as object), rulesVersion: RULES_VERSION }, expiresAt: now })) report.dropped++;
+          continue;
+        }
+        // A title that fails the rules is already hidden and searched again (cachedVideoMeetsContentRules).
+      }
+      judged.push(key);
+    }
+    if (judged.length > 0) {
+      await db
+        .update(c)
+        .set({ evidence: sql`${c.evidence} || jsonb_build_object('rulesVersion', ${RULES_VERSION}::int)` })
+        .where(and(inArray(c.artistNameNormalized, judged), evidenceIsObject));
+    }
   }
   return report;
 }

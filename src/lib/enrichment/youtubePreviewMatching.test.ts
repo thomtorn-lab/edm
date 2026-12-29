@@ -126,7 +126,7 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("accepts an artist-owned channel match", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Eric Prydz dj set": [video({ videoId: "v1", channelTitle: "Eric Prydz", title: "ERIC PRYDZ LIVE @ ULTRA MIAMI 2026 | RESISTANCE MEGASTRUCTURE" })],
+        "DJ Eric Prydz set": [video({ videoId: "v1", channelTitle: "Eric Prydz", title: "ERIC PRYDZ LIVE @ ULTRA MIAMI 2026 | RESISTANCE MEGASTRUCTURE" })],
       },
       details: { v1: details({ videoId: "v1", durationSeconds: 7080 }) },
     });
@@ -142,8 +142,8 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("accepts a trusted third-party (Boiler Room) dedicated set", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Octave One live": [video({ videoId: "v2", channelTitle: "Boiler Room", title: "Octave One | Boiler Room Festival Berlin: Refuge Worldwide" })],
-        "Octave One dj set": [], // primary query finds nothing eligible -> fallback "live" is tried
+        "Octave One": [video({ videoId: "v2", channelTitle: "Boiler Room", title: "Octave One | Boiler Room Festival Berlin: Refuge Worldwide" })],
+        "DJ Octave One set": [], // primary query finds nothing eligible -> fallback "live" is tried
       },
       details: { v2: details({ videoId: "v2", durationSeconds: 3562 }) },
     });
@@ -152,7 +152,7 @@ describe("matchArtistYoutubePreview — Rule A", () => {
 
     expect(result.status).toBe("accepted");
     expect(result.channelTitle).toBe("Boiler Room");
-    expect(client.searchCalls).toEqual(["Octave One dj set", "Octave One live"]);
+    expect(client.searchCalls).toEqual(["DJ Octave One set", "Octave One"]);
   });
 
   it.each([
@@ -162,7 +162,7 @@ describe("matchArtistYoutubePreview — Rule A", () => {
     ["Keep Hush", "UCQAnY_suiNH0MvdTHk5GiBA", "Fabian Krooss | Keep Hush Live Berlin"],
   ])("accepts a set on the trusted live channel %s with its verified channel id", async (channelTitle, channelId, title) => {
     const client = fakeYoutubeClient({
-      search: { "Fabian Krooss dj set": [video({ videoId: "t1", channelTitle, channelId, title })] },
+      search: { "DJ Fabian Krooss set": [video({ videoId: "t1", channelTitle, channelId, title })] },
       details: { t1: details({ videoId: "t1", durationSeconds: 3600 }) },
     });
     const result = await matchArtistYoutubePreview("Fabian Krooss", client);
@@ -172,8 +172,8 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it.each(["HÖR BERLIN", "Cercle", "Mixmag", "Keep Hush"])("a channel merely NAMED %s, with another channel id, never qualifies", async (channelTitle) => {
     const client = fakeYoutubeClient({
       search: {
-        "Fabian Krooss dj set": [video({ videoId: "t4", channelTitle, channelId: "UCimpostor000000000000", title: "Fabian Krooss | Live Set" })],
-        "Fabian Krooss live": [],
+        "DJ Fabian Krooss set": [video({ videoId: "t4", channelTitle, channelId: "UCimpostor000000000000", title: "Fabian Krooss | Live Set" })],
+        "Fabian Krooss": [],
       },
       details: { t4: details({ videoId: "t4", durationSeconds: 3600 }) },
     });
@@ -185,7 +185,7 @@ describe("matchArtistYoutubePreview — Rule A", () => {
     const run = (channelId: string) =>
       matchArtistYoutubePreview(
         "Fabian Krooss",
-        fakeYoutubeClient({ search: { "Fabian Krooss dj set": [video({ videoId: "t5", channelTitle, channelId, title: "Fabian Krooss DJ Set" })] }, details: { t5: details({ videoId: "t5" }) } }),
+        fakeYoutubeClient({ search: { "DJ Fabian Krooss set": [video({ videoId: "t5", channelTitle, channelId, title: "Fabian Krooss DJ Set" })] }, details: { t5: details({ videoId: "t5" }) } }),
       );
     expect((await run("UCimpostor000000000000")).status).toBe("abstain");
     expect((await run(trustedChannelByName(channelTitle)!.id)).status).toBe("accepted");
@@ -193,7 +193,7 @@ describe("matchArtistYoutubePreview — Rule A", () => {
 
   it("a Boiler Room set is accepted in the channel's own title format", async () => {
     const client = fakeYoutubeClient({
-      search: { "Fabian Krooss dj set": [video({ videoId: "t5", channelTitle: "Boiler Room", title: "Fabian Krooss | Boiler Room Berlin" })] },
+      search: { "DJ Fabian Krooss set": [video({ videoId: "t5", channelTitle: "Boiler Room", title: "Fabian Krooss | Boiler Room Berlin" })] },
       details: { t5: details({ videoId: "t5", durationSeconds: 3600 }) },
     });
     expect((await matchArtistYoutubePreview("Fabian Krooss", client)).status).toBe("accepted");
@@ -202,8 +202,8 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("a look-alike of a trusted live channel never qualifies (exact channel name only)", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Fabian Krooss dj set": [video({ videoId: "t2", channelTitle: "Cercle Fan Uploads", title: "Fabian Krooss for Cercle" })],
-        "Fabian Krooss live": [video({ videoId: "t2", channelTitle: "Mixmag Archive", title: "Fabian Krooss | Mixmag" })],
+        "DJ Fabian Krooss set": [video({ videoId: "t2", channelTitle: "Cercle Fan Uploads", title: "Fabian Krooss for Cercle" })],
+        "Fabian Krooss": [video({ videoId: "t2", channelTitle: "Mixmag Archive", title: "Fabian Krooss | Mixmag" })],
       },
       details: { t2: details({ videoId: "t2", durationSeconds: 3600 }) },
     });
@@ -214,8 +214,8 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("the short-continuation guard also protects the new trusted channels (Benji vs \"Benji B\")", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Benji dj set": [video({ videoId: "t3", channelTitle: "HÖR BERLIN", channelId: "UCmfF7JZv26UUKyRedViGIlw", title: "Benji B | HÖR - Mar 1 / 2025" })],
-        "Benji live": [video({ videoId: "t3", channelTitle: "HÖR BERLIN", channelId: "UCmfF7JZv26UUKyRedViGIlw", title: "Benji B | HÖR - Mar 1 / 2025" })],
+        "DJ Benji set": [video({ videoId: "t3", channelTitle: "HÖR BERLIN", channelId: "UCmfF7JZv26UUKyRedViGIlw", title: "Benji B | HÖR - Mar 1 / 2025" })],
+        "Benji": [video({ videoId: "t3", channelTitle: "HÖR BERLIN", channelId: "UCmfF7JZv26UUKyRedViGIlw", title: "Benji B | HÖR - Mar 1 / 2025" })],
       },
       details: { t3: details({ videoId: "t3", durationSeconds: 3600 }) },
     });
@@ -235,7 +235,7 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("verifies all eligible candidates from one search in a single batched details call", async () => {
     const items = Array.from({ length: 12 }, (_, i) => video({ videoId: `c${i}`, channelTitle: "Eric Prydz", title: `Eric Prydz live ${i}`, publishedAt: `2020-01-${String(i + 1).padStart(2, "0")}T00:00:00Z` }));
     const client = fakeYoutubeClient({
-      search: { "Eric Prydz dj set": items },
+      search: { "DJ Eric Prydz set": items },
       details: Object.fromEntries(items.map((v) => [v.videoId, details({ videoId: v.videoId, durationSeconds: 3600 })])),
     });
     const result = await matchArtistYoutubePreview("Eric Prydz", client);
@@ -247,8 +247,8 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("abstains on a generic/common-word name even with an exact same-named channel", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Utopia dj set": [video({ videoId: "v3", channelTitle: "UTOPIA", title: "UTOPIA – Hybrid Live Set at Stopića Cave" })],
-        "Utopia live": [video({ videoId: "v3", channelTitle: "UTOPIA", title: "UTOPIA – Hybrid Live Set at Stopića Cave" })],
+        "DJ Utopia set": [video({ videoId: "v3", channelTitle: "UTOPIA", title: "UTOPIA – Hybrid Live Set at Stopića Cave" })],
+        "Utopia": [video({ videoId: "v3", channelTitle: "UTOPIA", title: "UTOPIA – Hybrid Live Set at Stopića Cave" })],
       },
       details: { v3: details({ videoId: "v3", durationSeconds: 3466 }) },
     });
@@ -262,14 +262,14 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("abstains when the title bills 3+ other artists, even on a trusted channel", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Sub Focus dj set": [
+        "DJ Sub Focus set": [
           video({
             videoId: "v4",
             channelTitle: "UKF On Air",
             title: "Sub Focus, Dimension, Culture Shock & 1991: LA Livestream | WORSHIP x DNBNL x UKF On Air",
           }),
         ],
-        "Sub Focus live": [],
+        "Sub Focus": [],
       },
       details: { v4: details({ videoId: "v4" }) },
     });
@@ -282,8 +282,8 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("abstains below the 20-minute duration floor", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "MCR-T dj set": [video({ videoId: "v5", channelTitle: "Boiler Room", title: "MCR-T | Boiler Room Berlin: Live From Earth" })],
-        "MCR-T live": [video({ videoId: "v5", channelTitle: "Boiler Room", title: "MCR-T | Boiler Room Berlin: Live From Earth" })],
+        "DJ MCR-T set": [video({ videoId: "v5", channelTitle: "Boiler Room", title: "MCR-T | Boiler Room Berlin: Live From Earth" })],
+        "MCR-T": [video({ videoId: "v5", channelTitle: "Boiler Room", title: "MCR-T | Boiler Room Berlin: Live From Earth" })],
       },
       details: { v5: details({ videoId: "v5", durationSeconds: 300 }) },
     });
@@ -295,8 +295,8 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("abstains on a non-embeddable video", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "MCR-T dj set": [video({ videoId: "v6", channelTitle: "Boiler Room", title: "MCR-T | Boiler Room Berlin: Live From Earth" })],
-        "MCR-T live": [video({ videoId: "v6", channelTitle: "Boiler Room", title: "MCR-T | Boiler Room Berlin: Live From Earth" })],
+        "DJ MCR-T set": [video({ videoId: "v6", channelTitle: "Boiler Room", title: "MCR-T | Boiler Room Berlin: Live From Earth" })],
+        "MCR-T": [video({ videoId: "v6", channelTitle: "Boiler Room", title: "MCR-T | Boiler Room Berlin: Live From Earth" })],
       },
       details: { v6: details({ videoId: "v6", embeddable: false }) },
     });
@@ -308,8 +308,8 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("abstains on a private/unavailable video", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "MCR-T dj set": [video({ videoId: "v7", channelTitle: "Boiler Room", title: "MCR-T | Boiler Room Berlin: Live From Earth" })],
-        "MCR-T live": [video({ videoId: "v7", channelTitle: "Boiler Room", title: "MCR-T | Boiler Room Berlin: Live From Earth" })],
+        "DJ MCR-T set": [video({ videoId: "v7", channelTitle: "Boiler Room", title: "MCR-T | Boiler Room Berlin: Live From Earth" })],
+        "MCR-T": [video({ videoId: "v7", channelTitle: "Boiler Room", title: "MCR-T | Boiler Room Berlin: Live From Earth" })],
       },
       details: { v7: details({ videoId: "v7", privacyStatus: "private" }) },
     });
@@ -321,8 +321,8 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("abstains on a wrong/similarly-named artist (no exact-name title match)", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Kardinal Bertram dj set": [video({ videoId: "v8", channelTitle: "KARDENAL", title: "HARDTECHNO POWER SET | Kardenal" })],
-        "Kardinal Bertram live": [],
+        "DJ Kardinal Bertram set": [video({ videoId: "v8", channelTitle: "KARDENAL", title: "HARDTECHNO POWER SET | Kardenal" })],
+        "Kardinal Bertram": [],
       },
       details: {},
     });
@@ -334,7 +334,7 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("lets a lower-ranked valid candidate beat an invalid rank-1 result", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Meute dj set": [
+        "DJ Meute set": [
           video({ videoId: "v_remix", channelTitle: "MEUTE", title: "MEUTE - You & Me (Flume Remix)" }),
           video({ videoId: "v_full", channelTitle: "MEUTE", title: "MEUTE - Live in Paris [Full Concert]" }),
         ],
@@ -354,8 +354,8 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("abstains rather than accept another artist's warm-up set uploaded to the target's own channel (confirmed live, 30-artist benchmark, 2026-09-25)", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Meute dj set": [video({ videoId: "v_warmup", channelTitle: "MEUTE", title: "Papa Bo Selektah - warm up set for MEUTE" })],
-        "Meute live": [],
+        "DJ Meute set": [video({ videoId: "v_warmup", channelTitle: "MEUTE", title: "Papa Bo Selektah - warm up set for MEUTE" })],
+        "Meute": [],
       },
       details: { v_warmup: details({ videoId: "v_warmup", durationSeconds: 3600 }) },
     });
@@ -367,7 +367,7 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("rejects the artist's own podcast/release-preview upload and picks the real set instead (Mat Eclair, 2026-11-14)", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Mat Eclair dj set": [
+        "DJ Mat Eclair set": [
           video({ videoId: "pod", channelTitle: "Mat Eclair", title: "MAT ECLAIR PODCAST / 2024 New Years Eve Special / EP Early Listen", publishedAt: "2026-01-01T00:00:00Z" }),
           video({ videoId: "gig", channelTitle: "Mat Eclair", title: "Mat Eclair DJ Set @ Pumpehuset", publishedAt: "2024-01-01T00:00:00Z" }),
         ],
@@ -383,11 +383,11 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("abstains when the only own-channel candidates are podcasts, radio shows or release previews", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Mat Eclair dj set": [
+        "DJ Mat Eclair set": [
           video({ videoId: "a", channelTitle: "Mat Eclair", title: "Mat Eclair Podcast #12" }),
           video({ videoId: "b", channelTitle: "Mat Eclair", title: "Mat Eclair - Radio Show Episode 4" }),
         ],
-        "Mat Eclair live": [video({ videoId: "c", channelTitle: "Mat Eclair", title: "Mat Eclair - New EP full album listen" })],
+        "Mat Eclair": [video({ videoId: "c", channelTitle: "Mat Eclair", title: "Mat Eclair - New EP full album listen" })],
       },
       details: { a: details({ videoId: "a" }), b: details({ videoId: "b" }), c: details({ videoId: "c" }) },
     });
@@ -400,10 +400,10 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("rejects own-channel videos whose title has no performance cue (vlog, film, talk — documented 2026-11-14)", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Miss Bashful dj set": [video({ videoId: "vlog", channelTitle: "Miss Bashful", title: "Ridin´ round NYC with Miss Bashful" })],
-        "Miss Bashful live": [],
-        "LMN dj set": [video({ videoId: "film", channelTitle: "LMN", title: "A Daughter's Conviction | Full Movie | LMN" })],
-        "LMN live": [],
+        "DJ Miss Bashful set": [video({ videoId: "vlog", channelTitle: "Miss Bashful", title: "Ridin´ round NYC with Miss Bashful" })],
+        "Miss Bashful": [],
+        "DJ LMN set": [video({ videoId: "film", channelTitle: "LMN", title: "A Daughter's Conviction | Full Movie | LMN" })],
+        "LMN": [],
       },
       details: { vlog: details({ videoId: "vlog" }), film: details({ videoId: "film" }) },
     });
@@ -416,11 +416,11 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("a bare 'mix' or 'at' is not enough on the artist's own channel", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Scheibenwischer dj set": [
+        "DJ Scheibenwischer set": [
           video({ videoId: "a", channelTitle: "Scheibenwischer", title: "HARDGROOVE CD ONLY MIX | Scheibenwischer" }),
           video({ videoId: "b", channelTitle: "Scheibenwischer", title: "Scheibenwischer at home" }),
         ],
-        "Scheibenwischer live": [],
+        "Scheibenwischer": [],
       },
       details: { a: details({ videoId: "a" }), b: details({ videoId: "b" }) },
     });
@@ -431,8 +431,8 @@ describe("matchArtistYoutubePreview — Rule A", () => {
   it("own-channel live/DJ sets and B2B sets with a clear cue are still accepted", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Benwal dj set": [video({ videoId: "b2b", channelTitle: "Benwal", title: "Benwal b2b Sam Alfred at Glitch 2026" })],
-        "Kardenal dj set": [video({ videoId: "power", channelTitle: "Kardenal", title: "HARDTECHNO POWER SET | Kardenal" })],
+        "DJ Benwal set": [video({ videoId: "b2b", channelTitle: "Benwal", title: "Benwal b2b Sam Alfred at Glitch 2026" })],
+        "DJ Kardenal set": [video({ videoId: "power", channelTitle: "Kardenal", title: "HARDTECHNO POWER SET | Kardenal" })],
       },
       details: { b2b: details({ videoId: "b2b" }), power: details({ videoId: "power" }) },
     });
@@ -452,7 +452,7 @@ describe("matchArtistYoutubePreview — Rule A", () => {
 
   it("a trusted live channel's own series name in the title counts as showing a performance", async () => {
     const client = fakeYoutubeClient({
-      search: { "Lele Sacchi dj set": [video({ videoId: "br", channelTitle: "Boiler Room", title: "Lele Sacchi | Boiler Room Milan: Apollo" })] },
+      search: { "DJ Lele Sacchi set": [video({ videoId: "br", channelTitle: "Boiler Room", title: "Lele Sacchi | Boiler Room Milan: Apollo" })] },
       details: { br: details({ videoId: "br" }) },
     });
 
@@ -469,7 +469,7 @@ describe("matchArtistYoutubePreview — recency preference among Rule A-safe can
   it("selects the newest of two Rule A-safe candidates from the same query", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Eric Prydz dj set": [
+        "DJ Eric Prydz set": [
           video({ videoId: "v_old", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set 2023", publishedAt: "2023-01-01T00:00:00Z" }),
           video({ videoId: "v_new", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set 2026", publishedAt: "2026-06-01T00:00:00Z" }),
         ],
@@ -486,7 +486,7 @@ describe("matchArtistYoutubePreview — recency preference among Rule A-safe can
   it("an older safe candidate wins over a newer candidate that fails Rule A safety (correctness always outranks recency)", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Eric Prydz dj set": [
+        "DJ Eric Prydz set": [
           video({ videoId: "v_new_unsafe", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set 2026", publishedAt: "2026-06-01T00:00:00Z" }),
           video({ videoId: "v_old_safe", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set 2023", publishedAt: "2023-01-01T00:00:00Z" }),
         ],
@@ -506,7 +506,7 @@ describe("matchArtistYoutubePreview — recency preference among Rule A-safe can
   it("selects the newest of two safe own-channel candidates", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "MEUTE dj set": [
+        "DJ MEUTE set": [
           video({ videoId: "v_own_old", channelTitle: "MEUTE", title: "MEUTE - Live in Paris [Full Concert]", publishedAt: "2022-05-01T00:00:00Z" }),
           video({ videoId: "v_own_new", channelTitle: "MEUTE", title: "MEUTE - Live in Berlin [Full Concert]", publishedAt: "2026-03-01T00:00:00Z" }),
         ],
@@ -524,7 +524,7 @@ describe("matchArtistYoutubePreview — recency preference among Rule A-safe can
   it("selects the newest of two safe trusted-channel candidates", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Octave One dj set": [
+        "DJ Octave One set": [
           video({ videoId: "v_trusted_old", channelTitle: "Boiler Room", title: "Octave One | Boiler Room Festival Berlin", publishedAt: "2021-01-01T00:00:00Z" }),
           video({ videoId: "v_trusted_new", channelTitle: "Boiler Room", title: "Octave One | Boiler Room London", publishedAt: "2026-02-01T00:00:00Z" }),
         ],
@@ -542,8 +542,8 @@ describe("matchArtistYoutubePreview — recency preference among Rule A-safe can
   it("a safe primary-query candidate still wins over a newer safe fallback candidate — fallback is never even queried", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Eric Prydz dj set": [video({ videoId: "v_primary", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set 2023", publishedAt: "2023-01-01T00:00:00Z" })],
-        "Eric Prydz live": [video({ videoId: "v_fallback_newer", channelTitle: "Eric Prydz", title: "Eric Prydz Live 2026", publishedAt: "2026-06-01T00:00:00Z" })],
+        "DJ Eric Prydz set": [video({ videoId: "v_primary", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set 2023", publishedAt: "2023-01-01T00:00:00Z" })],
+        "Eric Prydz": [video({ videoId: "v_fallback_newer", channelTitle: "Eric Prydz", title: "Eric Prydz Live 2026", publishedAt: "2026-06-01T00:00:00Z" })],
       },
       details: { v_primary: details({ videoId: "v_primary" }), v_fallback_newer: details({ videoId: "v_fallback_newer" }) },
     });
@@ -552,14 +552,14 @@ describe("matchArtistYoutubePreview — recency preference among Rule A-safe can
 
     expect(result.status).toBe("accepted");
     expect(result.videoId).toBe("v_primary");
-    expect(client.searchCalls).toEqual(["Eric Prydz dj set"]); // primary already had a safe candidate — no fallback/recency comparison across queries
+    expect(client.searchCalls).toEqual(["DJ Eric Prydz set"]); // primary already had a safe candidate — no fallback/recency comparison across queries
   });
 
   it("no safe primary candidate -> fallback runs, and the newest safe fallback candidate wins", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Octave One dj set": [],
-        "Octave One live": [
+        "DJ Octave One set": [],
+        "Octave One": [
           video({ videoId: "v_fb_old", channelTitle: "Boiler Room", title: "Octave One | Boiler Room Refuge Worldwide", publishedAt: "2021-01-01T00:00:00Z" }),
           video({ videoId: "v_fb_new", channelTitle: "Boiler Room", title: "Octave One | Boiler Room London", publishedAt: "2026-02-01T00:00:00Z" }),
         ],
@@ -571,13 +571,13 @@ describe("matchArtistYoutubePreview — recency preference among Rule A-safe can
 
     expect(result.status).toBe("accepted");
     expect(result.videoId).toBe("v_fb_new");
-    expect(client.searchCalls).toEqual(["Octave One dj set", "Octave One live"]);
+    expect(client.searchCalls).toEqual(["DJ Octave One set", "Octave One"]);
   });
 
   it("a single safe old candidate is still accepted — recency is a preference, not a maximum-age cutoff", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Eric Prydz dj set": [video({ videoId: "v_ancient", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set 2018", publishedAt: "2018-01-01T00:00:00Z" })],
+        "DJ Eric Prydz set": [video({ videoId: "v_ancient", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set 2018", publishedAt: "2018-01-01T00:00:00Z" })],
       },
       details: { v_ancient: details({ videoId: "v_ancient" }) },
     });
@@ -590,7 +590,7 @@ describe("matchArtistYoutubePreview — recency preference among Rule A-safe can
 
   it("no Rule A-safe candidates at all -> abstain, unaffected by the recency change", async () => {
     const client = fakeYoutubeClient({
-      search: { "Some New Artist dj set": [], "Some New Artist live": [] },
+      search: { "DJ Some New Artist set": [], "Some New Artist": [] },
       details: {},
     });
 
@@ -605,8 +605,8 @@ describe("matchArtistYoutubePreview — trusted-channel short-suffix guard (2026
   it("rejects a trusted-channel match where the title continues with a different short stage name (Benji / Benji B, the confirmed false positive)", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Benji dj set": [video({ videoId: "v_benji_b", channelTitle: "Boiler Room", title: "Benji B | Boiler Room London" })],
-        "Benji live": [],
+        "DJ Benji set": [video({ videoId: "v_benji_b", channelTitle: "Boiler Room", title: "Benji B | Boiler Room London" })],
+        "Benji": [],
       },
       details: { v_benji_b: details({ videoId: "v_benji_b" }) },
     });
@@ -620,7 +620,7 @@ describe("matchArtistYoutubePreview — trusted-channel short-suffix guard (2026
   it("accepts a glued apostrophe continuation of the same name (SAMA / Sama' Abdulhadi)", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "SAMA dj set": [video({ videoId: "v_sama", channelTitle: "Boiler Room", title: "Sama' Abdulhadi | Boiler Room: Palestine" })],
+        "DJ SAMA set": [video({ videoId: "v_sama", channelTitle: "Boiler Room", title: "Sama' Abdulhadi | Boiler Room: Palestine" })],
       },
       details: { v_sama: details({ videoId: "v_sama" }) },
     });
@@ -634,7 +634,7 @@ describe("matchArtistYoutubePreview — trusted-channel short-suffix guard (2026
   it("accepts a continuation that names the channel itself (Stenny / Boiler Room Munich DJ Set)", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Stenny dj set": [video({ videoId: "v_stenny", channelTitle: "Boiler Room", title: "Stenny Boiler Room Munich DJ Set" })],
+        "DJ Stenny set": [video({ videoId: "v_stenny", channelTitle: "Boiler Room", title: "Stenny Boiler Room Munich DJ Set" })],
       },
       details: { v_stenny: details({ videoId: "v_stenny" }) },
     });
@@ -648,8 +648,8 @@ describe("matchArtistYoutubePreview — trusted-channel short-suffix guard (2026
   it("rejects a hyphen-separated short continuation on a trusted channel (same ambiguity as a space-separated one)", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Benji dj set": [video({ videoId: "v_hyphen", channelTitle: "Boiler Room", title: "Benji - B | Boiler Room London" })],
-        "Benji live": [],
+        "DJ Benji set": [video({ videoId: "v_hyphen", channelTitle: "Boiler Room", title: "Benji - B | Boiler Room London" })],
+        "Benji": [],
       },
       details: { v_hyphen: details({ videoId: "v_hyphen" }) },
     });
@@ -662,7 +662,7 @@ describe("matchArtistYoutubePreview — trusted-channel short-suffix guard (2026
   it("accepts a hyphen-separated continuation that is a substantive word, not a short token", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Benji dj set": [video({ videoId: "v_hyphen_safe", channelTitle: "Boiler Room", title: "Benji - Boiler Room Session" })],
+        "DJ Benji set": [video({ videoId: "v_hyphen_safe", channelTitle: "Boiler Room", title: "Benji - Boiler Room Session" })],
       },
       details: { v_hyphen_safe: details({ videoId: "v_hyphen_safe" }) },
     });
@@ -676,8 +676,8 @@ describe("matchArtistYoutubePreview — trusted-channel short-suffix guard (2026
   it("rejects an en-dash-separated short continuation on a trusted channel, same as an ASCII hyphen (Benji – B)", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Benji dj set": [video({ videoId: "v_endash", channelTitle: "Boiler Room", title: "Benji – B | Boiler Room London" })],
-        "Benji live": [],
+        "DJ Benji set": [video({ videoId: "v_endash", channelTitle: "Boiler Room", title: "Benji – B | Boiler Room London" })],
+        "Benji": [],
       },
       details: { v_endash: details({ videoId: "v_endash" }) },
     });
@@ -690,8 +690,8 @@ describe("matchArtistYoutubePreview — trusted-channel short-suffix guard (2026
   it("rejects an em-dash-separated short continuation on a trusted channel, same as an ASCII hyphen (Benji — B)", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Benji dj set": [video({ videoId: "v_emdash", channelTitle: "Boiler Room", title: "Benji — B | Boiler Room London" })],
-        "Benji live": [],
+        "DJ Benji set": [video({ videoId: "v_emdash", channelTitle: "Boiler Room", title: "Benji — B | Boiler Room London" })],
+        "Benji": [],
       },
       details: { v_emdash: details({ videoId: "v_emdash" }) },
     });
@@ -704,7 +704,7 @@ describe("matchArtistYoutubePreview — trusted-channel short-suffix guard (2026
   it("accepts an en-dash-separated continuation that is a substantive word, not a short token", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Benji dj set": [video({ videoId: "v_endash_safe", channelTitle: "Boiler Room", title: "Benji – Boiler Room Session" })],
+        "DJ Benji set": [video({ videoId: "v_endash_safe", channelTitle: "Boiler Room", title: "Benji – Boiler Room Session" })],
       },
       details: { v_endash_safe: details({ videoId: "v_endash_safe" }) },
     });
@@ -718,7 +718,7 @@ describe("matchArtistYoutubePreview — trusted-channel short-suffix guard (2026
   it("accepts an em-dash-separated continuation that is a substantive word, not a short token", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Benji dj set": [video({ videoId: "v_emdash_safe", channelTitle: "Boiler Room", title: "Benji — Boiler Room Session" })],
+        "DJ Benji set": [video({ videoId: "v_emdash_safe", channelTitle: "Boiler Room", title: "Benji — Boiler Room Session" })],
       },
       details: { v_emdash_safe: details({ videoId: "v_emdash_safe" }) },
     });
@@ -732,7 +732,7 @@ describe("matchArtistYoutubePreview — trusted-channel short-suffix guard (2026
   it("accepts a legitimate artist name that itself contains an ASCII hyphen, unaffected by dash handling in the continuation check (MCR-T)", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "MCR-T dj set": [video({ videoId: "v_mcrt", channelTitle: "Boiler Room", title: "MCR-T – Boiler Room Berlin: Live From Earth" })],
+        "DJ MCR-T set": [video({ videoId: "v_mcrt", channelTitle: "Boiler Room", title: "MCR-T – Boiler Room Berlin: Live From Earth" })],
       },
       details: { v_mcrt: details({ videoId: "v_mcrt" }) },
     });
@@ -746,8 +746,8 @@ describe("matchArtistYoutubePreview — trusted-channel short-suffix guard (2026
   it("rejects a colon-separated short continuation on a trusted channel", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Benji dj set": [video({ videoId: "v_colon", channelTitle: "Boiler Room", title: "Benji: B | Boiler Room London" })],
-        "Benji live": [],
+        "DJ Benji set": [video({ videoId: "v_colon", channelTitle: "Boiler Room", title: "Benji: B | Boiler Room London" })],
+        "Benji": [],
       },
       details: { v_colon: details({ videoId: "v_colon" }) },
     });
@@ -760,7 +760,7 @@ describe("matchArtistYoutubePreview — trusted-channel short-suffix guard (2026
   it("accepts a colon-separated continuation that names the channel", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Benji dj set": [video({ videoId: "v_colon_safe", channelTitle: "Boiler Room", title: "Benji: Boiler Room DJ Set" })],
+        "DJ Benji set": [video({ videoId: "v_colon_safe", channelTitle: "Boiler Room", title: "Benji: Boiler Room DJ Set" })],
       },
       details: { v_colon_safe: details({ videoId: "v_colon_safe" }) },
     });
@@ -774,7 +774,7 @@ describe("matchArtistYoutubePreview — trusted-channel short-suffix guard (2026
   it("accepts a legitimate b2b credit on a trusted channel — the connector is not a distinct name", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Benji dj set": [video({ videoId: "v_b2b", channelTitle: "Boiler Room", title: "Benji b2b Todd | Boiler Room X" })],
+        "DJ Benji set": [video({ videoId: "v_b2b", channelTitle: "Boiler Room", title: "Benji b2b Todd | Boiler Room X" })],
       },
       details: { v_b2b: details({ videoId: "v_b2b" }) },
     });
@@ -788,8 +788,8 @@ describe("matchArtistYoutubePreview — trusted-channel short-suffix guard (2026
   it("rejects a short version tag rather than assuming it's harmless (ambiguous -> abstain, not allow-listed)", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Benji dj set": [video({ videoId: "v_v2", channelTitle: "Boiler Room", title: "Benji V2 | Boiler Room" })],
-        "Benji live": [],
+        "DJ Benji set": [video({ videoId: "v_v2", channelTitle: "Boiler Room", title: "Benji V2 | Boiler Room" })],
+        "Benji": [],
       },
       details: { v_v2: details({ videoId: "v_v2" }) },
     });
@@ -802,7 +802,7 @@ describe("matchArtistYoutubePreview — trusted-channel short-suffix guard (2026
   it("does not apply the short-suffix guard to own-channel matches (scoped to trusted channels only)", async () => {
     const client = fakeYoutubeClient({
       search: {
-        "Benji dj set": [video({ videoId: "v_own", channelTitle: "Benji", title: "Benji B Official Highlights DJ Set" })],
+        "DJ Benji set": [video({ videoId: "v_own", channelTitle: "Benji", title: "Benji B Official Highlights DJ Set" })],
       },
       details: { v_own: details({ videoId: "v_own" }) },
     });
@@ -818,7 +818,7 @@ describe("matchArtistYoutubePreview — trusted-channel short-suffix guard (2026
 describe("matchArtistYoutubePreview — trusted-channel preceding-word guard (2026-12-04)", () => {
   async function matchOne(artist: string, title: string, channel: Partial<YoutubeSearchItem> = { channelTitle: "HÖR BERLIN", channelId: "UCmfF7JZv26UUKyRedViGIlw" }) {
     const client = fakeYoutubeClient({
-      search: { [`${artist} dj set`]: [video({ videoId: "p1", title, ...channel })], [`${artist} live`]: [] },
+      search: { [`DJ ${artist} set`]: [video({ videoId: "p1", title, ...channel })], [`${artist}`]: [] },
       details: { p1: details({ videoId: "p1", durationSeconds: 3600 }) },
     });
     return matchArtistYoutubePreview(artist, client);
@@ -865,7 +865,7 @@ describe("getOrMatchArtistYoutubePreview — manual block survives the Rule A sh
       provider: "youtube",
       status: "accepted",
       matchRule: "A",
-      query: "Benji dj set",
+      query: "DJ Benji set",
       videoId: "GsleNHtYFGU",
       videoTitle: "Benji B | Boiler Room London",
       channelId: "UCGBpxWJr9FNOcFYA5GkKrMg",
@@ -878,8 +878,8 @@ describe("getOrMatchArtistYoutubePreview — manual block survives the Rule A sh
     });
     const client = fakeYoutubeClient({
       search: {
-        "Benji dj set": [video({ videoId: "GsleNHtYFGU", channelTitle: "Boiler Room", title: "Benji B | Boiler Room London" })],
-        "Benji live": [],
+        "DJ Benji set": [video({ videoId: "GsleNHtYFGU", channelTitle: "Boiler Room", title: "Benji B | Boiler Room London" })],
+        "Benji": [],
       },
       details: { GsleNHtYFGU: details({ videoId: "GsleNHtYFGU" }) },
     });
@@ -896,7 +896,7 @@ describe("getOrMatchArtistYoutubePreview — cache behavior", () => {
   it("cache miss performs a lookup and writes the result to the cache", async () => {
     const cache = inMemoryCache();
     const client = fakeYoutubeClient({
-      search: { "Eric Prydz dj set": [video({ videoId: "v1", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set" })] },
+      search: { "DJ Eric Prydz set": [video({ videoId: "v1", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set" })] },
       details: { v1: details() },
     });
 
@@ -913,7 +913,7 @@ describe("getOrMatchArtistYoutubePreview — cache behavior", () => {
       provider: "youtube",
       status: "accepted",
       matchRule: "A",
-      query: "Mat Eclair dj set",
+      query: "DJ Mat Eclair set",
       videoId: "pod",
       videoTitle: "MAT ECLAIR PODCAST / 2024 New Years Eve Special / EP Early Listen",
       channelId: "c1",
@@ -925,19 +925,19 @@ describe("getOrMatchArtistYoutubePreview — cache behavior", () => {
       expiresAt: new Date(NOW.getTime() + 60 * 24 * 60 * 60 * 1000),
     });
     const client = fakeYoutubeClient({
-      search: { "Mat Eclair dj set": [video({ videoId: "gig", channelTitle: "Mat Eclair", title: "Mat Eclair DJ Set" })] },
+      search: { "DJ Mat Eclair set": [video({ videoId: "gig", channelTitle: "Mat Eclair", title: "Mat Eclair DJ Set" })] },
       details: { gig: details({ videoId: "gig" }) },
     });
 
     const result = await getOrMatchArtistYoutubePreview("Mat Eclair", cache, client, NOW);
-    expect(client.searchCalls).toEqual(["Mat Eclair dj set"]);
+    expect(client.searchCalls).toEqual(["DJ Mat Eclair set"]);
     expect(result.videoId).toBe("gig");
   });
 
   it("an accepted match is reused across events without a new search", async () => {
     const cache = inMemoryCache();
     const client = fakeYoutubeClient({
-      search: { "Eric Prydz dj set": [video({ videoId: "v1", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set" })] },
+      search: { "DJ Eric Prydz set": [video({ videoId: "v1", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set" })] },
       details: { v1: details() },
     });
 
@@ -953,8 +953,8 @@ describe("getOrMatchArtistYoutubePreview — cache behavior", () => {
     const cache = inMemoryCache();
     const client = fakeYoutubeClient({
       search: {
-        "Utopia dj set": [video({ videoId: "v3", channelTitle: "UTOPIA", title: "UTOPIA – Hybrid Live Set" })],
-        "Utopia live": [video({ videoId: "v3", channelTitle: "UTOPIA", title: "UTOPIA – Hybrid Live Set" })],
+        "DJ Utopia set": [video({ videoId: "v3", channelTitle: "UTOPIA", title: "UTOPIA – Hybrid Live Set" })],
+        "Utopia": [video({ videoId: "v3", channelTitle: "UTOPIA", title: "UTOPIA – Hybrid Live Set" })],
       },
       details: { v3: details() },
     });
@@ -970,7 +970,7 @@ describe("getOrMatchArtistYoutubePreview — cache behavior", () => {
   it("re-verifies a stale accepted match's embeddable/public status without re-searching, and flips to abstain if it now fails", async () => {
     const cache = inMemoryCache();
     const client = fakeYoutubeClient({
-      search: { "Eric Prydz dj set": [video({ videoId: "v1", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set" })] },
+      search: { "DJ Eric Prydz set": [video({ videoId: "v1", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set" })] },
       details: { v1: details({ videoId: "v1", privacyStatus: "private" }) }, // now private, at re-verification time
     });
 
@@ -980,7 +980,7 @@ describe("getOrMatchArtistYoutubePreview — cache behavior", () => {
       provider: "youtube",
       status: "accepted",
       matchRule: "A",
-      query: "Eric Prydz dj set",
+      query: "DJ Eric Prydz set",
       videoId: "v1",
       videoTitle: "Eric Prydz DJ Set",
       channelId: "c1",
@@ -1007,7 +1007,7 @@ describe("getOrMatchArtistYoutubePreview — cache behavior", () => {
       provider: "youtube",
       status: "accepted",
       matchRule: "A",
-      query: "Eric Prydz dj set",
+      query: "DJ Eric Prydz set",
       videoId: "v1",
       videoTitle: "Eric Prydz DJ Set",
       channelId: "c1",
@@ -1019,7 +1019,7 @@ describe("getOrMatchArtistYoutubePreview — cache behavior", () => {
       expiresAt: new Date(NOW.getTime() - 1), // expired -> triggers a fresh lookup
     });
     const client = fakeYoutubeClient({
-      search: { "Eric Prydz dj set": [video({ videoId: "v1", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set" })] },
+      search: { "DJ Eric Prydz set": [video({ videoId: "v1", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set" })] },
       details: { v1: details() },
     });
 
@@ -1087,7 +1087,7 @@ describe("trusted_channel_space_continuation — enforced (2026-12-16)", () => {
   const HOR = { channelTitle: "HÖR BERLIN", channelId: "UCmfF7JZv26UUKyRedViGIlw" };
   async function matchOne(artist: string, title: string, channel: Partial<YoutubeSearchItem>) {
     const client = fakeYoutubeClient({
-      search: { [`${artist} dj set`]: [video({ videoId: "p1", title, ...channel })], [`${artist} live`]: [] },
+      search: { [`DJ ${artist} set`]: [video({ videoId: "p1", title, ...channel })], [`${artist}`]: [] },
       details: { p1: details({ videoId: "p1", durationSeconds: 3600 }) },
     });
     return matchArtistYoutubePreview(artist, client);
@@ -1167,7 +1167,7 @@ describe("cachedVideoMeetsContentRules — trusted-channel identity rules on cac
       provider: "youtube",
       status: "accepted",
       matchRule: "A",
-      query: "LeLe dj set",
+      query: "DJ LeLe set",
       videoId: "SJCH_NdZpGc",
       videoTitle: "Lele Sacchi | Boiler Room Milan: Apollo",
       channelId: "UCGBpxWJr9FNOcFYA5GkKrMg",
@@ -1180,8 +1180,8 @@ describe("cachedVideoMeetsContentRules — trusted-channel identity rules on cac
     });
     const client = fakeYoutubeClient({
       search: {
-        "LeLe dj set": [video({ videoId: "SJCH_NdZpGc", title: "Lele Sacchi | Boiler Room Milan: Apollo", channelTitle: "Boiler Room" })],
-        "LeLe live": [],
+        "DJ LeLe set": [video({ videoId: "SJCH_NdZpGc", title: "Lele Sacchi | Boiler Room Milan: Apollo", channelTitle: "Boiler Room" })],
+        "LeLe": [],
       },
       details: {},
     });
@@ -1198,7 +1198,7 @@ describe("video category filter (QA 2026-12-19)", () => {
 
   it("reproduction: without a category the FIA motorsport stream passes every other Rule A check for the artist Fia", async () => {
     const client = fakeYoutubeClient({
-      search: { "Fia dj set": [], "Fia live": [fiaVideo] },
+      search: { "DJ Fia set": [], "Fia": [fiaVideo] },
       details: { HxuLvtPZSmA: details({ videoId: "HxuLvtPZSmA", durationSeconds: 7030 }) },
     });
     const result = await matchArtistYoutubePreview("Fia", client);
@@ -1208,7 +1208,7 @@ describe("video category filter (QA 2026-12-19)", () => {
 
   it("rejects the same video once videos.list reports its real category (17, Sports)", async () => {
     const client = fakeYoutubeClient({
-      search: { "Fia dj set": [], "Fia live": [fiaVideo] },
+      search: { "DJ Fia set": [], "Fia": [fiaVideo] },
       details: { HxuLvtPZSmA: details({ videoId: "HxuLvtPZSmA", durationSeconds: 7030, categoryId: "17" }) },
     });
     const result = await matchArtistYoutubePreview("Fia", client);
@@ -1221,7 +1221,7 @@ describe("video category filter (QA 2026-12-19)", () => {
 
   it.each(["10", "24", "22", "1", "19", "20", "23", "26", "27", "29", null])("never rejects a performance video for category %s", async (categoryId) => {
     const client = fakeYoutubeClient({
-      search: { "Eric Prydz dj set": [video({ videoId: "v1", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set" })] },
+      search: { "DJ Eric Prydz set": [video({ videoId: "v1", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set" })] },
       details: { v1: details({ categoryId }) },
     });
     expect((await matchArtistYoutubePreview("Eric Prydz", client)).status).toBe("accepted");
@@ -1238,7 +1238,7 @@ describe("video category filter (QA 2026-12-19)", () => {
       provider: "youtube",
       status: "accepted",
       matchRule: "A",
-      query: "Fia live",
+      query: "Fia",
       videoId: "HxuLvtPZSmA",
       videoTitle: FIA_TITLE,
       channelId: "UCFSkxZVj6ki9RrWC8ZcCPrQ",
@@ -1290,7 +1290,7 @@ describe("video category filter (QA 2026-12-19)", () => {
   it("a match made with the filter in place carries its category in the stored evidence and is not re-checked", async () => {
     const cache = inMemoryCache();
     const client = fakeYoutubeClient({
-      search: { "Eric Prydz dj set": [video({ videoId: "v1", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set" })] },
+      search: { "DJ Eric Prydz set": [video({ videoId: "v1", channelTitle: "Eric Prydz", title: "Eric Prydz DJ Set" })] },
       details: { v1: details({ categoryId: "10" }) },
     });
     await getOrMatchArtistYoutubePreview("Eric Prydz", cache, client, NOW);

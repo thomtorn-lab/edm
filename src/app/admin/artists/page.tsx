@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import ArtistReview from "@/components/admin/ArtistReview";
 import { listRequestedArtists } from "@/db/artistAlerts";
 import { listReviewAppearances } from "@/db/artistAppearances";
+import { requireAdminPage } from "@/lib/adminAuth/guard";
 
 export const metadata: Metadata = { title: "Artist review", robots: { index: false } };
 export const revalidate = 0;
 
-/** Artist Alerts review queue (behind /admin Basic Auth). */
+/** Artist Alerts review queue (admin only). */
 export default async function AdminArtistsPage() {
+  await requireAdminPage();
   const [appearances, requests] = await Promise.all([listReviewAppearances(), listRequestedArtists()]);
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">

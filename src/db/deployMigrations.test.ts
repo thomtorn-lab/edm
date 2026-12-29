@@ -74,6 +74,9 @@ describe("statement allowlist", () => {
     ['DELETE FROM "events"'],
     ['TRUNCATE "events"'],
     ['GRANT ALL ON "events" TO public'],
+    ['DROP SCHEMA "admin_auth" CASCADE'],
+    ['CREATE SCHEMA "admin_auth" CREATE TABLE "t" ("id" text)'],
+    ['ALTER TABLE "admin_auth"."user" DROP COLUMN "email"'],
   ])("rejects %s", (sql) => {
     expect(rejectReason(splitStatements(sql)[0])).not.toBeNull();
   });
@@ -84,6 +87,9 @@ describe("statement allowlist", () => {
     ['ALTER TABLE "events" ADD COLUMN "x" boolean DEFAULT false NOT NULL'],
     ['ALTER TABLE "a" ADD CONSTRAINT "a_b_fk" FOREIGN KEY ("b") REFERENCES "public"."b"("id") ON DELETE cascade'],
     ['CREATE INDEX IF NOT EXISTS "i" ON "events" USING btree ("slug")'],
+    ['CREATE SCHEMA "admin_auth"'],
+    ['CREATE TABLE "admin_auth"."user" ("id" text PRIMARY KEY NOT NULL)'],
+    ['ALTER TABLE "admin_auth"."session" ADD CONSTRAINT "s_fk" FOREIGN KEY ("user_id") REFERENCES "admin_auth"."user"("id") ON DELETE cascade'],
   ])("accepts %s", (sql) => {
     expect(rejectReason(splitStatements(sql)[0])).toBeNull();
   });

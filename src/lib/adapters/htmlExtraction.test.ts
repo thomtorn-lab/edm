@@ -277,3 +277,31 @@ describe("truncateAtBoundary — paragraph boundary", () => {
     expect(truncateAtBoundary(text, 100)).toBe(`${"x".repeat(80)}. ${"y".repeat(5)}`);
   });
 });
+
+describe("normalizeExtractedText — markup revealed by entity-decoding", () => {
+  it.each([
+    ["Fest &lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt; i aften", "Fest i aften"],
+    ["Fest &#60;/script&#62;&#x3c;script src=x&#x3e;", "Fest"],
+    ["Fest &lt;img src=x onerror=alert(1)&gt;", "Fest"],
+    ["&lt;strong&gt;Doors&lt;/strong&gt; 22:00 &amp; &lt;a href=&quot;https://x.dk&quot;&gt;tickets&lt;/a&gt;", "Doors 22:00 & tickets"],
+    ["Line 1&lt;br /&gt;Line 2", "Line 1\nLine 2"],
+  ])("strips an encoded tag: %s", (input, expected) => {
+    expect(normalizeExtractedText(input)).toBe(expected);
+  });
+
+  it.each([
+    ["I &lt;3 techno", "I <3 techno"],
+    ["&lt;Artist&gt; b2b &lt;b2b&gt;", "<Artist> b2b <b2b>"],
+    ["&lt;a night with X&gt;", "<a night with X>"],
+    ["Under 25 &lt; 100 kr, over 25 &gt; 150 kr", "Under 25 < 100 kr, over 25 > 150 kr"],
+    ["&lt;&lt; Drum &amp; Bass &gt;&gt;", "<< Drum & Bass >>"],
+    ["Rock 'n' Roll — 14'e Æ/Ø/Å", "Rock 'n' Roll — 14'e Æ/Ø/Å"],
+  ])("keeps ordinary text: %s", (input, expected) => {
+    expect(normalizeExtractedText(input)).toBe(expected);
+  });
+
+  it("cleans titles the same way", () => {
+    expect(sanitizeExtractedTitle("Klub &lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;")).toBe("Klub");
+    expect(sanitizeExtractedTitle("I &lt;3 Techno")).toBe("I <3 Techno");
+  });
+});

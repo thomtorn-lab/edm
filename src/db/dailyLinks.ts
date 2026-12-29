@@ -1,16 +1,17 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "./client";
 import { b2bLineupColumns } from "./b2bLineupColumns";
-import { artistGenreCache, artistYoutubePreviewCache, events, sourceEventLinks } from "./schema";
+import { artistGenreCache, artistYoutubePreviewCache, events } from "./schema";
 import { resolveDiscogsSoundcloud } from "./discogsSoundcloud";
 import { drizzleCacheStore as youtubeCacheStore } from "./youtubePreview";
 import { refreshStoredYoutubeData } from "./youtubeDataRetention";
 import { recheckStoredYoutubeSearches } from "./youtubeRecheck";
 import * as youtubeClient from "@/lib/enrichment/youtubeClient";
 import { getOrMatchArtistYoutubePreview } from "@/lib/enrichment/youtubePreviewMatching";
-import { identifyHeadliners } from "@/lib/enrichment/eventHeadliners";
+import { announcedFormat, prioritizedHeadliners } from "@/lib/enrichment/eventVideoChoice";
+import type { PerformanceFormat } from "@/lib/enrichment/youtubeVideoRanking";
 import { discogsCacheKey, needsDiscogsSoundcloudLookup } from "@/lib/soundcloudEvidence/discogsSoundcloud";
-import { getEventYoutubePreview, getPreviewAvailabilityForEvents, getSoundcloudLinksForEvents, readEventOverrides, upcomingCandidateCondition } from "@/lib/queries";
+import { getEventYoutubePreview, getPreviewAvailabilityForEvents, getSoundcloudLinksForEvents, readEventOverrides, readHeadlinerInputs, upcomingCandidateCondition } from "@/lib/queries";
 import { lineupEntriesFor } from "@/lib/b2bLineup";
 import { isPastEvent } from "@/lib/datetime";
 import { sendEmail } from "@/lib/email";
@@ -57,6 +58,8 @@ import {
 const SOUNDCLOUD_PHASE_END_MS = 150_000;
 /** No new YouTube artist starts after this (worst case ~4 calls at 8s plus two short 429 retries). */
 const YOUTUBE_PHASE_END_MS = 230_000;
+/** The one-off re-check after a rule change stops here, so new searches still get their time; the rest is judged next day. */
+const YOUTUBE_RECHECK_END_MS = 200_000;
 /** Pause after each real Discogs lookup: ~6 requests per 15s stays under even the unauthenticated 25/min limit, leaving room for syncs. */
 const DISCOGS_PACE_MS = 15_000;
 /** Artist-level Discogs failures in a row that stop the phase anyway: several in a row suggest a wider fault the classifier could not name. */
@@ -96,29 +99,6 @@ async function upcomingEvents(now: Date): Promise<DailyLinksEvent[]> {
       const lineupEntries = lineupEntriesFor(r);
       return { id: r.id, title: r.title, startDatetime: r.startDatetime.toISOString(), artists: r.artists, ...(lineupEntries && { lineupEntries }) };
     });
-}
-
-/**
- * Headliners of the given events (title, venue text, lineup and sources —
- * src/lib/enrichment/eventHeadliners.ts), only where the evidence is good
- * enough to prioritize someone. Decides who is searched for, nothing else.
- */
-async function headlinersOf(eventIds: string[]): Promise<Map<string, string[]>> {
-  if (eventIds.length === 0) return new Map();
-  const [rows, links] = await Promise.all([
-    db
-      .select({ id: events.id, title: events.title, description: events.description, artists: events.artists, imageUrl: events.imageUrl, canonicalSourceId: events.canonicalSourceId })
-      .from(events)
-      .where(inArray(events.id, eventIds)),
-    db.select({ eventId: sourceEventLinks.eventId, sourceId: sourceEventLinks.sourceId }).from(sourceEventLinks).where(inArray(sourceEventLinks.eventId, eventIds)),
-  ]);
-  return new Map(
-    rows.map((e) => {
-      const sourceIds = [...new Set(links.filter((l) => l.eventId === e.id).map((l) => l.sourceId))];
-      const result = identifyHeadliners({ ...e, sourceIds });
-      return [e.id, result.confidence === "documented" || result.confidence === "supported_prioritized" ? result.headliners : []];
-    }),
-  );
 }
 
 function message(err: unknown): string {
@@ -207,6 +187,20 @@ export async function runDailyLinks(deps: DailyLinksDeps = {}): Promise<DailyLin
       if (!overrides) throw new Error("kunne ikke læse event-overrides — YouTube springes over");
       const automatic = list.filter((e) => !overrides.has(e.id));
 
+      const inputs = await readHeadlinerInputs(automatic.map((e) => e.id));
+      const headliners = new Map([...inputs].map(([id, input]) => [id, prioritizedHeadliners(input)]));
+      const formatFor = (eventId: string, name: string): PerformanceFormat | null => {
+        const input = inputs.get(eventId);
+        return input ? announcedFormat(name, input) : null;
+      };
+      // One video per artist: the earliest event that announces a format decides it.
+      const formats = new Map<string, PerformanceFormat>();
+      for (const e of automatic)
+        for (const name of youtubeLookupNames(e)) {
+          const format = formatFor(e.id, name);
+          if (format && !formats.has(youtubeKey(name))) formats.set(youtubeKey(name), format);
+        }
+
       // Stored lookups first: what changed rules accept now needs no new search.
       const recheckedShownBefore = new Map<string, string | null>();
       try {
@@ -215,8 +209,8 @@ export async function runDailyLinks(deps: DailyLinksDeps = {}): Promise<DailyLin
             if (recheckedShownBefore.has(e.id) || !youtubeLookupNames(e).some((n) => youtubeKey(n) === key)) continue;
             recheckedShownBefore.set(e.id, (await getEventYoutubePreview(e))?.videoId ?? null);
           }
-        });
-        report.youtube.rechecked = { artists: recheck.artists, found: recheck.found };
+        }, { formats, keepGoing: () => elapsed() < YOUTUBE_RECHECK_END_MS });
+        report.youtube.rechecked = { artists: recheck.artists, found: recheck.found, dropped: recheck.dropped };
         report.errors.push(...recheck.errors);
       } catch (err) {
         report.errors.push(`Genvurdering af gemte YouTube-søgninger fejlede: ${message(err)}`);
@@ -242,7 +236,7 @@ export async function runDailyLinks(deps: DailyLinksDeps = {}): Promise<DailyLin
               .from(artistYoutubePreviewCache)
               .where(inArray(artistYoutubePreviewCache.artistNameNormalized, keys));
       const cache = new Map<string, YoutubeCacheState>(cacheRows.map((r) => [r.key, r]));
-      const groups = youtubeCandidateGroups(list, new Set(overrides.keys()), withVideo, cache, now, await headlinersOf([...withVideo].filter((id) => !overrides.has(id))));
+      const groups = youtubeCandidateGroups(list, new Set(overrides.keys()), withVideo, cache, now, headliners);
       // What the page shows before the run, for the events searched for a headliner.
       const shownBefore = new Map<string, string | null>();
       for (const g of groups) if (withVideo.has(g.eventId)) shownBefore.set(g.eventId, (await getEventYoutubePreview(list.find((e) => e.id === g.eventId)!))?.videoId ?? null);
@@ -267,7 +261,7 @@ export async function runDailyLinks(deps: DailyLinksDeps = {}): Promise<DailyLin
           report.youtube.artistsLookedUp++;
           touchedEvents.add(group.eventId);
           try {
-            const entry = await getOrMatchArtistYoutubePreview(name, youtubeCacheStore, youtubeClient, clock());
+            const entry = await getOrMatchArtistYoutubePreview(name, youtubeCacheStore, youtubeClient, clock(), formats.get(key) ?? null);
             consecutiveFailures = 0;
             if (entry.status === "accepted") break; // one video per event page
           } catch (err) {

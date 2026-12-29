@@ -84,6 +84,8 @@ export function decideMigration(env: DeployEnv): MigrationDecision {
  * the deployment is redeployed (the migration is then no longer pending).
  */
 const ALLOWED_STATEMENTS: { shape: string; pattern: RegExp; check?: (stmt: string) => string | null }[] = [
+  // A new, empty namespace (admin_auth); tables in it are then named I.I below.
+  { shape: "CREATE SCHEMA", pattern: /^CREATE SCHEMA (IF NOT EXISTS )?I$/ },
   { shape: "CREATE TABLE", pattern: /^CREATE TABLE (IF NOT EXISTS )?I\b/ },
   {
     shape: "ALTER TABLE … ADD COLUMN",
@@ -91,7 +93,7 @@ const ALLOWED_STATEMENTS: { shape: string; pattern: RegExp; check?: (stmt: strin
     // Live code doesn't know the column and won't write it: NOT NULL needs a DEFAULT or its inserts fail.
     check: (s) => (/\bNOT NULL\b/.test(s) && !/\bDEFAULT\b/.test(s) ? "NOT NULL column without a DEFAULT" : null),
   },
-  { shape: "ALTER TABLE … ADD CONSTRAINT … FOREIGN KEY", pattern: /^ALTER TABLE (ONLY )?I ADD CONSTRAINT I FOREIGN KEY\b/ },
+  { shape: "ALTER TABLE … ADD CONSTRAINT … FOREIGN KEY", pattern: /^ALTER TABLE (ONLY )?I(\.I)? ADD CONSTRAINT I FOREIGN KEY\b/ },
   // Non-unique only: a new UNIQUE index can reject writes the live code still makes.
   { shape: "CREATE INDEX", pattern: /^CREATE INDEX (IF NOT EXISTS )?I ON\b/ },
 ];

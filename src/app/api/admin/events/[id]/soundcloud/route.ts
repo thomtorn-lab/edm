@@ -6,6 +6,7 @@ import {
   setManualSoundcloudLink,
   type EventSoundcloudAdminState,
 } from "@/db/eventSoundcloudAdmin";
+import { adminDenied } from "@/lib/adminAuth/guard";
 
 /**
  * Manual SoundCloud profile links for one event's lineup (2026-11-16), used
@@ -28,18 +29,24 @@ async function respond(action: () => Promise<EventSoundcloudAdminState>, failure
   }
 }
 
-export async function GET(_request: NextRequest, context: Context) {
+export async function GET(request: NextRequest, context: Context) {
+  const denied = await adminDenied(request);
+  if (denied) return denied;
   const { id } = await context.params;
   return respond(() => getEventSoundcloudAdminState(id), "Couldn't load this event's SoundCloud links.");
 }
 
 export async function PUT(request: NextRequest, context: Context) {
+  const denied = await adminDenied(request);
+  if (denied) return denied;
   const { id } = await context.params;
   const body = await request.json().catch(() => null);
   return respond(() => setManualSoundcloudLink(id, body?.artistName, body?.url), "Saving the SoundCloud link failed — reload to see the current state.");
 }
 
 export async function DELETE(request: NextRequest, context: Context) {
+  const denied = await adminDenied(request);
+  if (denied) return denied;
   const { id } = await context.params;
   const body = await request.json().catch(() => null);
   return respond(() => removeManualSoundcloudLink(id, body?.artistName), "Removing the SoundCloud link failed — reload to see the current state.");

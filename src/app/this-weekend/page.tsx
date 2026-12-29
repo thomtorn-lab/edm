@@ -13,7 +13,7 @@ import EmptyState from "@/components/EmptyState";
 // filter as one fixed, indexable URL. Which events it lists — and which
 // Friday–Sunday it covers — is decided by the same shared datetime logic
 // the filter uses (selectThisWeekendEvents / thisWeekendRange: Europe/
-// Copenhagen nightlife days, 06:00 cutoff), evaluated at request time, and
+// Copenhagen, starts from Friday 00:00 to Monday 06:00), evaluated at request time, and
 // rendered on the server with the same EventRow cards.
 
 // Always read the current DB state and the current weekend.

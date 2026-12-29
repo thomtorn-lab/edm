@@ -22,36 +22,44 @@ function BannerArrow({ className }: { className: string }) {
  * artists. Get alerts." and the arrow at the far right. It fits from 320px;
  * on anything narrower the text wraps rather than being cut off.
  *
- * Desktop (md+): unchanged since 2026-11-12 — one line, full-width band with
+ * Desktop (md+): one line, full-width band with
  * the content on the page's max-w-6xl column: label, explanation, "Find
  * artists →" at the right.
  *
+ * The label uses the navigation's font (Inter, semibold), not the logo's
+ * display font, so it reads as a feature and not a second logo (2026-12-28).
+ *
  * Part of the header section (2026-12-25): a full-width band directly under
- * the navigation at every size, with no side borders. The header's own
- * divider sits below the banner (12px, 16px from sm; page.tsx matches it
- * above the headline) and closes the header section: this wrapper draws it,
- * and Header.tsx hides its line while data-header-banner is on the page. The
- * negative top margin takes up part of the header's bottom padding, so the
- * space from the logo's letters to the banner equals the space below it. The
+ * the navigation at every size, with its own top and bottom line and no side
+ * borders. The header's divider is not shown with the banner (2026-12-28):
+ * Header.tsx hides its line while data-header-banner is on the page, and the
+ * space below the banner is this wrapper's padding plus page.tsx's.
+ *
+ * Height (2026-12-29), lines included: 30px on mobile and 38px from sm, well
+ * below the navigation above it (42/50px on one line), so the banner stays
+ * secondary. The mobile layout's texts are 11.5px (0.71875rem) for the same
+ * reason.
+ *
+ * The negative top margin takes up part of the header's bottom padding. The
  * content uses the page's side padding (16/24px), so it lines up with the
  * logo and the page text.
  */
 export default function ArtistAlertsBanner() {
   return (
-    <div data-header-banner className="-mt-[7px] border-b border-border pb-3 sm:-mt-[3px] sm:pb-4">
+    <div data-header-banner className="-mt-[7px] pb-[13px] sm:-mt-[3px] sm:pb-[17px]">
       <Link
         href="/artists"
         className="block border-y border-border-strong bg-accent/10 transition-colors md:hover:bg-accent/15"
       >
         {/* Mobile layout (below md): everything on one line. */}
-        <span className="flex items-center gap-x-3 px-4 py-2.5 sm:px-6 md:hidden">
-          <span className="shrink-0 font-display text-base font-bold uppercase leading-none tracking-tight text-accent">Artist Alerts</span>
-          <span className="min-w-0 flex-1 text-xs text-text-secondary">Follow artists. Get alerts.</span>
+        <span className="flex min-h-[28px] items-center gap-x-3 px-4 sm:min-h-[36px] sm:px-6 md:hidden">
+          <span className="shrink-0 text-[0.71875rem] font-semibold uppercase leading-4 text-accent">Artist Alerts</span>
+          <span className="min-w-0 flex-1 text-[0.71875rem] leading-4 text-text-secondary">Follow artists. Get alerts.</span>
           <BannerArrow className="h-3.5 w-3.5" />
         </span>
         {/* Desktop layout (md+). */}
-        <span className="mx-auto hidden max-w-6xl flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-2 md:flex md:min-h-[50px] md:flex-nowrap md:gap-x-6 md:px-6 md:py-0">
-          <span className="order-1 shrink-0 font-display text-lg font-bold uppercase leading-none tracking-tight text-accent">
+        <span className="mx-auto hidden max-w-6xl flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-2 md:flex md:min-h-[36px] md:flex-nowrap md:gap-x-6 md:px-6 md:py-0">
+          <span className="order-1 shrink-0 text-[0.9rem] font-semibold uppercase leading-none text-accent">
             Artist Alerts
           </span>
           <span className="order-2 ml-auto flex shrink-0 items-center gap-1 text-xs font-semibold uppercase tracking-wide text-accent md:order-3">

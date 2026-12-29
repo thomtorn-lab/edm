@@ -275,7 +275,15 @@ describe("getVideoDetails", () => {
     );
 
     const result = await getVideoDetails(["v1", "v2"]);
-    expect(result).toEqual([{ videoId: "v1", durationSeconds: 3723, embeddable: true, privacyStatus: "public", categoryId: null }]);
+    expect(result).toEqual([{ videoId: "v1", durationSeconds: 3723, embeddable: true, privacyStatus: "public", categoryId: null, topics: [] }]);
+  });
+
+  it("reads YouTube's topics for the video and asks for at most 50 ids at a time", async () => {
+    const fetchMock = vi.fn(async (...[]: unknown[]) => jsonResponse(200, { items: [{ id: "v", topicDetails: { topicCategories: ["https://en.wikipedia.org/wiki/Electronic_music"] } }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await getVideoDetails(Array.from({ length: 51 }, (_, i) => `v${i}`));
+    expect(result.map((d) => d.topics)).toEqual([["Electronic_music"], ["Electronic_music"]]);
+    expect(fetchMock.mock.calls.map((c) => new URL(String(c[0])).searchParams.get("id")!.split(",").length)).toEqual([50, 1]);
   });
 
   it("asks for the snippet part in the same single videos.list call and returns snippet.categoryId", async () => {
@@ -297,7 +305,7 @@ describe("getVideoDetails", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const url = new URL(String(fetchMock.mock.calls[0][0]));
     expect(url.pathname).toMatch(/\/videos$/);
-    expect(url.searchParams.get("part")).toBe("snippet,contentDetails,status");
+    expect(url.searchParams.get("part")).toBe("snippet,contentDetails,status,topicDetails");
     expect(result[0].categoryId).toBe("17");
   });
 });

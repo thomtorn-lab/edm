@@ -84,10 +84,6 @@ export function dateKeysEqual(a: DateKey, b: DateKey): boolean {
   return compareDateKeys(a, b) === 0;
 }
 
-export function dateKeyInRange(key: DateKey, start: DateKey, end: DateKey): boolean {
-  return compareDateKeys(key, start) >= 0 && compareDateKeys(key, end) <= 0;
-}
-
 export function dateKeyToString(key: DateKey): string {
   return `${key.year}-${String(key.month).padStart(2, "0")}-${String(key.day).padStart(2, "0")}`;
 }
@@ -105,6 +101,12 @@ export function nightlifeDateKey(date: Date): DateKey {
   const parts = getCopenhagenParts(date);
   const today: DateKey = { year: parts.year, month: parts.month, day: parts.day };
   return parts.hour < NIGHT_CUTOFF_HOUR ? addDaysToDateKey(today, -1) : today;
+}
+
+/** The Copenhagen calendar date an instant falls on — the date shown to visitors, with no 06:00 rollback. */
+function calendarDateKey(date: Date): DateKey {
+  const { year, month, day } = getCopenhagenParts(date);
+  return { year, month, day };
 }
 
 /** Converts a Copenhagen local wall-clock time to the correct UTC instant, DST-safe. */
@@ -163,16 +165,23 @@ export function isTonight(event: NightlifeEvent, now: Date): boolean {
   return dateKeysEqual(eventKey, todayKey);
 }
 
+/**
+ * True when the event starts from Friday 00:00 up to, but not including,
+ * Monday 06:00 (Europe/Copenhagen). Friday is matched on the calendar date,
+ * so an event shown as Friday 00:01 counts; Sunday on the nightlife day, so
+ * Sunday night runs until Monday's 06:00 cutoff.
+ */
+function startsInWeekend(event: NightlifeEvent, { friday, sunday }: WeekendRange): boolean {
+  const start = new Date(event.startDatetime);
+  return compareDateKeys(calendarDateKey(start), friday) >= 0 && compareDateKeys(nightlifeDateKey(start), sunday) <= 0;
+}
+
 export function isThisWeekend(event: NightlifeEvent, now: Date): boolean {
-  const eventKey = nightlifeDateKey(new Date(event.startDatetime));
-  const { friday, sunday } = thisWeekendRange(now);
-  return dateKeyInRange(eventKey, friday, sunday);
+  return startsInWeekend(event, thisWeekendRange(now));
 }
 
 export function isNextWeekend(event: NightlifeEvent, now: Date): boolean {
-  const eventKey = nightlifeDateKey(new Date(event.startDatetime));
-  const { friday, sunday } = nextWeekendRange(now);
-  return dateKeyInRange(eventKey, friday, sunday);
+  return startsInWeekend(event, nextWeekendRange(now));
 }
 
 /**
@@ -239,11 +248,11 @@ export function isEventInProgress(event: NightlifeEvent, now: Date): boolean {
 
 /**
  * The events the "This weekend" view lists at `now` (/this-weekend landing
- * page, 2026-11-29): not yet over (isPastEvent) and on this weekend's
- * nightlife days (isThisWeekend), in start order. This is exactly what the
- * homepage's This weekend filter shows — EventExplorer drops past events
+ * page, 2026-11-29): not yet over (isPastEvent) and starting this weekend
+ * (isThisWeekend: Friday 00:00 to Monday 06:00), in start order. This is
+ * exactly what the homepage's This weekend filter shows — EventExplorer drops past events
  * into `upcoming` and then applies isThisWeekend — so both read the same
- * Europe/Copenhagen date bounds and the same 06:00 nightlife cutoff.
+ * Europe/Copenhagen bounds.
  */
 export function selectThisWeekendEvents<T extends NightlifeEvent>(events: T[], now: Date): T[] {
   return sortByStart(events.filter((e) => !isPastEvent(e, now) && isThisWeekend(e, now)));
@@ -256,12 +265,12 @@ export function sortByStart<T extends NightlifeEvent>(events: T[]): T[] {
   );
 }
 
-/** Groups events by the calendar month of their nightlife day, in chronological order. */
+/** Groups events by the Copenhagen calendar month they start in (the month shown on the event), in chronological order. */
 export function groupByMonth<T extends NightlifeEvent>(events: T[]): { monthKey: string; year: number; month: number; events: T[] }[] {
   const sorted = sortByStart(events);
   const groups = new Map<string, { year: number; month: number; events: T[] }>();
   for (const event of sorted) {
-    const key = nightlifeDateKey(new Date(event.startDatetime));
+    const key = calendarDateKey(new Date(event.startDatetime));
     const monthKey = `${key.year}-${String(key.month).padStart(2, "0")}`;
     if (!groups.has(monthKey)) groups.set(monthKey, { year: key.year, month: key.month, events: [] });
     groups.get(monthKey)!.events.push(event);

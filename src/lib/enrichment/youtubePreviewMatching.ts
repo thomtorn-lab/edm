@@ -4,6 +4,8 @@ export { cleanArtistDisplayName, normalizeArtistName };
 import { decodeHtmlEntities, type YoutubeSearchItem, type YoutubeVideoDetails } from "./youtubeClient";
 import { splitB2bPair } from "./b2bPair";
 import { trustedChannelById, trustedChannelByName, trustedTitleShowsPerformance, type TrustedChannel } from "./youtubeTrustedChannels";
+import { isVerifiedArtistChannel, verifiedArtistChannelByName } from "./youtubeArtistChannels";
+import { selectPreferredVideo, type PerformanceFormat } from "./youtubeVideoRanking";
 
 /**
  * Pure(-ish) YouTube Artist Preview matching orchestration — Rule A only
@@ -15,33 +17,10 @@ import { trustedChannelById, trustedChannelByName, trustedTitleShowsPerformance,
  * unit-testable with in-memory fakes, no live DB or network required. Real
  * wiring lives in src/db/youtubePreview.ts.
  *
- * Query strategy departs from the audit's own manual per-artist
- * categorization in one deliberate way: the audit hand-labeled 4 of its 30
- * artists as "live acts" (queried "<artist> live") and the rest "<artist>
- * dj set" — a classification that isn't available for an arbitrary
- * production artist name, since events.artists carries no act-type
- * metadata (see src/db/schema.ts) and adding one would be exactly the kind
- * of broader artist-platform architecture V1 is scoped to avoid. Instead,
- * every artist is queried "<artist> dj set" first; "<artist> live" is
- * tried ONLY when that query yields zero structurally-eligible candidates
- * — a fallback, not a second broad variant issued unconditionally, so a
- * genuine live act (a marching band, a live-PA duo) that "dj set" doesn't
- * surface still gets a fair shot without doubling API usage for every
- * artist.
- *
- * Candidate selection (recency preference, 2026-09-27): within ONE query's
- * results, once every Rule A safety check has run (exact name, billed-names
- * limit, own/trusted channel, duration floor, embeddable, public), the
- * NEWEST of the resulting safe candidates is selected — see
- * selectNewestSafeCandidate below. This is a ranking improvement only, never
- * a matching-policy change: it chooses among an already-safe set, never
- * widens which candidates count as safe, and never imposes a maximum video
- * age (a lone safe 3-year-old candidate is still accepted). The
- * primary-vs-fallback relationship is untouched — a safe candidate from the
- * primary "<artist> dj set" query always wins over anything from the
- * "<artist> live" fallback, which only ever runs when the primary query
- * produced zero safe candidates; recency is never compared ACROSS the two
- * queries; only within whichever one is used.
+ * Query strategy (PR 2B): see searchQueries. Candidate selection: once every
+ * Rule A safety check has run, the preferred of the safe candidates is chosen
+ * by youtubeVideoRanking.ts — a ranking among an already-safe set, never a
+ * reason to accept a video, and with no maximum age.
  *
  * Trusted-channel short-suffix guard (2026-09-29): a confirmed false
  * positive ("Benji" matching inside the unrelated "Benji B | Boiler Room
@@ -136,8 +115,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * candidate acceptable: the daily job then judges the stored candidates once
  * more, without a new search (rematchFromStoredSearch below).
  * 2 = PR 2A: approved channels with a title requirement (2026-12-28).
+ * 3 = PR 2B: own channels need a music signal, verified artist channels,
+ *     and solo / announced format / performance date decide between several
+ *     usable videos (2026-12-29).
  */
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 3;
 
 /**
  * The three generic/common-word collisions the audit actually surfaced
@@ -315,7 +297,8 @@ export function cachedVideoMeetsContentRules(
   const channelTitle = storedChannelTitle && foldApostrophes(storedChannelTitle);
   const artistNameNormalized = foldApostrophes(storedNameNormalized);
   if (nonPerformanceTitleTerm(videoTitle, artistNameNormalized) !== null) return false;
-  const ownChannel = isOwnChannel((channelTitle ?? "").trim().toLowerCase(), artistNameNormalized);
+  const ownChannel =
+    isOwnChannel((channelTitle ?? "").trim().toLowerCase(), artistNameNormalized) || verifiedArtistChannelByName(artistNameNormalized, channelTitle) !== undefined;
   if (ownChannel && !hasPerformanceTitleCue(videoTitle, artistNameNormalized)) return false;
   if (!ownChannel && !cachedTrustedChannelIdentityOk(videoTitle, channelTitle, artistNameNormalized)) return false;
   return true;
@@ -572,14 +555,16 @@ export function checkStructuralEligibility(rawCleanedName: string, rawNormalized
     return { eligible: false, channelMatch: null, reason: `title bills ${billed} artists (3+ excluded — diluted lineup stream)` };
   }
   const channelNormalized = item.channelTitle.trim().toLowerCase();
-  const ownChannel = isOwnChannel(channelNormalized, normalized);
+  // A verified channel is pinned by id, so it also stands for a name too generic for a channel-name match.
+  const verifiedChannel = isVerifiedArtistChannel(normalized, item.channelId);
+  const ownChannel = verifiedChannel || isOwnChannel(channelNormalized, normalized);
 
   const acceptTrusted = (approved: TrustedChannel): StructuralCheck => {
     const problem = trustedChannelProblem(approved, item.title, billedName, item.channelTitle);
     return problem ? { eligible: false, channelMatch: null, reason: problem } : { eligible: true, channelMatch: "trusted", reason: null };
   };
 
-  if (AUDIT_CONFIRMED_GENERIC_COLLISION_NAMES.has(normalized)) {
+  if (AUDIT_CONFIRMED_GENERIC_COLLISION_NAMES.has(normalized) && !verifiedChannel) {
     if (channel) return acceptTrusted(channel);
     return { eligible: false, channelMatch: null, reason: "generic/common-word name — own-channel match alone is not sufficient in Rule A" };
   }
@@ -593,13 +578,34 @@ export function checkStructuralEligibility(rawCleanedName: string, rawNormalized
   return { eligible: false, channelMatch: null, reason: "channel is neither the artist's own nor an allow-listed trusted channel" };
 }
 
+const ELECTRONIC_MUSIC_TOPIC = "Electronic_music";
+const DJ_SET_TITLE = /\bdj[\s-]?(?:set|session)\b/i;
+
+/**
+ * Music signal required of a video on the artist's OWN channel (PR 2B). A
+ * channel that happens to share the artist's name proves little: "Jake Mckay
+ * Live Stream" was an animator's channel, "SLUMBERLAND LIVE @ HAVENHAUS (FULL
+ * SET)" a Memphis hardcore band's. YouTube's own topics for the video tell
+ * them apart — all 33 right own-channel videos shown on 2026-12-29 had
+ * "Electronic_music", those two did not. When YouTube has no topics for the
+ * video, its music category or a plain "DJ set" title counts instead. This
+ * comes on top of the performance wording in the title and never replaces
+ * it. null when fine.
+ */
+function ownChannelProblem(detail: YoutubeVideoDetails, title: string): string | null {
+  if (detail.topics === undefined || detail.topics.includes(ELECTRONIC_MUSIC_TOPIC)) return null;
+  if (detail.topics.length > 0) return `own-name channel, but YouTube's topics for the video are ${detail.topics.join(", ")} — not electronic music`;
+  if (detail.categoryId === "10" || DJ_SET_TITLE.test(title)) return null;
+  return "own-name channel without a music signal (no topic, not in the music category, no DJ set in the title)";
+}
+
 /** Why a video that passed the title and channel rules is still unusable, from its videos.list details; null when it is fine. */
-function videoProblem(detail: YoutubeVideoDetails): string | null {
+function videoProblem(detail: YoutubeVideoDetails, channelMatch: ChannelMatch, title: string): string | null {
   if (detail.durationSeconds < MIN_DURATION_SECONDS) return `duration ${detail.durationSeconds}s below the 20-minute floor`;
   if (!detail.embeddable) return "not embeddable";
   if (detail.privacyStatus !== "public") return `privacyStatus is "${detail.privacyStatus}", not public`;
   if (detail.categoryId != null && isNonMusicVideoCategory(detail.categoryId)) return nonMusicCategoryReason(detail.categoryId);
-  return null;
+  return channelMatch === "own" ? ownChannelProblem(detail, title) : null;
 }
 
 interface EligibleCandidate {
@@ -625,8 +631,8 @@ interface MatchAttempt {
  * One query -> structural filter (no API cost) -> a SINGLE batched
  * videos.list call for every structurally-eligible candidate (1 quota unit
  * total, regardless of count) -> collect every candidate that also clears
- * duration/embeddable/public, then select the NEWEST of those (recency
- * preference, 2026-09-27 — see selectNewestSafeCandidate; search rank never
+ * duration/embeddable/public, then select the preferred one (solo, announced
+ * format, latest performance — youtubeVideoRanking.ts; search rank never
  * matters for the final pick, only for which candidates get a videos.list
  * call in the first place). This is what lets a lower-ranked candidate beat
  * an invalid rank-1 result, and a newer safe candidate beat an older safe
@@ -638,6 +644,7 @@ async function attemptMatch(
   query: string,
   client: YoutubePreviewClient,
   rejectedIds: ReadonlySet<string>,
+  format: PerformanceFormat | null,
 ): Promise<MatchAttempt> {
   const results = await client.searchVideos(query, MAX_SEARCH_RESULTS);
   const structurallyEligible: EligibleCandidate[] = [];
@@ -676,50 +683,33 @@ async function attemptMatch(
       rejectedAfterVerification.push({ videoId: candidate.videoId, reason: "no videos.list result returned" });
       continue;
     }
-    const problem = videoProblem(detail);
+    const problem = videoProblem(detail, candidate.channelMatch, candidate.title);
     if (problem) {
       rejectedAfterVerification.push({ videoId: candidate.videoId, reason: problem });
       continue;
     }
     safeCandidates.push(candidate);
   }
-  const selected = selectNewestSafeCandidate(safeCandidates);
+  const selected = selectPreferredVideo(safeCandidates, cleanedName, format);
 
   return { query, candidatesReturned: results.length, structurallyEligible, rejected, verified, selected, rejectedAfterVerification };
-}
-
-/**
- * Recency preference among already-safe candidates (2026-09-27 — a ranking
- * change only, never a matching-policy change): `safeCandidates` has
- * already cleared every Rule A check this module enforces (exact name,
- * channel, billed-names, duration floor, embeddable, public) — this
- * function only decides WHICH of those already-safe candidates to prefer,
- * never whether one is safe. Picks the newest by `publishedAt`; a safe
- * 3-year-old candidate still wins over no candidate at all when it's the
- * only safe one — there is no maximum-age cutoff, only a preference for
- * newer among an already-safe set. Ties or an unparseable publishedAt fall
- * back to original search-rank order (the earlier candidate in the array)
- * so selection stays fully deterministic.
- */
-function selectNewestSafeCandidate(safeCandidates: EligibleCandidate[]): EligibleCandidate | null {
-  if (safeCandidates.length === 0) return null;
-  let best = safeCandidates[0];
-  let bestTime = Date.parse(best.publishedAt);
-  for (let i = 1; i < safeCandidates.length; i++) {
-    const candidate = safeCandidates[i];
-    const time = Date.parse(candidate.publishedAt);
-    if (Number.isNaN(time)) continue;
-    if (Number.isNaN(bestTime) || time > bestTime) {
-      best = candidate;
-      bestTime = time;
-    }
-  }
-  return best;
 }
 
 function computeExpiry(status: PreviewStatus, now: Date): Date {
   const days = status === "accepted" ? ACCEPTED_TTL_DAYS : ABSTAIN_TTL_DAYS;
   return new Date(now.getTime() + days * DAY_MS);
+}
+
+/**
+ * What to search for, at most two queries (PR 2B). The second is only used
+ * when the first gives no usable video. "DJ" is a search word and nothing
+ * else: a hit still has to pass every identity rule. A B2B pair has no
+ * second query, because its two artists are looked up on their own next.
+ */
+export function searchQueries(cleanedName: string, format: PerformanceFormat | null): [string, string?] {
+  if (splitB2bPair(cleanedName)) return [`${cleanedName} dj set`];
+  if (format === "live") return [`${cleanedName} live set`, cleanedName];
+  return [/^dj\b/i.test(cleanedName) ? `${cleanedName} set` : `DJ ${cleanedName} set`, cleanedName];
 }
 
 /**
@@ -734,22 +724,22 @@ export async function matchArtistYoutubePreview(
   artistNameRaw: string,
   client: YoutubePreviewClient,
   rejectedIds: ReadonlySet<string> = new Set(),
+  format: PerformanceFormat | null = null,
 ): Promise<Omit<ArtistPreviewCacheEntry, "provider" | "manualBlock" | "rejectedVideos" | "lastVerifiedAt" | "expiresAt" | "matchedAt">> {
   const cleaned = cleanArtistDisplayName(artistNameRaw);
   const normalized = normalizeArtistName(cleaned);
 
-  const primaryQuery = `${cleaned} dj set`;
-  const primaryAttempt = await attemptMatch(cleaned, normalized, primaryQuery, client, rejectedIds);
+  const [primaryQuery, fallbackQuery] = searchQueries(cleaned, format);
+  const primaryAttempt = await attemptMatch(cleaned, normalized, primaryQuery, client, rejectedIds, format);
 
   let finalAttempt = primaryAttempt;
   let fallbackAttempt: MatchAttempt | null = null;
-  if (!primaryAttempt.selected) {
-    const fallbackQuery = `${cleaned} live`;
-    fallbackAttempt = await attemptMatch(cleaned, normalized, fallbackQuery, client, rejectedIds);
+  if (!primaryAttempt.selected && fallbackQuery) {
+    fallbackAttempt = await attemptMatch(cleaned, normalized, fallbackQuery, client, rejectedIds, format);
     if (fallbackAttempt.selected) finalAttempt = fallbackAttempt;
   }
 
-  const evidence = { rulesVersion: RULES_VERSION, rawArtistName: artistNameRaw, cleanedName: cleaned, primaryAttempt, fallbackAttempt };
+  const evidence = { rulesVersion: RULES_VERSION, ...(format && { announcedFormat: format }), rawArtistName: artistNameRaw, cleanedName: cleaned, primaryAttempt, fallbackAttempt };
 
   if (!finalAttempt.selected) {
     return {
@@ -804,6 +794,13 @@ function evidenceObject(evidence: unknown): Record<string, unknown> {
   return evidence && typeof evidence === "object" && !Array.isArray(evidence) ? (evidence as Record<string, unknown>) : {};
 }
 
+/** The match rests on the channel being the artist's own, not on an approved third-party channel. */
+function isOwnNameMatch(entry: Pick<ArtistPreviewCacheEntry, "artistNameNormalized" | "channelTitle">, detail: YoutubeVideoDetails): boolean {
+  const name = foldApostrophes(entry.artistNameNormalized);
+  const channel = foldApostrophes(detail.channelTitle ?? entry.channelTitle ?? "").trim().toLowerCase();
+  return isOwnChannel(channel, name) || isVerifiedArtistChannel(name, detail.channelId ?? "");
+}
+
 /**
  * An accepted entry after a successful videos.list call for its video:
  * still public, embeddable and (for an automatic match) music -> kept, with
@@ -815,7 +812,8 @@ function evidenceObject(evidence: unknown): Record<string, unknown> {
 export function reverifiedEntry(cached: ArtistPreviewCacheEntry, detail: YoutubeVideoDetails | undefined, now: Date): ArtistPreviewCacheEntry {
   const nonMusicCategory = cached.matchRule === MATCH_RULE && detail != null && isNonMusicVideoCategory(detail.categoryId);
   const priorEvidence = evidenceObject(cached.evidence);
-  if (detail && detail.embeddable && detail.privacyStatus === "public" && !nonMusicCategory) {
+  const own = cached.matchRule === MATCH_RULE && detail != null && isOwnNameMatch(cached, detail) ? ownChannelProblem(detail, detail.title ?? cached.videoTitle ?? "") : null;
+  if (detail && detail.embeddable && detail.privacyStatus === "public" && !nonMusicCategory && !own) {
     return {
       ...cached,
       videoTitle: detail.title ?? cached.videoTitle,
@@ -837,7 +835,7 @@ export function reverifiedEntry(cached: ArtistPreviewCacheEntry, detail: Youtube
       ...priorEvidence,
       reverificationFailedAt: now.toISOString(),
       lastKnownVideoId: cached.videoId,
-      ...(nonMusicCategory && detail ? { reverificationFailedReason: nonMusicCategoryReason(detail.categoryId as string) } : {}),
+      ...(nonMusicCategory && detail ? { reverificationFailedReason: nonMusicCategoryReason(detail.categoryId as string) } : own ? { reverificationFailedReason: own } : {}),
     },
     lastVerifiedAt: now,
     expiresAt: computeExpiry("abstain", now),
@@ -868,7 +866,7 @@ function acceptableStoredCandidates(attempt: unknown, cleanedName: string, norma
     // Records stored before 2026-12-27 kept YouTube's HTML escapes ("&amp;").
     .map((c) => ({ ...c, title: decodeHtmlEntities(c.title), channelTitle: decodeHtmlEntities(c.channelTitle) }))
     .filter((c) => {
-      const channelId = trustedChannelByName(c.channelTitle)?.id ?? "";
+      const channelId = trustedChannelByName(c.channelTitle)?.id ?? verifiedArtistChannelByName(normalized, c.channelTitle)?.channelId ?? "";
       return checkStructuralEligibility(cleanedName, normalized, { ...c, channelId, publishedAt: "", description: "" }).eligible;
     });
 }
@@ -894,10 +892,11 @@ function lookedUpName(entry: Pick<StoredLookup, "artistNameNormalized" | "eviden
  * Judges the candidates stored with an earlier lookup by today's rules,
  * without a new search (PR 2A). A candidate that now passes is confirmed with
  * one videos.list call (1 quota unit): real channel id, current title,
- * duration, embeddable, public and category all have to pass. Primary-query
- * candidates still win over fallback ones, and the newest safe one is chosen.
+ * duration, embeddable, public, category and topics all have to pass. The
+ * preferred one of them is chosen (youtubeVideoRanking.ts), whichever of the
+ * two searches found it.
  *
- * Returns the accepted entry, or null when nothing passes. Never for a row an
+ * Returns the accepted entry (possibly with the video it already had), or null when nothing passes. Never for a row an
  * editor has blocked or hand-picked, and never one of the row's rejected
  * videos. matchedAt is kept, so the search record is still deleted on time
  * under the 30-day rule. Throws when YouTube cannot be asked; the caller must
@@ -907,38 +906,40 @@ export async function rematchFromStoredSearch(
   entry: ArtistPreviewCacheEntry,
   client: Pick<YoutubePreviewClient, "getVideoDetails">,
   now: Date,
+  format: PerformanceFormat | null = null,
 ): Promise<ArtistPreviewCacheEntry | null> {
   const evidence = evidenceObject(entry.evidence);
   const cleaned = lookedUpName(entry);
   const normalized = entry.artistNameNormalized;
 
-  for (const candidates of storedCandidatesToConfirm(entry)) {
-    const ids = candidates.map((c) => c.videoId);
-    const byId = new Map((await client.getVideoDetails(ids)).map((d) => [d.videoId, d]));
-    const safe: EligibleCandidate[] = [];
-    for (const videoId of ids) {
-      const d = byId.get(videoId);
-      if (!d || d.title === undefined || !d.channelId || d.channelTitle === undefined || videoProblem(d)) continue;
-      const item = { videoId, title: d.title, channelId: d.channelId, channelTitle: d.channelTitle, publishedAt: d.publishedAt ?? "" };
-      const check = checkStructuralEligibility(cleaned, normalized, { ...item, description: "" });
-      if (check.eligible && check.channelMatch) safe.push({ ...item, channelMatch: check.channelMatch });
-    }
-    const selected = selectNewestSafeCandidate(safe);
-    if (!selected) continue;
-    return {
-      ...entry,
-      status: "accepted",
-      matchRule: MATCH_RULE,
-      videoId: selected.videoId,
-      videoTitle: selected.title,
-      channelId: selected.channelId,
-      channelTitle: selected.channelTitle,
-      evidence: { ...evidence, rulesVersion: RULES_VERSION, rematchedFromStoredSearchAt: now.toISOString(), verifiedCategoryId: byId.get(selected.videoId)?.categoryId ?? null },
-      lastVerifiedAt: now,
-      expiresAt: computeExpiry("accepted", now),
-    };
+  if (entry.manualBlock || (entry.status === "accepted" && entry.matchRule !== MATCH_RULE)) return null;
+  // The current match competes on the same terms, also when the search record is gone.
+  const current = entry.status === "accepted" && entry.videoId && !isRejectedVideo(entry.rejectedVideos, entry.videoId) ? [entry.videoId] : [];
+  const ids = [...new Set([...current, ...storedCandidatesToConfirm(entry).flat().map((c) => c.videoId)])];
+  if (ids.length === 0) return null;
+  const byId = new Map((await client.getVideoDetails(ids)).map((d) => [d.videoId, d]));
+  const safe: EligibleCandidate[] = [];
+  for (const videoId of ids) {
+    const d = byId.get(videoId);
+    if (!d || d.title === undefined || !d.channelId || d.channelTitle === undefined) continue;
+    const item = { videoId, title: d.title, channelId: d.channelId, channelTitle: d.channelTitle, publishedAt: d.publishedAt ?? "" };
+    const check = checkStructuralEligibility(cleaned, normalized, { ...item, description: "" });
+    if (check.eligible && check.channelMatch && !videoProblem(d, check.channelMatch, d.title)) safe.push({ ...item, channelMatch: check.channelMatch });
   }
-  return null;
+  const selected = selectPreferredVideo(safe, cleaned, format);
+  if (!selected) return null;
+  return {
+    ...entry,
+    status: "accepted",
+    matchRule: MATCH_RULE,
+    videoId: selected.videoId,
+    videoTitle: selected.title,
+    channelId: selected.channelId,
+    channelTitle: selected.channelTitle,
+    evidence: { ...evidence, rulesVersion: RULES_VERSION, rematchedFromStoredSearchAt: now.toISOString(), verifiedCategoryId: byId.get(selected.videoId)?.categoryId ?? null },
+    lastVerifiedAt: now,
+    expiresAt: computeExpiry("accepted", now),
+  };
 }
 
 /**
@@ -956,6 +957,7 @@ export async function getOrMatchArtistYoutubePreview(
   cache: ArtistPreviewCacheStore,
   client: YoutubePreviewClient,
   now: Date = new Date(),
+  format: PerformanceFormat | null = null,
 ): Promise<ArtistPreviewCacheEntry> {
   const cleanedName = cleanArtistDisplayName(artistNameRaw);
   const normalized = normalizeArtistName(cleanedName);
@@ -987,7 +989,7 @@ export async function getOrMatchArtistYoutubePreview(
     return reverified;
   }
 
-  const result = await matchArtistYoutubePreview(artistNameRaw, client, new Set((cached?.rejectedVideos ?? []).map((r) => r.videoId)));
+  const result = await matchArtistYoutubePreview(artistNameRaw, client, new Set((cached?.rejectedVideos ?? []).map((r) => r.videoId)), format);
   const entry: ArtistPreviewCacheEntry = {
     ...result,
     provider: "youtube",

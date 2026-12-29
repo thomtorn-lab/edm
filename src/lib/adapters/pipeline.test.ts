@@ -1973,3 +1973,16 @@ describe("slash-separated lineup entries (2026-12-20)", () => {
     expect(result.normalizedArtists).toEqual(["Kallax", "Chlär", "SKAI"]);
   });
 });
+
+describe("runIngestionPipeline — encoded markup in source text", () => {
+  it("removes encoded script tags and leaves the publish decision unchanged", () => {
+    const clean = raw({ description: "Techno all night" });
+    const dirty = raw({ description: "Techno all night &lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;" });
+    const expected = runIngestionPipeline(clean, { venues: VENUES, existingEvents: [] });
+    const result = runIngestionPipeline(dirty, { venues: VENUES, existingEvents: [] });
+    expect(dirty.description).toBe("Techno all night");
+    expect(expected.decision).toBe("auto_publish");
+    expect(result.decision).toBe("auto_publish");
+    expect(result.genre).toBe(expected.genre);
+  });
+});

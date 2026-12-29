@@ -9,12 +9,13 @@ import {
   setEventYoutubeVideo,
   type EventYoutubeAdminState,
 } from "@/db/eventYoutubeAdmin";
+import { adminDenied } from "@/lib/adminAuth/guard";
 
 /**
  * Per-event YouTube video from the admin UI (2026-10-24) — the in-admin
  * counterpart of the event-youtube-override workflow (see
- * src/db/eventYoutubeAdmin.ts). Gated by the same Basic Auth proxy as every
- * other /api/admin/* route (src/proxy.ts).
+ * src/db/eventYoutubeAdmin.ts). Behind the admin login (adminDenied), like
+ * every other /api/admin/* route.
  *
  *   GET                                  current state (shown video, override, automated match)
  *   PUT  { mode: "video", video: "…" }   choose/replace this event's video (validated with YouTube first)
@@ -38,12 +39,16 @@ async function respond(action: () => Promise<EventYoutubeAdminState>, failure: s
   }
 }
 
-export async function GET(_request: NextRequest, context: Context) {
+export async function GET(request: NextRequest, context: Context) {
+  const denied = await adminDenied(request);
+  if (denied) return denied;
   const { id } = await context.params;
   return respond(() => getEventYoutubeAdminState(id), "Couldn't load this event's YouTube video.");
 }
 
 export async function PUT(request: NextRequest, context: Context) {
+  const denied = await adminDenied(request);
+  if (denied) return denied;
   const { id } = await context.params;
   const body = await request.json().catch(() => null);
   if (body?.mode === "video") return respond(() => setEventYoutubeVideo(id, body.video), "Saving the video failed — reload to see the current state.");
@@ -53,7 +58,9 @@ export async function PUT(request: NextRequest, context: Context) {
   return NextResponse.json({ error: 'Body must be { mode: "video", video: "<YouTube link or id>" } { mode: "hidden" }, { mode: "reject", video: "<id>" } or { mode: "allow", video: "<id>" }.' }, { status: 400 });
 }
 
-export async function DELETE(_request: NextRequest, context: Context) {
+export async function DELETE(request: NextRequest, context: Context) {
+  const denied = await adminDenied(request);
+  if (denied) return denied;
   const { id } = await context.params;
   return respond(() => resetEventYoutubeToAuto(id), "Switching back to automatic failed — reload to see the current state.");
 }
