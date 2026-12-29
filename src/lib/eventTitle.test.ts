@@ -39,6 +39,47 @@ describe("normalizeEventTitle", () => {
   });
 });
 
+describe("normalizeEventTitle — titles only in capitals (2026-12-29)", () => {
+  it.each([
+    ["OUR HOUSE NYE PARTY", "Our House NYE Party"],
+    ["CORRIDOR AT MODULE", "Corridor At Module"],
+    ["CHRISTMAS PSY", "Christmas Psy"],
+    ["WORK IT HARDER", "Work It Harder"],
+    ["MODULE X DAY PEOPLE", "Module X Day People"],
+    ["TRANCEX", "Trancex"],
+    // Abbreviations, country codes, numbers
+    ["DJ NAME B2B MR. X (DJ SET)", "DJ Name B2B Mr. X (DJ Set)"],
+    ["FLINTA PRIDE CPH VOL. 2 - WINTER EDITION", "FLINTA Pride CPH Vol. 2 - Winter Edition"],
+    ["BIG WETT (AU)", "Big Wett (AU)"],
+    ["CULTURE BOX 22ND BIRTHDAY RAVE", "Culture Box 22nd Birthday Rave"],
+    // Punctuation and accents
+    ["DON VITO'S CORNER", "Don Vito's Corner"],
+    ["CULTURE BOX NEW YEAR’S EVE", "Culture Box New Year’s Eve"],
+    ["ØSTRE GASVÆRK: ÅBEN HOUSE/TECHNO", "Østre Gasværk: Åben House/Techno"],
+    ["AZADÎ, BÏRDIE, RÓS", "Azadî, Bïrdie, Rós"],
+    // Verified artist spellings from PR #246
+    ["KI/KI ALL NIGHT LONG", "KI/KI All Night Long"],
+    ["STEAMBOI, AVON, LMN, SHERELLE", "steamboi, avoN, LMN, SHERELLE"],
+    ["BICEP LIVE", "BICEP Live"],
+    ["ANNA B2B KLENA", "ANNA B2B Klena"],
+    ["ANNA LOGIC", "Anna Logic"],
+    // Our own room labels do not count as mixed case
+    ["Black Box: TRANCEX", "Black Box: Trancex"],
+    ["Black Box: MULTINOTES · Red Box: GALATIUS, TOTÉ", "Black Box: Multinotes · Red Box: Galatius, Toté"],
+  ])("%s → %s", (from, to) => {
+    expect(normalizeEventTitle(from)).toBe(to);
+    expect(normalizeEventTitle(to)).toBe(to);
+    expect(eventSlugWithId(to, "e-1")).toBe(eventSlugWithId(from, "e-1"));
+  });
+
+  it.each(["INGA BARI + Signal", "Black Box: HYGGELIT · Red Box: Naiva", "HAAi", "KASST b2b LEGOWELT", "¥ØU$UK€ ¥UK1MAT$U", "999999999", "BUNT", "all lower"])(
+    "keeps %s as written",
+    (title) => {
+      expect(normalizeEventTitle(title)).toBe(title);
+    },
+  );
+});
+
 describe("sanitizeExtractedTitle (pipeline choke point) applies NFKC", () => {
   it("normalizes a styled source title", () => {
     expect(sanitizeExtractedTitle(STYLED)).toBe("Our House NYE Party");

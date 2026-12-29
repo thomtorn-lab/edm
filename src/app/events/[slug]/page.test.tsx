@@ -640,7 +640,7 @@ describe("Event detail page — suppress redundant artist preview when the title
         venue: { ...VENUE, name: "Culture Box", slug: "culture-box" },
       }),
     );
-    expect(screen.getByRole("heading", { level: 1, name: "STEAMBOI, KARDINAL BERTRAM, LMN, QWENTY, OOOPS, avoN, SANDY P, MADITATION, VALENTINA, SILK!" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "steamboi, Kardinal Bertram, LMN, Qwenty, Ooops, avoN, Sandy P, Maditation, Valentina, Silk!" })).toBeTruthy();
     expect(screen.queryByText(/STEAMBOI \/ KARDINAL BERTRAM/)).toBeNull();
   });
 
