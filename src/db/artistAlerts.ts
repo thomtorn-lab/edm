@@ -488,6 +488,7 @@ export async function sendPendingAlerts(now: Date, timing: AlertTiming, mode: Ar
       title: events.title,
       slug: events.slug,
       startDatetime: events.startDatetime,
+      endDatetime: events.endDatetime,
       venueName: venues.name,
       eventPublic: sql<boolean>`(${publicUpcomingEventCondition(now)} AND ${events.postponed} = false)`,
       // The name as this event bills it (e.g. "Black Coffee"), not as a requester typed it; falls back to the stored artist name.
@@ -527,7 +528,7 @@ export async function sendPendingAlerts(now: Date, timing: AlertTiming, mode: Ar
 
     const chosen = plan.send.map((id) => rows.find((r) => r.eventId === id)!);
     const content = buildAlertEmail({
-      events: chosen.map<AlertEmailEvent>((r) => ({ artistName: r.artistName, title: r.title, slug: r.slug, startDatetime: r.startDatetime, venueName: r.venueName })),
+      events: chosen.map<AlertEmailEvent>((r) => ({ artistName: r.artistName, title: r.title, slug: r.slug, startDatetime: r.startDatetime, endDatetime: r.endDatetime, venueName: r.venueName })),
       manageToken: manageTokenFor(subscriberId),
     });
     const emailId = `aem_${randomUUID()}`;

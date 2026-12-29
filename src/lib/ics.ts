@@ -1,5 +1,5 @@
 import type { Venue } from "./types";
-import { effectiveEndInstant } from "./datetime";
+import { addDaysToDateKey, calendarDateRange, dateKeyToIso, effectiveEndInstant, hasTimesTba } from "./datetime";
 
 /**
  * Calendar export (spec section 13). ICS covers Apple Calendar and Outlook
@@ -31,8 +31,27 @@ function calendarBounds(input: CalendarEventInput): { start: Date; end: Date } {
   return { start, end };
 }
 
+/**
+ * An event whose times are not announced (hasTimesTba) is exported as an
+ * all-day entry: first day, and the day after the last one, since all three
+ * calendars read an all-day end as exclusive. Null for every other event.
+ */
+function allDayBounds(input: CalendarEventInput): { first: string; afterLast: string } | null {
+  if (!input.endDatetime || !hasTimesTba(input)) return null;
+  const { first, last } = calendarDateRange({ startDatetime: input.startDatetime, endDatetime: input.endDatetime });
+  return { first: dateKeyToIso(first), afterLast: dateKeyToIso(addDaysToDateKey(last, 1)) };
+}
+
+const compactDate = (iso: string) => iso.replace(/-/g, "");
+
+/** Venue and address; the name alone while the address is not announced. */
+function locationText(venue: CalendarEventInput["venue"]): string {
+  return [venue.name, venue.address].filter(Boolean).join(", ");
+}
+
 export function buildIcsFile(input: CalendarEventInput): string {
   const { start, end } = calendarBounds(input);
+  const allDay = allDayBounds(input);
   const uid = `${toIcsUtc(start)}-${encodeURIComponent(input.title).slice(0, 24)}@electroniccph.com`;
   const descriptionLines = [input.description, input.eventUrl].filter(Boolean).join("\\n\\n");
 
@@ -45,10 +64,10 @@ export function buildIcsFile(input: CalendarEventInput): string {
     "BEGIN:VEVENT",
     `UID:${uid}`,
     `DTSTAMP:${toIcsUtc(new Date())}`,
-    `DTSTART:${toIcsUtc(start)}`,
-    `DTEND:${toIcsUtc(end)}`,
+    allDay ? `DTSTART;VALUE=DATE:${compactDate(allDay.first)}` : `DTSTART:${toIcsUtc(start)}`,
+    allDay ? `DTEND;VALUE=DATE:${compactDate(allDay.afterLast)}` : `DTEND:${toIcsUtc(end)}`,
     `SUMMARY:${icsEscape(input.title)}`,
-    `LOCATION:${icsEscape(`${input.venue.name}, ${input.venue.address}`)}`,
+    `LOCATION:${icsEscape(locationText(input.venue))}`,
     `DESCRIPTION:${icsEscape(descriptionLines)}`,
     `URL:${input.eventUrl}`,
     "END:VEVENT",
@@ -63,26 +82,29 @@ function googleDateParam(date: Date): string {
 
 export function googleCalendarUrl(input: CalendarEventInput): string {
   const { start, end } = calendarBounds(input);
+  const allDay = allDayBounds(input);
   const params = new URLSearchParams({
     action: "TEMPLATE",
     text: input.title,
-    dates: `${googleDateParam(start)}/${googleDateParam(end)}`,
+    dates: allDay ? `${compactDate(allDay.first)}/${compactDate(allDay.afterLast)}` : `${googleDateParam(start)}/${googleDateParam(end)}`,
     details: [input.description, input.eventUrl].filter(Boolean).join("\n\n"),
-    location: `${input.venue.name}, ${input.venue.address}`,
+    location: locationText(input.venue),
   });
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
 
 export function outlookCalendarUrl(input: CalendarEventInput): string {
   const { start, end } = calendarBounds(input);
+  const allDay = allDayBounds(input);
   const params = new URLSearchParams({
     path: "/calendar/action/compose",
     rru: "addevent",
     subject: input.title,
-    startdt: start.toISOString(),
-    enddt: end.toISOString(),
+    startdt: allDay ? allDay.first : start.toISOString(),
+    enddt: allDay ? allDay.afterLast : end.toISOString(),
+    ...(allDay ? { allday: "true" } : {}),
     body: [input.description, input.eventUrl].filter(Boolean).join("\n\n"),
-    location: `${input.venue.name}, ${input.venue.address}`,
+    location: locationText(input.venue),
   });
   return `https://outlook.live.com/calendar/0/deeplink/compose?${params.toString()}`;
 }

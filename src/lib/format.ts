@@ -1,4 +1,4 @@
-import { copenhagenWallClockToUtc, getCopenhagenParts, isMultiDayEvent, type DateKey, type NightlifeEvent } from "./datetime";
+import { copenhagenWallClockToUtc, getCopenhagenParts, hasTimesTba, isMultiDayEvent, type DateKey, type NightlifeEvent } from "./datetime";
 
 const WEEKDAY_ABBR = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 const WEEKDAY_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -26,13 +26,22 @@ export function formatTimeLabel(datetime: string): string {
   return `${pad(parts.hour)}:${pad(parts.minute)}`;
 }
 
+export const TIME_TBA_LABEL = "Time TBA";
+
+/** The start time alone, e.g. "23:59", or "Time TBA" when the times are not announced. */
+export function formatStartTimeLabel(event: NightlifeEvent): string {
+  return hasTimesTba(event) ? TIME_TBA_LABEL : formatTimeLabel(event.startDatetime);
+}
+
 /**
  * e.g. "23:59" or "23:59–06:00". Never annotates an overnight end time (e.g.
  * "+1") — the event's own date label already identifies the starting date,
  * and Copenhagen nightlife-goers read an end time before the start as
- * "the following morning" without needing it spelled out.
+ * "the following morning" without needing it spelled out. "Time TBA" when
+ * the times are not announced (hasTimesTba).
  */
 export function formatTimeRangeLabel(event: NightlifeEvent): string {
+  if (hasTimesTba(event)) return TIME_TBA_LABEL;
   const start = formatTimeLabel(event.startDatetime);
   if (!event.endDatetime) return start;
   const end = formatTimeLabel(event.endDatetime);

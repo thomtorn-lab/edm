@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getEventBySlugWithVenue, getEventYoutubePreview, getSoundcloudLinksForLineup } from "@/lib/queries";
-import { formatFullDateLabel, formatFullDateRangeLabel, formatTimeLabel } from "@/lib/format";
+import { formatFullDateLabel, formatFullDateRangeLabel, formatStartTimeLabel, formatTimeLabel } from "@/lib/format";
+import { hasTimesTba } from "@/lib/datetime";
 import { displayGenres, genreLabelPagePath } from "@/lib/taxonomy";
 import { getExternalLinks } from "@/lib/links";
 import { artistTitleDisplay, cleanEventTitle, formatArtistName, formatLineupEntry, lineupDuplicatesTitle, subVenueLabel } from "@/lib/eventPresentation";
@@ -167,8 +168,8 @@ export default async function EventDetailPage({ params }: PageProps<"/events/[sl
             <dd className="mt-1 text-sm text-text-primary">
               {formatFullDateRangeLabel(event)}
               <br />
-              {formatTimeLabel(event.startDatetime)}
-              {event.endDatetime && (
+              {formatStartTimeLabel(event)}
+              {event.endDatetime && !hasTimesTba(event) && (
                 <>
                   {" – "}
                   {formatTimeLabel(event.endDatetime)}

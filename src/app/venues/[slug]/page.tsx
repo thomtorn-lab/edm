@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: PageProps<"/venues/[slug]">):
   // Link previews keep the share title/description they had before the SEO
   // work package (2026-10-06); venues have no images, so the shared
   // fallback image is used.
-  const shareDescription = `${label}, ${venue.address} — upcoming electronic music events. ${venue.shortDescription ?? venue.description}`;
+  const shareDescription = `${[label, venue.address].filter(Boolean).join(", ")} — upcoming electronic music events. ${venue.shortDescription ?? venue.description}`;
   return {
     // absolute: the SEO title already ends in "| Electronic CPH", so the
     // root layout's "%s — Electronic CPH" template must not add it again.
