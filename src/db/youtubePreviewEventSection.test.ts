@@ -127,9 +127,10 @@ describe("buildEventSection — simulated choice follows the owner's principles"
       ],
     );
     expect(s.events[0]).toMatchObject({
-      outcome: "headliner_has_video_not_shown",
-      shownToday: { artist: "Opener Act" },
-      simulated: { artist: "Big Name", videoId: "big", reason: "headliner_solo", changesFromToday: true },
+      // Since PR 2B the page itself follows the principle.
+      outcome: "ok_headliner_shown",
+      shownToday: { artist: "Big Name" },
+      simulated: { artist: "Big Name", videoId: "big", reason: "headliner_solo", changesFromToday: false },
     });
   });
 
@@ -245,7 +246,7 @@ describe("buildEventSection — manual choices are always respected", () => {
   it("an event without an override row shows the automated artist match", () => {
     const s = buildEventSection([night], cache, []);
     expect(s.productionFailsClosed).toBe(false);
-    expect(s.events[0]).toMatchObject({ shownTodayBasis: "artist_cache", shownToday: { artist: "Opener Act", source: "artist_cache" }, outcome: "headliner_has_video_not_shown" });
+    expect(s.events[0]).toMatchObject({ shownTodayBasis: "artist_cache", shownToday: { artist: "Big Name", source: "artist_cache" }, outcome: "ok_headliner_shown" });
   });
 
   it("a video shown today from a manual artist pin (#163) is never replaced", () => {
@@ -305,11 +306,11 @@ describe("summarizeDecision — the owner's decision basis", () => {
   const d = buildEventSection([headlined, kept, b2b], cache, [{ event_id: "e-a2b5cf47", mode: "hidden", video_id: null, available: true }]).decision;
 
   it("counts who is shown against the prioritized headliner", () => {
-    expect(d).toMatchObject({ visibleEvents: 3, eventsShowingVideo: 2, prioritizedEvents: 3, shownIsHeadliner: 1, shownIsOtherArtist: 1, shownNothing: 1 });
+    expect(d).toMatchObject({ visibleEvents: 3, eventsShowingVideo: 2, prioritizedEvents: 3, shownIsHeadliner: 2, shownIsOtherArtist: 0, shownNothing: 1 });
   });
 
-  it("lists another artist shown while the headliner has a usable cached video, never a manual choice", () => {
-    expect(d.otherShownWhileHeadlinerHasCachedVideo).toEqual(["h1"]);
+  it("no event shows another artist while its headliner has a usable video (PR 2B)", () => {
+    expect(d.otherShownWhileHeadlinerHasCachedVideo).toEqual([]);
   });
 
   it("lists a B2B with a partner who does not perform", () => {
@@ -318,8 +319,8 @@ describe("summarizeDecision — the owner's decision basis", () => {
 
   it("lists every change from → to, with manual choices left out", () => {
     expect(d.manualChoicesKept).toBe(1);
-    expect(d.changes).toEqual([{ slug: "h1", from: { artist: "Opener Act", videoId: "op" }, to: { artist: "Big Name", videoId: "big" }, reason: "headliner_solo", requiresVisibleArtistName: false }]);
-    expect(d.solvableWithVerifiedVideos).toEqual({ fromCacheRow: 1, fromStoredEvidenceOnly: 0, otherPerformerFallback: 0 });
+    expect(d.changes).toEqual([]);
+    expect(d.solvableWithVerifiedVideos).toEqual({ fromCacheRow: 0, fromStoredEvidenceOnly: 0, otherPerformerFallback: 0 });
   });
 
   it("names how each headliner was inferred", () => {

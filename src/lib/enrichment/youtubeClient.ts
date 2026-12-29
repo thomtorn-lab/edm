@@ -42,6 +42,8 @@ export interface YoutubeVideoDetails {
   channelTitle?: string;
   /** Upload time — which of several usable videos is newest. */
   publishedAt?: string;
+  /** YouTube's own topics for the video, e.g. "Electronic_music", "Rock_music" (topicDetails). Empty when YouTube has none; undefined only in older fakes. */
+  topics?: string[];
 }
 
 const NAMED_ENTITIES: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " " };
@@ -262,10 +264,12 @@ export async function searchVideos(query: string, maxResults: number): Promise<Y
  */
 export async function getVideoDetails(videoIds: string[]): Promise<YoutubeVideoDetails[]> {
   if (videoIds.length === 0) return [];
+  // videos.list takes at most 50 ids.
+  if (videoIds.length > 50) return [...(await getVideoDetails(videoIds.slice(0, 50))), ...(await getVideoDetails(videoIds.slice(50)))];
   // snippet gives categoryId (QA 2026-12-19) and the current title/channel;
   // a videos.list call costs 1 quota unit whatever parts it asks for.
   const data = (await youtubeGet("/videos", {
-    part: "snippet,contentDetails,status",
+    part: "snippet,contentDetails,status,topicDetails",
     id: videoIds.join(","),
   })) as {
     items?: {
@@ -273,6 +277,7 @@ export async function getVideoDetails(videoIds: string[]): Promise<YoutubeVideoD
       snippet?: { categoryId?: string; title?: string; channelId?: string; channelTitle?: string; publishedAt?: string };
       contentDetails?: { duration?: string };
       status?: { embeddable?: boolean; privacyStatus?: string };
+      topicDetails?: { topicCategories?: string[] };
     }[];
   };
   return (data.items ?? []).map((item) => ({
@@ -285,6 +290,7 @@ export async function getVideoDetails(videoIds: string[]): Promise<YoutubeVideoD
     channelId: item.snippet?.channelId,
     channelTitle: item.snippet?.channelTitle,
     publishedAt: item.snippet?.publishedAt,
+    topics: (item.topicDetails?.topicCategories ?? []).map((url) => url.split("/").pop() ?? ""), // "https://en.wikipedia.org/wiki/Electronic_music"
   }));
 }
 

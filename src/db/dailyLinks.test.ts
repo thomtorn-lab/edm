@@ -20,6 +20,7 @@ const q = {
   readEventOverrides: vi.fn(),
   getPreviewAvailabilityForEvents: vi.fn(),
   getEventYoutubePreview: vi.fn(),
+  readHeadlinerInputs: vi.fn(),
 };
 vi.mock("@/lib/queries", async (orig) => ({
   upcomingCandidateCondition: (await orig<typeof import("@/lib/queries")>()).upcomingCandidateCondition,
@@ -27,6 +28,7 @@ vi.mock("@/lib/queries", async (orig) => ({
   readEventOverrides: (...a: unknown[]) => q.readEventOverrides(...a),
   getPreviewAvailabilityForEvents: (...a: unknown[]) => q.getPreviewAvailabilityForEvents(...a),
   getEventYoutubePreview: (...a: unknown[]) => q.getEventYoutubePreview(...a),
+  readHeadlinerInputs: (...a: unknown[]) => q.readHeadlinerInputs(...a),
 }));
 
 const { runDailyLinks } = await import("./dailyLinks");
@@ -52,6 +54,10 @@ beforeEach(() => {
   q.readEventOverrides.mockResolvedValue(new Map());
   q.getPreviewAvailabilityForEvents.mockResolvedValue([false, false]);
   q.getEventYoutubePreview.mockResolvedValue(null);
+  // The same event rows the job reads, as the headliner rules get them.
+  q.readHeadlinerInputs.mockImplementation(async (ids: string[]) =>
+    new Map((tables.get(events) as { id: string; title: string; description?: string | null; artists: string[] }[]).filter((e) => ids.includes(e.id)).map((e) => [e.id, { title: e.title, description: e.description ?? null, artists: e.artists, imageUrl: null, canonicalSourceId: null, sourceIds: [] }])),
+  );
   resolveDiscogsSoundcloud.mockResolvedValue(okSummary());
   getOrMatch.mockResolvedValue({ status: "abstain" });
   refreshData.mockResolvedValue({ refreshed: 0, dropped: 0, searchRecordsDeleted: 0, errors: [] });
@@ -248,6 +254,19 @@ describe("runDailyLinks — YouTube", () => {
     tables.set(events, [pairNight({ canonicalSourceId: "src-culture-box", description: "Red Box\nA B2B B, C", artists: ["A", "B", "C"] })]);
     await run({ youtubeEnabled: true });
     expect(getOrMatch.mock.calls.map((c) => c[0])).toEqual(["A B2B B", "A", "B", "C"]);
+  });
+
+  it("searches the headliner before the acts listed first, with the format the event announces", async () => {
+    tables.set(events, [{ id: "early", title: "Friday", description: "Big Name (live) headlines the night, with Opener Act warming up.", startDatetime: start("21"), endDatetime: null, canonicalSourceId: null, artists: ["Opener Act", "Big Name"] }]);
+    q.getPreviewAvailabilityForEvents.mockResolvedValue([false]);
+    await run({ youtubeEnabled: true });
+    expect(getOrMatch.mock.calls.map((c) => [c[0], c[4]])).toEqual([["Big Name", "live"], ["Opener Act", null]]);
+  });
+
+  it("falls back to lineup order when the event texts cannot be read", async () => {
+    q.readHeadlinerInputs.mockResolvedValue(new Map());
+    await run({ youtubeEnabled: true });
+    expect(getOrMatch.mock.calls.map((c) => c[0])).toEqual(["Amelie Duchow", "Byetone", "Moor Mother"]);
   });
 
   it("honours the per-run artist cap", async () => {

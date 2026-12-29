@@ -12,6 +12,7 @@ import {
 } from "@/lib/enrichment/youtubePreviewMatching";
 import { isPlaceholderArtistName } from "@/lib/enrichment/genreEnrichment";
 import { previewLookupNames, splitB2bPair } from "@/lib/enrichment/b2bPair";
+import type { PerformanceFormat } from "@/lib/enrichment/youtubeVideoRanking";
 
 /**
  * Postgres-backed cache store for
@@ -87,14 +88,14 @@ export const drizzleCacheStore: ArtistPreviewCacheStore = {
  * A name that is a B2B pair is looked up as the identical matchup first; its
  * two artists are looked up on their own only when that finds nothing.
  */
-export async function enrichArtistYoutubePreviews(artistNames: string[]): Promise<void> {
+export async function enrichArtistYoutubePreviews(artistNames: string[], formatOf: (name: string) => PerformanceFormat | null = () => null): Promise<void> {
   const lineup = new Set(artistNames);
   const covered = new Set<string>();
   for (const name of previewLookupNames(artistNames)) {
     if (isPlaceholderArtistName(name)) continue; // never looked up, never cached
     if (covered.has(name) && !lineup.has(name)) continue;
     try {
-      const entry = await getOrMatchArtistYoutubePreview(name, drizzleCacheStore, youtubeClient);
+      const entry = await getOrMatchArtistYoutubePreview(name, drizzleCacheStore, youtubeClient, new Date(), formatOf(name));
       if (entry?.status === "accepted" && !entry.manualBlock) for (const artist of splitB2bPair(name) ?? []) covered.add(artist);
     } catch (err) {
       console.error(`[youtube-preview] match failed for "${name}": ${err instanceof Error ? err.message : String(err)}`);
