@@ -1,4 +1,4 @@
-import { dateKeyToOrdinal, isPastEvent, nightlifeDateKey } from "./datetime";
+import { dateKeysEqual, isPastEvent, nightlifeDateKey } from "./datetime";
 import { titleSimilarity } from "./dedup";
 import { RESCHEDULE_TEXT, STRONG_TITLE_SIMILARITY } from "./movedEventDetection";
 import type { PipelineResult } from "./adapters/pipeline";
@@ -45,28 +45,26 @@ export type EditionVerdict = "same" | "new" | "uncertain";
 
 type EditionCandidate = Pick<RawCandidateEvent, "title" | "description" | "startDatetime" | "residentAdvisorUrl">;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 /** Resident Advisor gives every edition its own event id, and a moved event keeps its id. */
 function residentAdvisorEventId(url: string | null | undefined): string | null {
   return url?.match(/^https?:\/\/(?:[\w-]+\.)?ra\.co\/events\/(\d+)/i)?.[1] ?? null;
 }
 
-function nightsApart(a: string, b: string): number {
-  const ordinal = (iso: string) => dateKeyToOrdinal(nightlifeDateKey(new Date(iso)));
-  return Math.abs(ordinal(a) - ordinal(b)) / DAY_MS;
-}
-
 export function isSameNight(a: Date | string | null, b: Date | string | null): boolean {
   if (!a || !b) return false;
-  return nightsApart(new Date(a).toISOString(), new Date(b).toISOString()) === 0;
+  return dateKeysEqual(nightlifeDateKey(new Date(a)), nightlifeDateKey(new Date(b)));
+}
+
+/** A postponed event's stored date has passed without the event being held. */
+export function isHeld(known: Pick<KnownEdition, "startDatetime" | "endDatetime" | "postponed">, now: Date): boolean {
+  if (!known.startDatetime || known.postponed) return false;
+  return isPastEvent({ startDatetime: known.startDatetime, endDatetime: known.endDatetime }, now);
 }
 
 export function classifyEdition(candidate: EditionCandidate, known: KnownEdition, now: Date): EditionVerdict {
   // Without two dates there is nothing but the URL to go by.
   if (!candidate.startDatetime || !known.startDatetime) return "same";
-  const nights = nightsApart(candidate.startDatetime, known.startDatetime);
-  if (nights === 0) return "same";
+  if (isSameNight(candidate.startDatetime, known.startDatetime)) return "same";
 
   const candidateRa = residentAdvisorEventId(candidate.residentAdvisorUrl);
   const knownRa = residentAdvisorEventId(known.residentAdvisorUrl);
@@ -75,20 +73,13 @@ export function classifyEdition(candidate: EditionCandidate, known: KnownEdition
 
   const saysMoved = RESCHEDULE_TEXT.test(`${candidate.title} ${candidate.description ?? ""}`);
 
-  // Already held: a later date is a new edition, and history is never
-  // rewritten. Only a one-night correction of the same RA event still counts
-  // as the same edition. A postponed event was not held.
-  const held =
-    !known.postponed && isPastEvent({ startDatetime: known.startDatetime, endDatetime: known.endDatetime }, now);
-  if (held) {
-    if (sameRaEvent) return nights === 1 ? "same" : "uncertain";
-    return saysMoved ? "uncertain" : "new";
-  }
+  // Already held: another date is never applied to it, whatever the evidence.
+  if (isHeld(known, now)) return sameRaEvent || saysMoved ? "uncertain" : "new";
 
   // Not held yet: a different date alone proves neither a move nor a new edition.
   if (sameRaEvent) return "same";
   const sameTitle = titleSimilarity(candidate.title, known.title) >= STRONG_TITLE_SIMILARITY;
-  if (sameTitle && (known.postponed || saysMoved || nights === 1)) return "same";
+  if (sameTitle && (known.postponed || saysMoved)) return "same";
   return "uncertain";
 }
 

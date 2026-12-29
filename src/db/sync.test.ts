@@ -2972,6 +2972,13 @@ describe("HvadErPå reuses one URL for every edition of a recurring event", () =
       expect(applySourceSyncPatch).not.toHaveBeenCalled();
     });
 
+    it("sends one night's difference with the same title to review", async () => {
+      const summary = await sync(NOW, march({ startDatetime: "2027-01-09T22:59:00Z" }), { events: [upcoming()], links: [link] });
+      expect(summary).toMatchObject({ created: 0, updated: 0, queuedForReview: 1 });
+      expect(queued()[0]).toMatchObject({ suspectedDuplicateOfEventId: "e-jan" });
+      expect(applySourceSyncPatch).not.toHaveBeenCalled();
+    });
+
     it("does not ask again once an admin merged that night into the event", async () => {
       const summary = await sync(NOW, march(), {
         events: [upcoming()],
@@ -2980,6 +2987,21 @@ describe("HvadErPå reuses one URL for every edition of a recurring event", () =
       });
       expect(summary).toMatchObject({ updated: 1, queuedForReview: 0 });
     });
+  });
+
+  it("never changes the date of a held event, even for the same Resident Advisor event one night later or after a merge", async () => {
+    const heldEvent = { ...OLD, residentAdvisorUrl: "https://ra.co/events/1", overriddenFields: [] };
+    const later = next({ startDatetime: "2026-10-18T21:59:00Z", residentAdvisorUrl: "https://ra.co/events/1", ticketUrl: TICKETS });
+    const summary = await sync("2026-10-18T12:00:00Z", later, { events: [heldEvent], links: [OLD_LINK] });
+    expect(summary).toMatchObject({ created: 0, updated: 0, queuedForReview: 1 });
+    expect(queued()[0]).toMatchObject({ suspectedDuplicateOfEventId: OLD.id });
+    expect(applySourceSyncPatch).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    const merged = queueRow({ status: "merged", sourceUrl: MIAW, probableTitle: "MIAW", probableStart: new Date("2026-10-18T21:59:00Z"), suspectedDuplicateOfEventId: OLD.id });
+    const after = await sync("2026-10-18T12:00:00Z", later, { events: [heldEvent], links: [OLD_LINK], queue: [merged] });
+    expect(after).toMatchObject({ created: 0, updated: 0, queuedForReview: 0 });
+    expect(applySourceSyncPatch).not.toHaveBeenCalled();
   });
 
   it("an ignored edition stays ignored but does not block the next one", async () => {

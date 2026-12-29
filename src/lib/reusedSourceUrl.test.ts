@@ -55,7 +55,11 @@ describe("classifyEdition", () => {
     expect(classifyEdition(candidate({ description: "Festen er udskudt. Ny dato: 5. marts." }), known(), NOW)).toBe("same");
     expect(classifyEdition(candidate(), known({ postponed: true }), NOW)).toBe("same");
     expect(classifyEdition(candidate(), known({ ...held, postponed: true }), NOW)).toBe("same");
-    expect(classifyEdition(candidate({ startDatetime: "2027-01-09T22:59:00.000Z" }), known(), NOW)).toBe("same");
+  });
+
+  it("one night's difference and the same title is not evidence of a move", () => {
+    expect(classifyEdition(candidate({ startDatetime: "2027-01-09T22:59:00.000Z" }), known(), NOW)).toBe("uncertain");
+    expect(classifyEdition(candidate({ startDatetime: "2027-01-07T22:59:00.000Z" }), known(), NOW)).toBe("uncertain");
   });
 
   it("move wording or an adjacent night does not join two differently named events", () => {
@@ -64,6 +68,7 @@ describe("classifyEdition", () => {
   });
 
   it("never rewrites an edition already held: evidence of a move is reviewed instead", () => {
+    expect(classifyEdition(candidate({ startDatetime: "2026-10-18T21:59:00.000Z", residentAdvisorUrl: RA(1) }), known({ ...held, residentAdvisorUrl: RA(1) }), NOW)).toBe("uncertain");
     expect(classifyEdition(candidate({ residentAdvisorUrl: RA(1) }), known({ ...held, residentAdvisorUrl: RA(1) }), NOW)).toBe("uncertain");
     expect(classifyEdition(candidate({ description: "udskudt" }), known(held), NOW)).toBe("uncertain");
   });

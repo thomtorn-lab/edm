@@ -39,7 +39,7 @@ import {
   summarizeWriteErrors,
   type SyncTargetEvent,
 } from "@/lib/sync";
-import { flagUncertainEdition, isSameNight, matchEdition, sourceReusesEventUrls, type KnownEdition } from "@/lib/reusedSourceUrl";
+import { flagUncertainEdition, isHeld, isSameNight, matchEdition, sourceReusesEventUrls, type KnownEdition } from "@/lib/reusedSourceUrl";
 import { enrichEventGenre } from "./enrichment";
 import { reconcileSourceSoundcloudLinks } from "./soundcloudLinks";
 import { inlineSoundcloudEvidenceForSync, inlineReportsForSync, type InlineObservation } from "@/lib/soundcloudEvidence/syncLinks";
@@ -324,6 +324,9 @@ async function runSourceSyncLocked(
               (row) => row.sourceUrl === sourceLinkUrl && isSameNight(row.probableStart, raw.startDatetime),
             );
         linkedEventId = edition.same?.id ?? mergedRow?.suspectedDuplicateOfEventId ?? null;
+        // Settled by that merge, but a held event never takes another date.
+        const mergedInto = mergedRow && linkedEventId ? existingById.get(linkedEventId) : undefined;
+        if (mergedInto && !isSameNight(mergedInto.startDatetime, raw.startDatetime) && isHeld(mergedInto, seenAt)) continue;
         if (!linkedEventId) {
           uncertainEditionOf = edition.uncertain;
           // The moved-event check would otherwise attach the candidate to an
