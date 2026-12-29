@@ -52,10 +52,10 @@ export interface MovedEventAssessment {
 
 /** English + Danish reschedule/moved wording a first-party source routinely
  *  uses on its own event/detail page when a show has been moved. */
-const RESCHEDULE_TEXT =
+export const RESCHEDULE_TEXT =
   /\b(?:resched(?:uled|uling)|new date|date change(?:d)?|has (?:been )?moved|postponed|udskudt|flyttet|ny dato)\b/i;
 
-const STRONG_TITLE_SIMILARITY = 0.6;
+export const STRONG_TITLE_SIMILARITY = 0.6;
 const STRONG_ARTIST_OVERLAP = 0.8;
 
 function sharesUniqueUrl(a: MovedEventCandidate, b: ExistingSameSourceEvent): boolean {

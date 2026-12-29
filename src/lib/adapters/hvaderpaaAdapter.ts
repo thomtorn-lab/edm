@@ -53,7 +53,9 @@ import { isHvaderpaaUrl } from "../officialUrlPolicy";
  * pattern as every other adapter), and the shared pipeline's own dedupKey
  * (`raw.officialEventUrl ?? raw.sourceUrl`, see src/db/sync.ts) is what
  * Ignore Persistence, pending-row matching and sourceEventLinks all key off —
- * no separate ID-tracking mechanism is needed.
+ * no separate ID-tracking mechanism is needed. One exception (2026-12-29):
+ * a recurring event keeps its id for every edition, so the sync also compares
+ * the date — see src/lib/reusedSourceUrl.ts.
  *
  * LINK ROLES (probe's corrected semantics, Section 7 — reused exactly, never
  * a hvaderpaa-specific shortcut): an event's own offers.url is only ever a

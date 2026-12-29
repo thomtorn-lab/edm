@@ -2777,3 +2777,273 @@ describe("HvadErPå sync flow without an Official Event URL (hvaderpaa.dk ban, 2
     expect(applySyncHoldUnpublish).not.toHaveBeenCalled();
   });
 });
+/**
+ * Reused HvadErPå URLs (2026-12-29, src/lib/reusedSourceUrl.ts). Titles, URLs,
+ * venues and dates are the documented Production cases.
+ */
+describe("HvadErPå reuses one URL for every edition of a recurring event", () => {
+  const TICKETS = "https://billetto.dk/e/edition-billetter-1";
+  type QueueRow = Record<string, unknown>;
+
+  const listing = (url: string, title: string, venueName: string, start: string, over: Partial<RawCandidateEvent> = {}): RawCandidateEvent => ({
+    sourceId: "src-hvaderpaa",
+    sourceUrl: url,
+    stableSourceUrl: true,
+    sourceLinkUrl: url,
+    title,
+    description: "En aften med techno.",
+    relevanceText: "En aften med techno.",
+    artists: ["New Resident"],
+    lineupNamesAreStructured: true,
+    startDatetime: start,
+    endDatetime: null,
+    venueName,
+    officialEventUrl: null,
+    ticketUrl: null,
+    facebookUrl: null,
+    residentAdvisorUrl: null,
+    imageUrl: null,
+    priceFrom: null,
+    genreHint: "techno",
+    genreConfidenceHint: "medium",
+    ...over,
+  });
+
+  const edition = (id: string, title: string, venueId: string, start: string, over: Partial<EventWithVenue> = {}) =>
+    existingCultureBoxEvent({
+      id,
+      title,
+      artists: ["Old Resident"],
+      venueId,
+      startDatetime: start,
+      officialEventUrl: null,
+      ticketUrl: "https://billetto.dk/e/old-billetter-9",
+      canonicalSourceId: "src-hvaderpaa",
+      ...over,
+    });
+
+  const queueRow = (over: QueueRow): QueueRow => ({
+    id: "dq-old",
+    status: "pending",
+    sourceId: "src-hvaderpaa",
+    probableEnd: null,
+    probableResidentAdvisorUrl: null,
+    predictedGenre: "techno",
+    genreConfidence: "medium",
+    overriddenFields: [],
+    missingFields: [],
+    overallConfidence: "medium",
+    ...over,
+  });
+
+  async function sync(
+    now: string,
+    candidate: RawCandidateEvent,
+    state: { events?: EventWithVenue[]; links?: { eventId: string; sourceUrl: string; role?: string }[]; queue?: QueueRow[]; sourceId?: string },
+  ) {
+    const { VENUES } = await import("@/lib/data/venues");
+    const { sourceEventLinks } = await import("./schema");
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(now) });
+    vi.mocked(getVenues).mockResolvedValue(VENUES);
+    vi.mocked(getAllEventsAdmin).mockResolvedValueOnce(state.events ?? []);
+    vi.mocked(db.select).mockImplementation(
+      () =>
+        ({
+          from: (table: unknown) => ({
+            where: (cond: { val?: unknown }) =>
+              Object.assign(
+                Promise.resolve(
+                  table === sourceEventLinks
+                    ? (state.links ?? []).map((l) => ({ role: "official", ...l }))
+                    : table === discoveryQueue
+                      ? (state.queue ?? []).filter((r) => r.status === cond.val)
+                      : [],
+                ),
+                { limit: () => Promise.resolve([]) },
+              ),
+          }),
+        }) as unknown as ReturnType<typeof db.select>,
+    );
+    const sourceId = state.sourceId ?? "src-hvaderpaa";
+    const summary = await runSourceSync(sourceId, sourceId, { sourceId, fetchCandidates: () => Promise.resolve([candidate]) });
+    expect(summary.errors).toEqual([]);
+    return summary;
+  }
+  const queued = () => vi.mocked(insertDiscoveryItem).mock.calls.map(([item]) => item);
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const DAS = "v-den-anden-side";
+  const page = (id: number) => `https://hvaderpaa.dk/da/event/${id}/`;
+
+  it.each([
+    ["MIAW", page(27047), "Den Anden Side", DAS, "2026-10-17T21:59:00Z", "2027-01-08T22:59:00Z", "2026-12-23T06:55:00Z"],
+    ["Open Decks", page(16654), "Den Anden Side", DAS, "2026-10-09T21:59:00Z", "2026-11-27T22:59:00Z", "2026-11-20T06:55:00Z"],
+    ["Open Decks", page(16654), "Den Anden Side", DAS, "2026-11-27T22:59:00Z", "2026-12-26T22:59:00Z", "2026-12-20T06:55:00Z"],
+    ["Dirty Trancing X MODULE", page(16341), "MODULE", "v-module", "2026-10-16T21:59:00Z", "2027-01-09T22:59:00Z", "2026-12-23T06:55:00Z"],
+    ["Seaworld", page(19244), "Den Anden Side", DAS, "2026-09-12T21:59:00Z", "2026-11-14T22:59:00Z", "2026-10-24T21:16:00Z"],
+    ["BAGGEN BASS CLUB", page(24409), "Baggen", "v-baggen", "2026-09-18T21:00:00Z", "2026-10-30T22:00:00Z", "2026-10-29T06:33:00Z"],
+    ["BAGGEN BASS CLUB", page(24409), "Baggen", "v-baggen", "2026-10-30T22:00:00Z", "2026-11-21T22:00:00Z", "2026-11-20T06:55:00Z"],
+  ])("queues the new edition of %s (%s) and leaves the held one alone", async (title, url, venueName, venueId, oldStart, newStart, now) => {
+    for (const overriddenFields of [["startDatetime", "endDatetime"], []]) {
+      vi.clearAllMocks();
+      const summary = await sync(now, listing(url, title, venueName, newStart), {
+        events: [edition("e-old", title, venueId, oldStart, { overriddenFields })],
+        links: [{ eventId: "e-old", sourceUrl: url }],
+      });
+      expect(summary).toMatchObject({ queuedForReview: 1, updated: 0, created: 0, unpublished: 0 });
+      expect(queued()[0].probableTitle.toLowerCase()).toBe(title.toLowerCase());
+      expect(queued()[0]).toMatchObject({ sourceUrl: url, probableStart: new Date(newStart), suspectedDuplicateOfEventId: null });
+      expect(applySourceSyncPatch).not.toHaveBeenCalled();
+      expect(applySyncHoldUnpublish).not.toHaveBeenCalled();
+    }
+  });
+
+  const MIAW = page(27047);
+  const OLD = edition("e-9b8ebf91", "MIAW", DAS, "2026-10-17T21:59:00Z");
+  const OLD_LINK = { eventId: OLD.id, sourceUrl: MIAW };
+  const NOW = "2026-12-23T06:55:00Z";
+  const next = (over: Partial<RawCandidateEvent> = {}) => listing(MIAW, "Miaw", "Den Anden Side", "2027-01-08T22:59:00Z", over);
+
+  it("follows the existing publishing rules: a new edition with a Tickets link is published as its own event", async () => {
+    const summary = await sync(NOW, next({ ticketUrl: TICKETS }), { events: [OLD], links: [OLD_LINK] });
+    expect(summary).toMatchObject({ created: 1, updated: 0 });
+    expect(vi.mocked(createEvent).mock.calls[0][0]).toMatchObject({ provenanceUrl: MIAW, startDatetime: new Date("2027-01-08T22:59:00Z") });
+    expect(applySourceSyncPatch).not.toHaveBeenCalled();
+  });
+
+  it("does not attach the new edition to the held one through a link both carry", async () => {
+    await sync(NOW, next({ ticketUrl: TICKETS }), { events: [{ ...OLD, ticketUrl: TICKETS }], links: [OLD_LINK] });
+    expect(createEvent).toHaveBeenCalledTimes(1);
+    expect(applySourceSyncPatch).not.toHaveBeenCalled();
+  });
+
+  it("attaches to the event an admin already created for that night, then keeps following that one", async () => {
+    const { recordSourceLink } = await import("./writes");
+    const manual = edition("e-3da8b5a6", "MIAW", DAS, "2027-01-08T22:59:00Z", { artists: ["New Resident"], canonicalSourceId: null });
+    await sync(NOW, next(), { events: [OLD, manual], links: [OLD_LINK] });
+    expect(insertDiscoveryItem).not.toHaveBeenCalled();
+    expect(createEvent).not.toHaveBeenCalled();
+    expect(recordSourceLink).toHaveBeenCalledWith(manual.id, "src-hvaderpaa", MIAW, "official");
+
+    for (const links of [[OLD_LINK, { eventId: manual.id, sourceUrl: MIAW }], [{ eventId: manual.id, sourceUrl: MIAW }, OLD_LINK]]) {
+      vi.clearAllMocks();
+      const summary = await sync(NOW, next({ title: "MIAW 2027" }), { events: [OLD, manual], links });
+      expect(summary).toMatchObject({ updated: 1, queuedForReview: 0, created: 0 });
+      expect(vi.mocked(applySourceSyncPatch).mock.calls.map(([id]) => id)).toEqual([manual.id]);
+    }
+  });
+
+  describe("when the previous edition is not held yet", () => {
+    const upcoming = (over: Partial<EventWithVenue> = {}) => edition("e-jan", "MIAW", DAS, "2027-01-08T22:59:00Z", over);
+    const link = { eventId: "e-jan", sourceUrl: MIAW };
+    const march = (over: Partial<RawCandidateEvent> = {}) => listing(MIAW, "MIAW", "Den Anden Side", "2027-03-05T22:59:00Z", { ticketUrl: TICKETS, ...over });
+
+    it("treats a separate Resident Advisor event as a new edition", async () => {
+      const summary = await sync(NOW, march({ residentAdvisorUrl: "https://ra.co/events/2" }), {
+        events: [upcoming({ residentAdvisorUrl: "https://ra.co/events/1" })],
+        links: [link],
+      });
+      expect(summary).toMatchObject({ created: 1, updated: 0 });
+      expect(applySourceSyncPatch).not.toHaveBeenCalled();
+    });
+
+    it("moves the event when it is the same Resident Advisor event, keeping a locked start locked", async () => {
+      const summary = await sync(NOW, march({ residentAdvisorUrl: "https://ra.co/events/1" }), {
+        events: [upcoming({ residentAdvisorUrl: "https://ra.co/events/1" })],
+        links: [link],
+      });
+      expect(summary).toMatchObject({ created: 0, updated: 1, queuedForReview: 0 });
+      // Locked fields are stripped from this patch in applySourceSyncPatch, as before.
+      expect(applySourceSyncPatch).toHaveBeenCalledWith("e-jan", "src-hvaderpaa", expect.objectContaining({ startDatetime: new Date("2027-03-05T22:59:00Z"), dateChanged: true }));
+    });
+
+    it("gives a postponed event its new date", async () => {
+      await sync(NOW, march(), { events: [upcoming({ postponed: true })], links: [link] });
+      expect(applySourceSyncPatch).toHaveBeenCalledWith("e-jan", "src-hvaderpaa", expect.objectContaining({ dateChanged: true, postponed: false }));
+    });
+
+    it("sends an unexplained date to review with the known event as suspected duplicate, never published or patched", async () => {
+      const summary = await sync(NOW, march(), { events: [upcoming()], links: [link] });
+      expect(summary).toMatchObject({ created: 0, updated: 0, queuedForReview: 1 });
+      expect(queued()[0]).toMatchObject({ suspectedDuplicateOfEventId: "e-jan", probableStart: new Date("2027-03-05T22:59:00Z") });
+      expect(applySourceSyncPatch).not.toHaveBeenCalled();
+    });
+
+    it("sends one night's difference with the same title to review", async () => {
+      const summary = await sync(NOW, march({ startDatetime: "2027-01-09T22:59:00Z" }), { events: [upcoming()], links: [link] });
+      expect(summary).toMatchObject({ created: 0, updated: 0, queuedForReview: 1 });
+      expect(queued()[0]).toMatchObject({ suspectedDuplicateOfEventId: "e-jan" });
+      expect(applySourceSyncPatch).not.toHaveBeenCalled();
+    });
+
+    it("does not ask again once an admin merged that night into the event", async () => {
+      const summary = await sync(NOW, march(), {
+        events: [upcoming()],
+        links: [link],
+        queue: [queueRow({ status: "merged", sourceUrl: MIAW, probableTitle: "MIAW", probableStart: new Date("2027-03-05T22:59:00Z"), suspectedDuplicateOfEventId: "e-jan" })],
+      });
+      expect(summary).toMatchObject({ updated: 1, queuedForReview: 0 });
+    });
+  });
+
+  it("never changes the date of a held event, even for the same Resident Advisor event one night later or after a merge", async () => {
+    const heldEvent = { ...OLD, residentAdvisorUrl: "https://ra.co/events/1", overriddenFields: [] };
+    const later = next({ startDatetime: "2026-10-18T21:59:00Z", residentAdvisorUrl: "https://ra.co/events/1", ticketUrl: TICKETS });
+    const summary = await sync("2026-10-18T12:00:00Z", later, { events: [heldEvent], links: [OLD_LINK] });
+    expect(summary).toMatchObject({ created: 0, updated: 0, queuedForReview: 1 });
+    expect(queued()[0]).toMatchObject({ suspectedDuplicateOfEventId: OLD.id });
+    expect(applySourceSyncPatch).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    const merged = queueRow({ status: "merged", sourceUrl: MIAW, probableTitle: "MIAW", probableStart: new Date("2026-10-18T21:59:00Z"), suspectedDuplicateOfEventId: OLD.id });
+    const after = await sync("2026-10-18T12:00:00Z", later, { events: [heldEvent], links: [OLD_LINK], queue: [merged] });
+    expect(after).toMatchObject({ created: 0, updated: 0, queuedForReview: 0 });
+    expect(applySourceSyncPatch).not.toHaveBeenCalled();
+  });
+
+  it("an ignored edition stays ignored but does not block the next one", async () => {
+    const ignored = (start: string) => queueRow({ status: "ignored", sourceUrl: MIAW, probableTitle: "MIAW", probableStart: new Date(start) });
+    await sync(NOW, next(), { queue: [ignored("2027-01-08T22:30:00Z")] });
+    expect(insertDiscoveryItem).not.toHaveBeenCalled();
+    await sync(NOW, next(), { queue: [ignored("2026-10-17T21:59:00Z")] });
+    expect(insertDiscoveryItem).toHaveBeenCalledTimes(1);
+
+    // Ignored on both occasions: neither comes back.
+    vi.clearAllMocks();
+    await sync(NOW, next({ ticketUrl: TICKETS }), { queue: [ignored("2026-10-17T21:59:00Z"), ignored("2027-01-08T22:59:00Z")] });
+    expect(insertDiscoveryItem).not.toHaveBeenCalled();
+    expect(createEvent).not.toHaveBeenCalled();
+  });
+
+  it("a pending edition is refreshed, never duplicated, and an older pending one is left as it is", async () => {
+    const { resolveDiscoveryItemAsPublished } = await import("./writes");
+    const old = queueRow({ id: "dq-oct", sourceUrl: MIAW, probableTitle: "MIAW", probableStart: new Date("2026-10-17T21:59:00Z") });
+    const current = queueRow({ id: "dq-jan", sourceUrl: MIAW, probableTitle: "MIAW", probableStart: new Date("2027-01-08T22:59:00Z") });
+    await sync(NOW, next(), { queue: [old] });
+    expect(insertDiscoveryItem).toHaveBeenCalledTimes(1);
+    expect(applyDiscoveryClassificationUpdate).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    await sync(NOW, next(), { queue: [current, old] });
+    expect(insertDiscoveryItem).not.toHaveBeenCalled();
+    expect(vi.mocked(applyDiscoveryClassificationUpdate).mock.calls.map(([id]) => id)).toEqual(["dq-jan"]);
+
+    vi.clearAllMocks();
+    await sync(NOW, next({ ticketUrl: TICKETS }), { queue: [current, old] });
+    expect(vi.mocked(resolveDiscoveryItemAsPublished).mock.calls).toEqual([["dq-jan"]]);
+  });
+
+  it("changes nothing for other sources: their URL is still the event's identity", async () => {
+    const url = "https://culture-box.com/event/some-other-night";
+    const summary = await sync(
+      NOW,
+      { ...next(), sourceId: "src-culture-box", sourceUrl: url, stableSourceUrl: false, sourceLinkUrl: undefined, officialEventUrl: url, venueName: "Culture Box" },
+      { sourceId: "src-culture-box", events: [existingCultureBoxEvent()], links: [{ eventId: "e-already-known", sourceUrl: url }] },
+    );
+    expect(summary).toMatchObject({ updated: 1, created: 0, queuedForReview: 0 });
+    expect(applySourceSyncPatch).toHaveBeenCalledWith("e-already-known", "src-culture-box", expect.objectContaining({ dateChanged: true }));
+  });
+});
