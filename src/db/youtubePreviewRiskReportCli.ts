@@ -103,6 +103,8 @@ export function printReport(report: RiskReport): void {
     for (const h of change.hidden) console.log(`  - ${h.artist}: ${h.videoId} "${h.videoTitle ?? ""}" (${h.channelTitle ?? "?"}) — ${h.events.join(", ")}`);
     console.log(`\nStored candidates today's rules accept, not confirmed with YouTube (${change.toConfirm.length} artists):`);
     for (const t of change.toConfirm) console.log(`  - ${t.artist} — ${t.events.join(", ")}: ${t.candidates.map((c) => `${c.videoId} "${c.title}" (${c.channelTitle})`).join(" ;; ")}`);
+    console.log(`\nOther stored candidates beside the current match (${change.alternatives.length} artists):`);
+    for (const a of change.alternatives) console.log(`  - ${a.artist} [${a.shown}] — ${a.events.join(", ")}: ${a.candidates.map((c) => `${c.videoId} "${c.title}" (${c.channelTitle})`).join(" ;; ")}`);
     console.log(`\nMatches on a channel with an approved name but another id (${change.unapprovedChannelId.length}):`);
     for (const u of change.unapprovedChannelId) console.log(`  - ${u.artist}: ${u.channelTitle} ${u.channelId}`);
   }

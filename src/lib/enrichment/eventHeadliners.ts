@@ -2,11 +2,10 @@ import { classifyArtistName } from "./artistNameClassification";
 import { cleanArtistDisplayName, normalizeArtistName } from "./genreEnrichment";
 
 /**
- * REPORT-ONLY headliner inference for one event (YouTube preview headliner
- * priority, owner decisions 2026-10-16/17). Nothing in production calls this:
- * src/db/youtubePreviewRiskReport.ts uses it to show, read-only, which
- * artist each upcoming event is really about and whether the video shown
- * today belongs to that artist.
+ * Headliner inference for one event (YouTube preview headliner priority,
+ * owner decisions 2026-10-16/17 and 2026-12-28). Used by the event page's
+ * video choice and the daily search order (eventVideoChoice.ts), and by the
+ * read-only report (src/db/youtubePreviewRiskReport.ts).
  *
  * Evidence rules (owner decision 2026-10-16):
  * - STRONG (can make a headliner "documented"): the event title naming the
@@ -25,6 +24,16 @@ import { cleanArtistDisplayName, normalizeArtistName } from "./genreEnrichment";
  * - asset: poster_filename — the venue's marketing material.
  * - prose: description_first_mention — the venue's own free text, with the
  *   adapter-generated room blocks ("Black Box\nA, B, C") removed first.
+ *
+ * ABOUT weighs heavily (owner decisions 2026-12-28/29):
+ * - a headline statement in the venue's text decides alone, over the title;
+ * - a title that names two or more artists gives way when the venue's text
+ *   and the lineup both start with one and the same other artist (a title
+ *   listing only the second room, "Black Box: MULTINOTES · Red Box: A + B");
+ * - when several artists are otherwise equally supported, the one the text
+ *   mentions first is it;
+ * - being mentioned, however often, is never proof: without support from
+ *   another group the event has no headliner (owner decision 2026-12-29).
  * Venue prose written in lineup order is a known residual dependency
  * between "prose" and "order"; the report measures how often they agree.
  */
@@ -335,16 +344,20 @@ export function identifyHeadliners(input: EventHeadlinerInput): HeadlinerResult 
   }
   const candidates = performers.map((a) => byArtist.get(a)).filter((c): c is HeadlinerCandidate => !!c);
 
-  const strong = candidates.filter((c) => c.hasStrongSignal).map((c) => c.artist);
+  const has = (artist: string, type: SignalType) => signals.some((s) => s.type === type && s.artist === artist);
+  const stated = candidates.filter((c) => has(c.artist, "description_headline_cue")).map((c) => c.artist);
+  let strong = stated.length > 0 ? stated : candidates.filter((c) => c.hasStrongSignal).map((c) => c.artist);
+  if (stated.length === 0 && namedInTitle.length >= 2 && proseFirstMention && !strong.includes(proseFirstMention) && has(proseFirstMention, "lineup_first")) strong = [];
   if (strong.length > 0) {
     if (strong.length > 1) flags.add("equal_headliners");
     return { headliners: strong, confidence: "documented", signals, candidates, flags: [...flags], proseFirstMention };
   }
   const supported = candidates.filter((c) => c.independentGroups.length >= 2);
-  if (supported.length === 1) {
-    return { headliners: [supported[0].artist], confidence: "supported_prioritized", signals, candidates, flags: [...flags], proseFirstMention };
-  }
   if (supported.length > 1) flags.add("conflicting_support");
+  const chosen = supported.length > 1 ? supported.find((c) => c.artist === proseFirstMention) : supported[0];
+  if (chosen) {
+    return { headliners: [chosen.artist], confidence: "supported_prioritized", signals, candidates, flags: [...flags], proseFirstMention };
+  }
   const weak = candidates.filter((c) => c.independentGroups.length >= 1);
   return {
     headliners: [],

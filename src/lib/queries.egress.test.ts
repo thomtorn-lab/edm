@@ -174,8 +174,9 @@ describe("YouTube preview cache render-time reads select only the fields they us
 
     expect(result).toEqual({ artistName: "Eric Prydz", videoId: "v1", videoTitle: "Eric Prydz Set", channelTitle: "Eric Prydz" });
     const [query] = previewQueries();
+    // match_rule: a hand-pinned video is recognised by it (PR 2B).
     expect(selectedColumns(query.text).sort()).toEqual(
-      ["artist_name_normalized", "channel_title", "manual_block", "rejected_videos", "status", "video_id", "video_title"].sort(),
+      ["artist_name_normalized", "channel_title", "manual_block", "match_rule", "rejected_videos", "status", "video_id", "video_title"].sort(),
     );
   });
 

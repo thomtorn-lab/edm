@@ -18,6 +18,7 @@ import { GENRE_LOCK_FIELDS, expandGenreLockGroup, genreEditError, genreFieldsFro
 import type { PublishDecision } from "../lib/classification";
 import type { HoldReason } from "../lib/adapters/pipeline";
 import { classifyAdminQueueRow } from "../lib/adminQueue";
+import { announcedFormat } from "@/lib/enrichment/eventVideoChoice";
 import { enrichArtistYoutubePreviews } from "./youtubePreview";
 import { after } from "next/server";
 
@@ -766,7 +767,7 @@ export async function createEvent(input: NewEventInput, createdBy: string) {
   // the same guarantee — only after() gets the second one. See deferOrRun's
   // own doc comment for the full after()/non-request-caller reasoning.
   await deferOrRun(() =>
-    enrichArtistYoutubePreviews(input.artists).catch((err) => {
+    enrichArtistYoutubePreviews(input.artists, (name) => announcedFormat(name, { title: input.title, description: input.description ?? null, artists: input.artists })).catch((err) => {
       console.error(`[youtube-preview] cache warm-up failed for event ${input.id}: ${err instanceof Error ? err.message : String(err)}`);
     }),
   );

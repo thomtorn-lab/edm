@@ -170,10 +170,10 @@ describe("judging a stored search again", () => {
     expect(next!.evidence).toMatchObject({ rulesVersion: RULES_VERSION, verifiedCategoryId: "10" });
   });
 
-  it("picks the newest, but a primary-search candidate still beats a fallback one", async () => {
+  it("picks the latest performance, whichever of the two searches found it (PR 2B)", async () => {
     const yt = youtube(ok("kiosk", KIOSK.title, "Kiosk Radio", { publishedAt: "2026-12-19T00:00:00Z" }), ok("lot", LOT.title, "The Lot Radio"));
     expect((await rematchFromStoredSearch(entry(attempt([LOT, KIOSK])), yt, NOW))?.videoId).toBe("kiosk");
-    expect((await rematchFromStoredSearch(entry(attempt([LOT]), {}, attempt([KIOSK])), yt, NOW))?.videoId).toBe("lot");
+    expect((await rematchFromStoredSearch(entry(attempt([LOT]), {}, attempt([KIOSK])), yt, NOW))?.videoId).toBe("kiosk");
   });
 
   it.each<[string, Partial<YoutubeVideoDetails>]>([
@@ -217,5 +217,5 @@ it("a new search records the rules it was judged by", async () => {
   const search = vi.fn(async (): Promise<YoutubeSearchItem[]> => []);
   const r = await matchArtistYoutubePreview("A b2b B", { searchVideos: search, getVideoDetails: async () => [] });
   expect(r).toMatchObject({ status: "abstain", artistNameNormalized: "a b2b b", evidence: { rulesVersion: RULES_VERSION } });
-  expect(search.mock.calls.map((c) => (c as unknown[])[0])).toEqual(["A b2b B dj set", "A b2b B live"]);
+  expect(search.mock.calls.map((c) => (c as unknown[])[0])).toEqual(["A b2b B dj set"]); // its artists are searched next, not the pair again
 });
