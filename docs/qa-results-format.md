@@ -77,8 +77,8 @@ Some events, typically festivals, are listed before the times, location, lineup 
 "Time TBA" (stored as 06:00 on the first day to 23:59 on the last, finding `times_tba`), lineup "TBA" (finding
 `lineup_placeholder`), a "Secret Location" venue without an address, or the genre Electronic / Other.
 
-- These placeholders are not errors while the official source has not announced the detail. Never report the stored
-  06:00-23:59 as the event's opening hours.
+- These placeholders are not errors while the official source has not announced the detail: the result is `completed`
+  with no `issues`, also on every recheck. Never report the stored 06:00-23:59 as the event's opening hours.
 - Set `next_check_at` on both the `source_facts` and the `music_genre` result, so the event is checked again: about
   monthly, and weekly in the last two months before it starts.
 - Report an `issue` as soon as the official source publishes a time, location, artist or genre the event lacks, with the source URL.
