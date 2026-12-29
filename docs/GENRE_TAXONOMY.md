@@ -76,7 +76,8 @@ Overgenrer udledes altid af hierarkiet (`withDerivedParents`). En udledt overgen
 **Festivals** (`src/lib/data/festivals.ts`, besluttet 2026-12-29):
 - Højst to direkte genretags pr. festival, fra samme taksonomi som events.
 - En festival, der står på både Events og Festivals, har identiske tags i samme rækkefølge begge steder.
-- Ældre festivaler med flere end to tags ændres kun efter godkendelse.
+- Electronic / Other kun alene, som fallback.
+- Klassifikationen bygger på festivalens konkrete musikalske profil. Mainstage-EDM sidestilles ikke generelt med House.
 
 **Lagring og lås** (2026-11-02, `genreFieldsFromTags`, `resolveAdminGenreTags`, `GENRE_LOCK_FIELDS`):
 - `subgenres` er den autoritative genreværdi. `primaryGenre` er altid `subgenres[0]` og skrives kun via `genreFieldsFromTags` (admin, sync, Discovery Queue, admin-indsæt). Et event har altid mindst én genre.
