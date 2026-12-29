@@ -8,6 +8,7 @@ import { isDiscoveryRowCurrent, classifyVenueBlock } from "@/lib/sync";
 import { buildApiKeypairHeader } from "@/lib/adapters/billettoAdapter";
 import { isPastEvent, getCopenhagenParts } from "@/lib/datetime";
 import { isTrustedElectronicSource } from "@/lib/data/sources";
+import { classifyEdition, isSameNight, matchEdition, sourceReusesEventUrls } from "@/lib/reusedSourceUrl";
 import { runIngestionPipeline } from "@/lib/adapters/pipeline";
 import { createKultunautAdapter, KULTUNAUT_SOURCE_ID } from "@/lib/adapters/kultunautAdapter";
 import { createAliceAdapter, ALICE_SOURCE_ID } from "@/lib/adapters/aliceAdapter";
@@ -19,7 +20,7 @@ import { createPoolenAdapter, POOLEN_SOURCE_ID } from "@/lib/adapters/poolenAdap
 import { createPumpehusetAdapter, PUMPEHUSET_SOURCE_ID } from "@/lib/adapters/pumpehusetAdapter";
 import { createHvaderpaaAdapter, HVADERPAA_SOURCE_ID } from "@/lib/adapters/hvaderpaaAdapter";
 import { createPylonenAdapter, PYLONEN_SOURCE_ID } from "@/lib/adapters/pylonenAdapter";
-import type { SourceAdapter } from "@/lib/adapters/types";
+import type { RawCandidateEvent, SourceAdapter } from "@/lib/adapters/types";
 import type { Source, Venue } from "@/lib/types";
 import type { GenreSlug } from "@/lib/taxonomy";
 import type { PublishDecision } from "@/lib/classification";
@@ -486,6 +487,63 @@ const DRY_RUN_ADAPTERS: Record<string, () => SourceAdapter> = {
  * proven safe against current live data BEFORE it's registered/merged at
  * all (so no Preview deployment carrying the new adapter can exist yet).
  */
+/**
+ * READ-ONLY: what a sync would make of every candidate whose URL is already
+ * known with another date, using the same matchEdition the sync uses
+ * (src/lib/reusedSourceUrl.ts).
+ */
+async function reportReusedUrls(client: Client, sourceId: string, candidates: RawCandidateEvent[]) {
+  const now = new Date();
+  const iso = (value: unknown) => (value ? new Date(value as string).toISOString() : null);
+  const linked = await client.query(
+    `SELECT l.source_url, e.id, e.title, e.start_datetime, e.end_datetime, e.resident_advisor_url, e.postponed
+     FROM source_event_links l JOIN events e ON e.id = l.event_id WHERE l.source_id = $1`,
+    [sourceId],
+  );
+  const queued = await client.query(
+    `SELECT source_url, id, status, probable_title AS title, probable_start AS start_datetime,
+            probable_end AS end_datetime, probable_resident_advisor_url AS resident_advisor_url
+     FROM discovery_queue WHERE source_url = ANY($1) AND status IN ('pending', 'ignored')`,
+    [candidates.map((c) => c.sourceUrl)],
+  );
+  const toEdition = (r: Record<string, unknown>) => ({
+    title: r.title as string,
+    startDatetime: iso(r.start_datetime),
+    endDatetime: iso(r.end_datetime),
+    residentAdvisorUrl: r.resident_advisor_url as string | null,
+    postponed: r.postponed === true,
+  });
+  const report = candidates.flatMap((raw) => {
+    const url = raw.sourceLinkUrl ?? raw.sourceUrl;
+    const describe = (r: Record<string, unknown>) => ({
+      id: r.id,
+      status: r.status,
+      title: r.title,
+      start: iso(r.start_datetime),
+      verdict: classifyEdition(raw, toEdition(r), now),
+    });
+    const events = linked.rows.filter((r) => r.source_url === url);
+    const rows = queued.rows.filter((r) => r.source_url === raw.sourceUrl);
+    const match = matchEdition(raw, events, toEdition, now);
+    const known = [...events, ...rows];
+    if (known.every((r) => isSameNight(iso(r.start_datetime), raw.startDatetime))) return [];
+    return [
+      {
+        title: raw.title,
+        sourceUrl: url,
+        start: raw.startDatetime,
+        residentAdvisorUrl: raw.residentAdvisorUrl,
+        linkedMatch: match.same?.id ?? null,
+        uncertainEditionOf: match.uncertain?.id ?? null,
+        linkedEvents: events.map(describe),
+        queueRows: rows.map(describe),
+      },
+    ];
+  });
+  section(`Reused URLs — candidates whose URL is known with another date (${report.length})`);
+  console.log(JSON.stringify(report, null, 2));
+}
+
 async function modeAdapterDryRun(client: Client, args: Record<string, string | boolean>) {
   const sourceId = requireSource(args);
   const createAdapter = DRY_RUN_ADAPTERS[sourceId];
@@ -605,6 +663,8 @@ async function modeAdapterDryRun(client: Client, args: Record<string, string | b
       });
     }
   }
+
+  if (sourceReusesEventUrls(sourceId)) await reportReusedUrls(client, sourceId, candidates);
 
   // Source-driven cancellation safety live audit (2026-09-07, Section 14):
   // cancelledHint/soldOutHint are already fetched onto every raw candidate

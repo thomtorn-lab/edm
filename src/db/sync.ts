@@ -39,6 +39,7 @@ import {
   summarizeWriteErrors,
   type SyncTargetEvent,
 } from "@/lib/sync";
+import { flagUncertainEdition, isSameNight, matchEdition, sourceReusesEventUrls, type KnownEdition } from "@/lib/reusedSourceUrl";
 import { enrichEventGenre } from "./enrichment";
 import { reconcileSourceSoundcloudLinks } from "./soundcloudLinks";
 import { inlineSoundcloudEvidenceForSync, inlineReportsForSync, type InlineObservation } from "@/lib/soundcloudEvidence/syncLinks";
@@ -70,6 +71,18 @@ export interface SyncSummary {
    *  negative-relevance evidence — see decidePublishedEventSyncAction. */
   unpublished: number;
   errors: string[];
+}
+
+type DiscoveryRow = typeof discoveryQueue.$inferSelect;
+
+/** A Discovery Queue row as an edition its URL has already been seen with (src/lib/reusedSourceUrl.ts). */
+function queuedEdition(row: DiscoveryRow): KnownEdition {
+  return {
+    title: row.probableTitle,
+    startDatetime: row.probableStart?.toISOString() ?? null,
+    endDatetime: row.probableEnd?.toISOString() ?? null,
+    residentAdvisorUrl: row.probableResidentAdvisorUrl,
+  };
 }
 
 const ZERO_EVENTS_MESSAGE =
@@ -197,7 +210,12 @@ async function runSourceSyncLocked(
   const incompleteFetchMessage = fetchComplete ? null : describeIncompleteFetch(adapter.lastFetchProblems?.() ?? []);
   const seenAt = new Date();
 
-  const [venues, existingEventRows, links, pendingDiscovery, ignoredDiscovery] = await Promise.all([
+  // HvadErPå reuses one URL for every edition of a recurring event — see
+  // src/lib/reusedSourceUrl.ts. Everything keyed by URL below is then also
+  // compared by edition; every other source is unaffected.
+  const reusesUrls = sourceReusesEventUrls(sourceId);
+
+  const [venues, existingEventRows, links, pendingDiscovery, ignoredDiscovery, mergedDiscovery] = await Promise.all([
     getVenues(),
     getAllEventsAdmin(),
     db.select().from(sourceEventLinks).where(eq(sourceEventLinks.sourceId, sourceId)),
@@ -208,6 +226,7 @@ async function runSourceSyncLocked(
     // so every existing pendingByUrl/findPendingRowToResolve call site below
     // is completely untouched — this is a new, additive check only.
     db.select().from(discoveryQueue).where(eq(discoveryQueue.status, "ignored")),
+    reusesUrls ? db.select().from(discoveryQueue).where(eq(discoveryQueue.status, "merged")) : [],
   ]);
   // Static, code-level declaration (src/lib/data/sources.ts) — a
   // product-routing property, not a DB read (see isTrustedElectronicSource's
@@ -243,8 +262,8 @@ async function runSourceSyncLocked(
   // Only this source's own pending rows are ever refreshed/resolved here —
   // see indexPendingRowsForSource's doc comment (cross-source queue
   // collision fix, 2026-10-10).
-  const { ownPendingByUrl: pendingByUrl, otherOwnerPendingUrls } = indexPendingRowsForSource(pendingDiscovery, sourceId);
-  const ignoredByUrl = new Set(ignoredDiscovery.map((d) => d.sourceUrl));
+  const allPendingRows = indexPendingRowsForSource(pendingDiscovery, sourceId);
+  const allIgnoredUrls = new Set(ignoredDiscovery.map((d) => d.sourceUrl));
   const existingForDedup: ExistingEventForDedup[] = existingEventRows.map((e) => ({
     id: e.id,
     title: e.title,
@@ -284,7 +303,43 @@ async function runSourceSyncLocked(
 
   for (const raw of candidates) {
     try {
-      let result = runIngestionPipeline(raw, { venues, existingEvents: existingForDedup, trustedElectronicSource });
+      // The URL this source's own source_event_links row holds — the
+      // official URL by default, or the source's own page for a source that
+      // may never be the Official Event URL (HvadErPå, see
+      // RawCandidateEvent.sourceLinkUrl / src/lib/officialUrlPolicy.ts).
+      const sourceLinkUrl = raw.sourceLinkUrl ?? raw.officialEventUrl;
+      let linkedEventId = sourceLinkUrl ? (linkedByUrl.get(sourceLinkUrl) ?? null) : null;
+      let uncertainEditionOf: (typeof existingEventRows)[number] | null = null;
+      let dedupEvents = existingForDedup;
+      if (reusesUrls && sourceLinkUrl) {
+        const linkedEvents = [...new Set(links.filter((l) => l.sourceUrl === sourceLinkUrl).map((l) => l.eventId))]
+          .map((id) => existingById.get(id))
+          .filter((e) => e !== undefined);
+        const edition = matchEdition(raw, linkedEvents, (e) => e, seenAt);
+        // An admin who merged this very night into an event has already
+        // answered the question, whatever date that event still carries.
+        const mergedRow = edition.same
+          ? null
+          : mergedDiscovery.find(
+              (row) => row.sourceUrl === sourceLinkUrl && isSameNight(row.probableStart, raw.startDatetime),
+            );
+        linkedEventId = edition.same?.id ?? mergedRow?.suspectedDuplicateOfEventId ?? null;
+        if (!linkedEventId) {
+          uncertainEditionOf = edition.uncertain;
+          // The moved-event check would otherwise attach the candidate to an
+          // earlier edition again when both carry the same generic link.
+          const otherEditions = new Set(linkedEvents.map((e) => e.id));
+          dedupEvents = existingForDedup.filter((e) => !otherEditions.has(e.id));
+        }
+      }
+
+      let result = runIngestionPipeline(raw, { venues, existingEvents: dedupEvents, trustedElectronicSource });
+      if (uncertainEditionOf) {
+        result = flagUncertainEdition(result, {
+          id: uncertainEditionOf.id,
+          adminUnpublished: uncertainEditionOf.adminUnpublishReason != null,
+        });
+      }
 
       // Genre enrichment (Discogs; follow-up review — weak-evidence
       // enrichment). Runs when EITHER: (a) the deterministic classifier
@@ -339,12 +394,6 @@ async function runSourceSyncLocked(
         }
       }
 
-      // The URL this source's own source_event_links row holds — the
-      // official URL by default, or the source's own page for a source that
-      // may never be the Official Event URL (HvadErPå, see
-      // RawCandidateEvent.sourceLinkUrl / src/lib/officialUrlPolicy.ts).
-      const sourceLinkUrl = raw.sourceLinkUrl ?? raw.officialEventUrl;
-      const linkedEventId = sourceLinkUrl ? (linkedByUrl.get(sourceLinkUrl) ?? null) : null;
       const match = findSyncMatch(linkedEventId, result.duplicateOfEventId, result.duplicateConfidence);
       // Pylonen DQ identity stabilization, 2026-09-13: a source can declare
       // its own sourceUrl a stable per-candidate identity in its own right
@@ -358,6 +407,23 @@ async function runSourceSyncLocked(
       // reads raw.officialEventUrl directly) — matching against an
       // already-published event is untouched for every source.
       const dedupKey = raw.stableSourceUrl ? raw.sourceUrl : (raw.officialEventUrl ?? raw.sourceUrl);
+
+      // For a source that reuses URLs, only the rows for THIS edition count:
+      // an earlier edition that was ignored, or is still pending, never holds
+      // a later one back.
+      let pendingByUrl = allPendingRows.ownPendingByUrl;
+      let otherOwnerPendingUrls = allPendingRows.otherOwnerPendingUrls;
+      let ignoredByUrl = allIgnoredUrls;
+      if (reusesUrls) {
+        const sameEditionRow = (rows: DiscoveryRow[]) =>
+          matchEdition(raw, rows.filter((row) => row.sourceUrl === dedupKey), queuedEdition, seenAt).same;
+        const ownPending = sameEditionRow(pendingDiscovery.filter((row) => row.sourceId === sourceId));
+        pendingByUrl = new Map(ownPending ? [[dedupKey, ownPending]] : []);
+        otherOwnerPendingUrls = new Set(
+          sameEditionRow(pendingDiscovery.filter((row) => row.sourceId !== sourceId)) ? [dedupKey] : [],
+        );
+        ignoredByUrl = new Set(sameEditionRow(ignoredDiscovery) ? [dedupKey] : []);
+      }
 
       if (match) {
         const existing = existingById.get(match.eventId);
