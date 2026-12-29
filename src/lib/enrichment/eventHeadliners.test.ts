@@ -116,10 +116,14 @@ describe("identifyHeadliners — supporting signals are never proof on their own
     expect(identifyHeadliners(input({ title: "Absolute Bounce: DJ Achim", artists: ["Matriark", "DJ Achim"], description: "Matriark opens the night." })).headliners).toEqual(["DJ Achim"]);
   });
 
-  it("the artist ABOUT dwells on counts, but a passing first mention does not", () => {
+  it("being mentioned in ABOUT, however often, does not make a headliner", () => {
     const artists = ["Alpha Name", "Bravo Name", "Charlie Name"];
-    expect(identifyHeadliners(input({ artists, description: "Charlie Name is a force. Expect Charlie Name for three hours." })).headliners).toEqual(["Charlie Name"]);
-    expect(identifyHeadliners(input({ artists, description: "Charlie Name is a force." })).headliners).toEqual([]);
+    for (const description of ["Charlie Name is a force.", "Charlie Name is a force. Expect Charlie Name for three hours. Charlie Name is back."]) {
+      expect(identifyHeadliners(input({ artists, description }))).toMatchObject({ confidence: "supported_insufficient", headliners: [] });
+    }
+    // Our House NYE Party: one of the acts is the only one the text names.
+    const nye = "In the afternoon, we are proud to invite talented Public Records (NYC) resident Sinéad to bring her best 2026 picks to Our House. Sinéad plays from noon.";
+    expect(identifyHeadliners(input({ title: "Our House NYE Party", artists: ["Ts Kahuna b2b Jake Mckay", "Sinéad", "Soft Pxrn"], description: nye })).headliners).toEqual([]);
   });
 
   it("a strong signal for another name beats supporting signals", () => {
