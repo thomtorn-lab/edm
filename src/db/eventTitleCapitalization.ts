@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { and, eq } from "drizzle-orm";
+import { isPastEvent } from "../lib/datetime";
 import { normalizeEventTitle } from "../lib/eventTitle";
 import { db } from "./client";
 import { eventChangeLog, events } from "./schema";
 
 /**
- * One-time Production correction (2026-12-29): published events whose stored
+ * One-time Production correction (2026-12-29): published events that are not
+ * over yet (upcoming or in progress, the site's own isPastEvent) and whose stored
  * title is written only in capitals get the capitalization every new title
  * gets (src/lib/eventTitle.ts). Source sync corrects most of them by itself,
  * but never an event with a locked title or one its source no longer lists.
@@ -29,8 +31,9 @@ export interface TitleCorrection {
   locked: boolean;
 }
 
-export function planTitleCorrections(rows: { id: string; title: string; overriddenFields: string[] }[]): TitleCorrection[] {
-  return rows.flatMap(({ id, title, overriddenFields }) => {
+export function planTitleCorrections(rows: { id: string; title: string; overriddenFields: string[]; startDatetime: Date; endDatetime: Date | null }[], now: Date): TitleCorrection[] {
+  return rows.flatMap(({ id, title, overriddenFields, startDatetime, endDatetime }) => {
+    if (isPastEvent({ startDatetime: startDatetime.toISOString(), endDatetime: endDatetime?.toISOString() ?? null }, now)) return [];
     const to = normalizeEventTitle(title);
     if (to === title || to.toLowerCase() !== title.toLowerCase()) return [];
     return [{ id, from: title, to, locked: overriddenFields.includes("title") }];
@@ -70,12 +73,12 @@ async function main() {
   if (mode === "apply" && !args.includes(`--confirm=${CONFIRM}`)) throw new Error(`--mode=apply requires --confirm=${CONFIRM}`);
 
   const rows = await db
-    .select({ id: events.id, title: events.title, overriddenFields: events.overriddenFields })
+    .select({ id: events.id, title: events.title, overriddenFields: events.overriddenFields, startDatetime: events.startDatetime, endDatetime: events.endDatetime })
     .from(events)
     .where(eq(events.published, true));
-  const corrections = planTitleCorrections(rows);
+  const corrections = planTitleCorrections(rows, new Date());
 
-  console.log(`=== SUMMARY ===\n${corrections.length} of ${rows.length} published events to correct`);
+  console.log(`=== SUMMARY ===\n${corrections.length} upcoming or in-progress published events to correct`);
   for (const c of corrections) console.log(`${c.id}${c.locked ? " [title locked, lock kept]" : ""}: ${c.from} -> ${c.to}`);
   if (mode === "apply") console.log(`APPLIED: ${await applyTitleCorrections(corrections)} titles corrected.`);
   else console.log(`PLAN ONLY — no write was made. Re-run with --mode=apply --confirm=${CONFIRM} to apply.`);
