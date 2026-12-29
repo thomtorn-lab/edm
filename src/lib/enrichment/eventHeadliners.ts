@@ -25,15 +25,15 @@ import { cleanArtistDisplayName, normalizeArtistName } from "./genreEnrichment";
  * - prose: description_first_mention — the venue's own free text, with the
  *   adapter-generated room blocks ("Black Box\nA, B, C") removed first.
  *
- * ABOUT weighs most (owner decision 2026-12-28):
+ * ABOUT weighs heavily (owner decisions 2026-12-28/29):
  * - a headline statement in the venue's text decides alone, over the title;
  * - a title that names two or more artists gives way when the venue's text
  *   and the lineup both start with one and the same other artist (a title
  *   listing only the second room, "Black Box: MULTINOTES · Red Box: A + B");
  * - when several artists are otherwise equally supported, the one the text
  *   mentions first is it;
- * - without any of that, the artist the text dwells on counts: named first,
- *   in at least two sentences, and in more sentences than anyone else.
+ * - being mentioned, however often, is never proof: without support from
+ *   another group the event has no headliner (owner decision 2026-12-29).
  * Venue prose written in lineup order is a known residual dependency
  * between "prose" and "order"; the report measures how often they agree.
  */
@@ -42,7 +42,6 @@ export type SignalType =
   | "title_names_artist"
   | "only_performer"
   | "description_headline_cue"
-  | "description_focus"
   | "structured_source_field"
   | "lineup_first"
   | "main_room_first"
@@ -60,7 +59,6 @@ export const SIGNAL_GROUP: Record<SignalType, SignalGroup> = {
   main_room_first: "order",
   poster_filename: "asset",
   description_first_mention: "prose",
-  description_focus: "prose",
 };
 
 export interface HeadlinerSignal {
@@ -327,16 +325,6 @@ export function identifyHeadliners(input: EventHeadlinerInput): HeadlinerResult 
     if (proseFirstMention) add("description_first_mention", proseFirstMention, sentences(prose).find((s) => mentionIndex(s, proseFirstMention!) >= 0) ?? "");
   }
 
-  let proseFocus: string | null = null;
-  if (proseFirstMention) {
-    const inSentences = new Map(performers.map((a) => [a, sentences(prose).filter((s) => mentionIndex(s, a) >= 0).length]));
-    const own = inSentences.get(proseFirstMention)!;
-    if (own >= 2 && performers.every((a) => a === proseFirstMention || inSentences.get(a)! < own)) {
-      proseFocus = proseFirstMention;
-      add("description_focus", proseFocus, `named in ${own} sentences of the venue's text`);
-    }
-  }
-
   // B2B written in the venue's own text but stored as separate entries.
   for (let i = 0; i < performers.length; i++) {
     for (let j = 0; j < performers.length; j++) {
@@ -367,8 +355,8 @@ export function identifyHeadliners(input: EventHeadlinerInput): HeadlinerResult 
   const supported = candidates.filter((c) => c.independentGroups.length >= 2);
   if (supported.length > 1) flags.add("conflicting_support");
   const chosen = supported.length > 1 ? supported.find((c) => c.artist === proseFirstMention) : supported[0];
-  if (chosen || (supported.length === 0 && proseFocus)) {
-    return { headliners: [chosen?.artist ?? proseFocus!], confidence: "supported_prioritized", signals, candidates, flags: [...flags], proseFirstMention };
+  if (chosen) {
+    return { headliners: [chosen.artist], confidence: "supported_prioritized", signals, candidates, flags: [...flags], proseFirstMention };
   }
   const weak = candidates.filter((c) => c.independentGroups.length >= 1);
   return {
