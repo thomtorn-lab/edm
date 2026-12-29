@@ -73,6 +73,11 @@ Overgenrer udledes altid af hierarkiet (`withDerivedParents`). En udledt overgen
 - **Automatisk forslag til sekundær genre** (`suggestSecondaryGenre`, kun nye rækker i Discovery Queue): Når kildens verificerede genrefelt angiver præcis to forskellige genrer, og den ene er den primære, foreslås den anden, også når de er i samme genrefamilie. Nævnes den primære ikke selv, kræves det fortsat, at præcis én af de to er i dens familie. Tre eller flere genrer, lav sikkerhed eller fri tekst giver intet forslag. Et event, der publiceres automatisk uden om køen, får fortsat én genre.
 - Valideringen køres kun, når en gem-handling ændrer et genrefelt. Eksisterende admin-låste kombinationer bevares og blokerer ikke andre redigeringer.
 
+**Festivals** (`src/lib/data/festivals.ts`, besluttet 2026-12-29):
+- Højst to direkte genretags pr. festival, fra samme taksonomi som events.
+- En festival, der står på både Events og Festivals, har identiske tags i samme rækkefølge begge steder.
+- Ældre festivaler med flere end to tags ændres kun efter godkendelse.
+
 **Lagring og lås** (2026-11-02, `genreFieldsFromTags`, `resolveAdminGenreTags`, `GENRE_LOCK_FIELDS`):
 - `subgenres` er den autoritative genreværdi. `primaryGenre` er altid `subgenres[0]` og skrives kun via `genreFieldsFromTags` (admin, sync, Discovery Queue, admin-indsæt). Et event har altid mindst én genre.
 - Visning, filtrering, søgning, nyhedsbrev og admin-editor læser `subgenres` (`eventGenreTags`). En gemt `primaryGenre`, der afviger, ignoreres og repareres ikke stille af et urelateret gem.
