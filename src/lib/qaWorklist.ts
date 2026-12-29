@@ -22,6 +22,7 @@
  */
 import type { QaEvent, QaSnapshot } from "@/db/exportQaSnapshot";
 import { isDanishAboutText } from "./aboutContent";
+import { hasTimesTba } from "./datetime";
 import { assessDuplicate, normalizeUrl } from "./dedup";
 import { classifyArtistName } from "./enrichment/artistNameClassification";
 import { readsAsDanish } from "./languageDetection";
@@ -46,6 +47,7 @@ export type FindingCode =
   | "official_url_is_hvaderpaa"
   | "lineup_duplicate_artist"
   | "lineup_placeholder"
+  | "times_tba"
   | "no_about_text"
   | "no_official_url"
   | "official_equals_ticket"
@@ -71,6 +73,7 @@ const FINDING_WEIGHT: Record<FindingCode, number> = {
   lineup_duplicate_artist: 100,
   possible_duplicate_event: 60,
   lineup_placeholder: 15,
+  times_tba: 15,
   no_official_url: 15,
   official_equals_ticket: 15,
   about_hidden_as_danish: 15,
@@ -170,6 +173,9 @@ export function eventFindings(e: QaEvent): StructuralFinding[] {
   const placeholders = e.artists.filter((a) => /\b(tba|tbc|to be announced)\b/i.test(a) || classifyArtistName(a).verdict === "not_artist");
   if (placeholders.length > 0) {
     out.push({ code: "lineup_placeholder", kind: "observation", categories: ["source_facts"], detail: `not an artist name: ${placeholders.join(", ")}` });
+  }
+  if (hasTimesTba({ startDatetime: e.start_datetime, endDatetime: e.end_datetime })) {
+    out.push({ code: "times_tba", kind: "observation", categories: ["source_facts"], detail: "times not announced: the stored 06:00-23:59 is a placeholder and the site shows \"Time TBA\"" });
   }
   if (!e.description || !e.description.trim()) out.push({ code: "no_about_text", kind: "observation", categories: ["about_language"], detail: "no ABOUT text stored" });
   if (!e.links.official_event_url) out.push({ code: "no_official_url", kind: "observation", categories: ["links", "source_facts"], detail: "no Official Event URL stored" });

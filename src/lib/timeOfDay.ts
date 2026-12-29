@@ -3,6 +3,7 @@ import {
   compareDateKeys,
   copenhagenWallClockToUtc,
   getCopenhagenParts,
+  hasTimesTba,
   hasTrustworthyEndDatetime,
   isMultiDayEvent,
   type DateKey,
@@ -67,9 +68,11 @@ function periodInstants(key: DateKey, period: TimeOfDayPeriod): [number, number]
  * - Missing or invalid end time: matches only the period it starts in. The
  *   06:00-next-morning fallback (effectiveEndInstant) is deliberately NOT
  *   used here — it decides when an event expires, not when it happens.
+ * - Times not announced (hasTimesTba): matches no selected period.
  */
 export function matchesTimeOfDay(event: NightlifeEvent, selected: readonly TimeOfDayPeriod[]): boolean {
   if (selected.length === 0) return true;
+  if (hasTimesTba(event)) return false;
   const start = new Date(event.startDatetime);
 
   if (!hasTrustworthyEndDatetime(event)) {

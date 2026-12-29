@@ -1,4 +1,5 @@
 import { admissionStatus } from "./freeBefore";
+import { calendarDateRange, dateKeyToIso, hasTimesTba } from "./datetime";
 import type { EventWithVenue } from "./queries";
 
 /**
@@ -21,12 +22,17 @@ export function buildEventJsonLd(event: EventWithVenue, canonicalUrl: string) {
         }
       : undefined;
 
+  // Times not announced: dates only, which schema.org allows.
+  const dates = event.endDatetime && hasTimesTba(event)
+    ? calendarDateRange({ startDatetime: event.startDatetime, endDatetime: event.endDatetime })
+    : null;
+
   return {
     "@context": "https://schema.org",
     "@type": "MusicEvent",
     name: event.title,
-    startDate: event.startDatetime,
-    endDate: event.endDatetime ?? undefined,
+    startDate: dates ? dateKeyToIso(dates.first) : event.startDatetime,
+    endDate: dates ? dateKeyToIso(dates.last) : (event.endDatetime ?? undefined),
     // Mirrors StatusBadge's own public-status precedence (event
     // lifecycle/status handling, 2026-08-28): cancelled first, then
     // postponed, then a confirmed reschedule (dateChanged only — a bare
@@ -45,7 +51,7 @@ export function buildEventJsonLd(event: EventWithVenue, canonicalUrl: string) {
       name: event.venue.name,
       address: {
         "@type": "PostalAddress",
-        streetAddress: event.venue.address,
+        streetAddress: event.venue.address || undefined,
         addressLocality: event.venue.city,
         addressCountry: "DK",
       },

@@ -71,6 +71,21 @@ A title the source writes only in capitals is deliberately stored with a capital
 - Never report a difference from the source's title as an issue when only the capitalization differs and it follows this rule.
 - Different words, a misspelling or a missing part of the title is still an issue.
 
+### Details not announced yet (part of `source_facts`)
+
+Some events, typically festivals, are listed before the times, location, lineup or genre are published. The site then shows
+"Time TBA" (stored as 06:00 on the first day to 23:59 on the last, finding `times_tba`), lineup "TBA" (finding
+`lineup_placeholder`), a "Secret Location" venue without an address, or the genre Electronic / Other.
+
+- These placeholders are not errors while the official source has not announced the detail. Never report the stored
+  06:00-23:59 as the event's opening hours.
+- Set `next_check_at` on both the `source_facts` and the `music_genre` result, so the event is checked again: about
+  monthly, and weekly in the last two months before it starts.
+- Report an `issue` as soon as the official source publishes a time, location, artist or genre the event lacks, with the source URL.
+- A festival can also be listed on https://www.electroniccph.com/festivals, which is not in the snapshot. When its dates, location,
+  genre or official link change, say in the same issue that the festival guide needs the update too. Currently listed in both:
+  Bølgen (The Weekender), Distortion, Karrusel, O Days.
+
 ### Admission (part of `source_facts`)
 
 Compare `admission` with the ABOUT text and the official event or ticket page. `shown` is what the site displays and

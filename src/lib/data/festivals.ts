@@ -599,6 +599,20 @@ export const FESTIVALS: FestivalRecord[] = [
     // presents tickets as on sale (Early Days sold out, next release unannounced as of 2026-10-31).
     ticketUrl: "https://www.odaysfestival.dk/tickets",
   }),
+  // Location, lineup and times not announced as of 2026-12-29. The same
+  // festival is listed under Events (src/db/addBoelgenWeekender.ts) — update both.
+  mk({
+    name: "Bølgen - The Weekender",
+    slug: "boelgen-the-weekender",
+    country: "Denmark",
+    location: "Copenhagen",
+    typicalMonth: "June",
+    edition: confirmed("18–20 Jun 2027"),
+    genres: ["electronic-other"],
+    description: "Three-day open-air electronic music festival in Copenhagen, curated by Bølgen, featuring three stages and more than 40 Danish and international artists.",
+    officialUrl: "https://boelgen.com/the-festival",
+    ticketUrl: "https://boelgen.com/tickets/",
+  }),
 ];
 
 export function getFestivalBySlug(slug: string): FestivalRecord | undefined {

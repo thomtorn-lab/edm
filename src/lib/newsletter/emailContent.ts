@@ -1,5 +1,5 @@
 import type { EventWithVenue } from "../queries";
-import { formatRowDateLabel, formatTimeLabel } from "../format";
+import { formatRowDateLabel, formatStartTimeLabel } from "../format";
 import { displayGenres, newsletterGenreLabel, type GenreFilterValue, type GenreSlug } from "../taxonomy";
 import { EMAIL_SIGNATURE_COLUMN_HTML, EMAIL_SIGNATURE_HTML } from "../emailSignature";
 import { SITE_URL } from "../siteUrl";
@@ -54,7 +54,7 @@ export function buildNewsletterEmail(input: {
     event,
     url: `${SITE_URL}/events/${event.slug}`,
     dateLabel: formatRowDateLabel(event.startDatetime),
-    timeLabel: formatTimeLabel(event.startDatetime),
+    timeLabel: formatStartTimeLabel(event),
     genreLabel: displayGenres(event.subgenres as GenreSlug[]).map((g) => g.label).join(" · "),
     soldOutSuffix: event.soldOut ? " (Sold out)" : "",
   }));
