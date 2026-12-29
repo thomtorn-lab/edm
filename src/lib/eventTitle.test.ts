@@ -63,6 +63,12 @@ describe("normalizeEventTitle — titles only in capitals (2026-12-29)", () => {
     ["BICEP LIVE", "BICEP Live"],
     ["ANNA B2B KLENA", "ANNA B2B Klena"],
     ["ANNA LOGIC", "Anna Logic"],
+    ["DJ 2LATE, HDN, EL*VIRA, ULDΛLL", "DJ 2LATE, HDN, EL*VIRA, ULDΛLL"],
+    // No general exception for words without a vowel, with digits or with symbols
+    ["RHYTHM NGHT VS MR. SZG", "Rhythm Nght Vs Mr. Szg"],
+    ["FA999, VIVI909, HIGHL4ND3R", "Fa999, Vivi909, Highl4nd3r"],
+    ["F*CK MONDAYS VOL.2", "F*ck Mondays Vol.2"],
+    ["VI/TO (NEW DATE)", "Vi/To (New Date)"],
     // Our own room labels do not count as mixed case
     ["Black Box: TRANCEX", "Black Box: Trancex"],
     ["Black Box: MULTINOTES · Red Box: GALATIUS, TOTÉ", "Black Box: Multinotes · Red Box: Galatius, Toté"],

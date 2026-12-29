@@ -71,7 +71,7 @@ describe("sanitizeExtractedTitle", () => {
     const title =
       "Black Box: TAXMAN, DWONJI, BOBBY 6 KILLA, HDN, DJ BREAKFAST, MAXI MO, L.A.D.J · Red Box: FIA2THEFLOOR, AMITTET, TINKI, DELFF";
     expect(sanitizeExtractedTitle(title)).toBe(
-      "Black Box: Taxman, Dwonji, Bobby 6 Killa, HDN, DJ Breakfast, Maxi Mo, L.A.D.J · Red Box: FIA2THEFLOOR, Amittet, Tinki, Delff",
+      "Black Box: Taxman, Dwonji, Bobby 6 Killa, HDN, DJ Breakfast, Maxi Mo, L.A.D.J · Red Box: Fia2thefloor, Amittet, Tinki, Delff",
     );
   });
 
