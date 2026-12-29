@@ -62,6 +62,15 @@ Use `qa-snapshot.json` only when something is not in the worklist (e.g. the chan
 | `duplicates` | Whether the event duplicates another listing |
 | `about_language` | The event's ABOUT text (description) and its language |
 
+### Title capitalization (part of `source_facts`)
+
+A title the source writes only in capitals is deliberately stored with a capital first letter per word
+(`OUR HOUSE NYE PARTY` → `Our House NYE Party`). Abbreviations (NYE, DJ, B2B) and verified artist spellings
+(e.g. BICEP, KI/KI, avoN) are kept, and so are titles that already mix upper and lower case.
+
+- Never report a difference from the source's title as an issue when only the capitalization differs and it follows this rule.
+- Different words, a misspelling or a missing part of the title is still an issue.
+
 ### Admission (part of `source_facts`)
 
 Compare `admission` with the ABOUT text and the official event or ticket page. `shown` is what the site displays and

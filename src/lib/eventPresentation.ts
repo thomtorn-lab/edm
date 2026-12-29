@@ -1,4 +1,5 @@
 import { stripDenAndenSideRoomPrefix } from "./denAndenSideRooms";
+import { capitalizeAllCaps, spellingKey, VERIFIED_ARTIST_SPELLINGS } from "./eventTitle";
 
 /**
  * Presentation-only helpers for the event listing. Never touches the
@@ -152,50 +153,12 @@ export function shouldShowArtistPreview(title: string, artists: string[]): boole
   return true;
 }
 
-/**
- * Verified official spellings (2026-11-25), keyed in lower case. They win over
- * both the source data and the default casing below. Keep this list short and
- * add a name only once its spelling is confirmed.
- */
-const VERIFIED_ARTIST_SPELLINGS = new Map(
-  ["steamboi", "avoN", "LMN", "KI/KI", "BICEP", "ANNA", "SHERELLE", "BUNT."].map((name) => [verifiedKey(name), name]),
-);
-
-/** Lookup key for a verified spelling: lower case, a trailing full stop ignored ("BUNT" and "BUNT." both find "BUNT."). */
-function verifiedKey(name: string): string {
-  return name.toLocaleLowerCase().replace(/\.$/, "");
-}
-
-const VOWEL = /[AEIOUYÆØÅÄÖÜÉÈÊÁÀÍÓÚ]/u;
-
-/**
- * Default display casing for an artist name the source writes entirely in
- * capitals: each word gets a capital first letter ("KARDINAL BERTRAM" →
- * "Kardinal Bertram", "SILK!" → "Silk!"). A word is left as written when it
- * has no vowel (LMN, DJ, (DK)), is a single letter (P), or holds digits,
- * symbols or non-Latin letters (EL*VIRA, 2LATE, ULDΛLL) — those are usually
- * deliberate. A name that is not
- * all capitals (avoN, Ooops) is the source's own spelling and is kept.
- */
-function defaultArtistCase(name: string): string {
-  if (name !== name.toLocaleUpperCase() || !/\p{L}/u.test(name)) return name;
-  return name
-    .split(" ")
-    .map((word) =>
-      word
-        .split("-")
-        .map((part) => (/^[A-ZÆØÅÄÖÜÉÈÊÁÀÍÓÚÑÇ]{2,}[!?.']*$/u.test(part) && VOWEL.test(part) ? part[0] + part.slice(1).toLocaleLowerCase() : part))
-        .join("-"),
-    )
-    .join(" ");
-}
-
 /** The display spelling of one artist name: verified spelling, else the source's mixed-case spelling, else the default casing. */
 export function artistDisplaySpelling(name: string): string {
-  return VERIFIED_ARTIST_SPELLINGS.get(verifiedKey(name)) ?? defaultArtistCase(name);
+  return VERIFIED_ARTIST_SPELLINGS.get(spellingKey(name)) ?? capitalizeAllCaps(name);
 }
 
-/** Separators allowed between artist names in an artist-only title; b2b/b3b/vs/x are shown in lower case. */
+/** Separators allowed between artist names in an artist-only title. */
 const ARTIST_TITLE_SEPARATOR = /^(?:\s*(?:\/|,|&|\+|·|\||;)\s*|\s+(b\d?b|vs\.?|x)\s+)/i;
 
 /**
@@ -207,8 +170,9 @@ const ARTIST_TITLE_SEPARATOR = /^(?:\s*(?:\/|,|&|\+|·|\||;)\s*|\s+(b\d?b|vs\.?|
  * verified spelling first (steamboi, avoN, LMN, KI/KI, BICEP, ANNA,
  * SHERELLE, BUNT.), else
  * the source's own mixed-case spelling, else the default casing for an
- * all-capitals name ("KARDINAL BERTRAM" → "Kardinal Bertram"); b2b/vs/x in
- * lower case. Culture Box's room labels are already removed by
+ * all-capitals name ("KARDINAL BERTRAM" → "Kardinal Bertram"). Names the
+ * title writes in mixed case and the separators stay as the title has them,
+ * so the listing matches the event page (2026-12-29). Culture Box's room labels are already removed by
  * cleanEventTitle() before this runs. Any other text in the title (an event
  * name, a concept) returns the title unchanged. Display only; the stored
  * title is untouched.
@@ -216,7 +180,7 @@ const ARTIST_TITLE_SEPARATOR = /^(?:\s*(?:\/|,|&|\+|·|\||;)\s*|\s+(b\d?b|vs\.?|
 export function artistTitleDisplay(title: string, artists: string[]): string {
   const names = new Map<string, string>();
   for (const entry of artists) {
-    for (const raw of [entry, ...entry.split(LINEUP_ENTRY_CONNECTOR)]) {
+    for (const raw of entry.split(LINEUP_ENTRY_CONNECTOR)) {
       const name = formatArtistName(raw);
       const bare = name.replace(/\s*\([^)]*\)$/, "").trim();
       for (const n of [name, bare]) {
@@ -236,12 +200,14 @@ export function artistTitleDisplay(title: string, artists: string[]): string {
       const lower = rest.toLocaleLowerCase();
       const hit = candidates.find(([key]) => lower.startsWith(key) && (rest.length === key.length || ARTIST_TITLE_SEPARATOR.test(rest.slice(key.length))));
       if (!hit) return title;
-      out += artistDisplaySpelling(hit[1]);
+      // A name the title itself writes in mixed case is kept, except for a verified spelling.
+      const written = rest.slice(0, hit[0].length);
+      out += written === written.toLocaleUpperCase() || VERIFIED_ARTIST_SPELLINGS.has(spellingKey(written)) ? artistDisplaySpelling(hit[1]) : written;
       rest = rest.slice(hit[0].length);
     } else {
       const sep = rest.match(ARTIST_TITLE_SEPARATOR);
       if (!sep) return title;
-      out += sep[1] ? ` ${sep[1].toLowerCase()} ` : sep[0];
+      out += sep[0];
       rest = rest.slice(sep[0].length);
     }
     expectName = !expectName;

@@ -5,7 +5,7 @@ import { getEventBySlugWithVenue, getEventYoutubePreview, getSoundcloudLinksForL
 import { formatFullDateLabel, formatFullDateRangeLabel, formatTimeLabel } from "@/lib/format";
 import { displayGenres, genreLabelPagePath } from "@/lib/taxonomy";
 import { getExternalLinks } from "@/lib/links";
-import { cleanEventTitle, formatArtistName, formatLineupEntry, lineupDuplicatesTitle, subVenueLabel } from "@/lib/eventPresentation";
+import { artistTitleDisplay, cleanEventTitle, formatArtistName, formatLineupEntry, lineupDuplicatesTitle, subVenueLabel } from "@/lib/eventPresentation";
 import { buildEventJsonLd, serializeJsonLd } from "@/lib/jsonld";
 import { SITE_URL } from "@/lib/siteUrl";
 import { buildEventSeoDescription, buildEventSeoTitle } from "@/lib/seoMetadata";
@@ -146,7 +146,8 @@ export default async function EventDetailPage({ params }: PageProps<"/events/[sl
 
       <p className="mt-4 text-[11px] font-semibold uppercase tracking-wide text-accent">Event</p>
       <h1 className="font-display mt-1 text-3xl font-extrabold leading-[1.05] tracking-tight text-text-primary sm:text-5xl">
-        {title}
+        {/* Same displayed title as the listing (EventRow). */}
+        {artistTitleDisplay(title, event.artists)}
       </h1>
 
       {showArtistPreview && (

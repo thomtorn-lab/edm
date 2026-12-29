@@ -258,7 +258,8 @@ export function sanitizeExtractedTitle(title: string, maxLength = 200): string {
   // legitimate title that itself ends in punctuation (e.g. an abbreviation)
   // can't be altered by this pass.
   const withoutCta = normalized.slice(0, ctaMatch.index).replace(/[\s:;,.–—-]+$/, "").trim();
-  return truncateAtBoundary(withoutCta || normalized, maxLength);
+  // Normalized again: without the CTA text the title may be all capitals.
+  return truncateAtBoundary(normalizeEventTitle(withoutCta) || normalized, maxLength);
 }
 
 // Product decision (editorial-description follow-up, Pumpehuset): a

@@ -11,6 +11,7 @@ import { joinB2bEntries, lineupEntriesFor } from "./b2bLineup";
 import { VENUES } from "./data/venues";
 import { splitDescription } from "./enrichment/eventHeadliners";
 import type { EventRowEvent } from "./homepageEvents";
+import { normalizeEventTitle } from "./eventTitle";
 import { stripLockedSyncFields } from "./override";
 import { selectLineupSoundcloudLinks } from "./soundcloudLinks";
 import { buildSyncPatch, type SyncTargetEvent } from "./sync";
@@ -144,10 +145,14 @@ describe("the five documented Culture Box B2B performances (listing recorded 202
 
   it("9 January: only the generated title changes, and the lineup line stays hidden because the title names everyone", () => {
     const n = NIGHTS[1];
-    expect(syncStored(n).after.title).toBe("Black Box: SPADA, FREDE [NO] B2B QAZI, BUSINESS RISKY, BÏRDIE");
+    expect(syncStored(n).after.title).toBe("Black Box: Spada, Frede [NO] B2B Qazi, Business Risky, Bïrdie");
     render(<EventRow event={rowFor(n, null)} />);
     expect(screen.queryByText("Lineup:")).toBeNull();
-    for (const other of [NIGHTS[0], NIGHTS[2], NIGHTS[3]]) expect(syncStored(other).safePatch).not.toHaveProperty("title");
+    // The other nights keep their title; only the capitalization rule (2026-12-29) may apply.
+    for (const other of [NIGHTS[0], NIGHTS[2], NIGHTS[3]]) {
+      const { after } = syncStored(other);
+      expect(after.title).toBe(normalizeEventTitle(other.oldTitle));
+    }
   });
 });
 

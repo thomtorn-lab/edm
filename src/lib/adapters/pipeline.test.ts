@@ -1833,10 +1833,10 @@ describe("runIngestionPipeline — Den Anden Side rooms (2026-10-27)", () => {
     expect(candidate.description).toBe("A in the main room, B on the small dancefloor.");
   });
 
-  it("leaves Culture Box candidates exactly as before", () => {
+  it("leaves Culture Box candidates' rooms exactly as before", () => {
     const candidate = raw({ title: "Black Box: HYGGELIT · Red Box: X", description: "Black Box\nNAILS\n\nRed Box\nTEODORA LUX" });
     runIngestionPipeline(candidate, { venues: VENUES, existingEvents: [] });
-    expect(candidate.title).toBe("Black Box: HYGGELIT · Red Box: X");
+    expect(candidate.title).toBe("Black Box: Hyggelit · Red Box: X");
     expect(candidate.description).toBe("Black Box\nNAILS\n\nRed Box\nTEODORA LUX");
   });
 });

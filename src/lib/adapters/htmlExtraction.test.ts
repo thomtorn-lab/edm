@@ -67,10 +67,16 @@ describe("sanitizeExtractedTitle", () => {
     );
   });
 
-  it("does not touch a legitimate long dual-room lineup title (real Culture Box title, 124 chars)", () => {
+  it("does not cut a legitimate long dual-room lineup title (real Culture Box title, 124 chars)", () => {
     const title =
       "Black Box: TAXMAN, DWONJI, BOBBY 6 KILLA, HDN, DJ BREAKFAST, MAXI MO, L.A.D.J · Red Box: FIA2THEFLOOR, AMITTET, TINKI, DELFF";
-    expect(sanitizeExtractedTitle(title)).toBe(title);
+    expect(sanitizeExtractedTitle(title)).toBe(
+      "Black Box: Taxman, Dwonji, Bobby 6 Killa, HDN, DJ Breakfast, Maxi Mo, L.A.D.J · Red Box: Fia2thefloor, Amittet, Tinki, Delff",
+    );
+  });
+
+  it("capitalizes a title that is all capitals only once leaked CTA text is removed", () => {
+    expect(sanitizeExtractedTitle("OUR HOUSE NYE PARTY Read more →")).toBe("Our House NYE Party");
   });
 
   it("reproduces the reported Endurance contamination shape (clean title, then description prose ending in a CTA) and strips the CTA tail", () => {

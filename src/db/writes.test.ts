@@ -740,6 +740,22 @@ describe("applyAdminEventEdit — generic PATCH bypass safety (admin unpublish/c
   });
 });
 
+describe("event title capitalization on admin writes (2026-12-29)", () => {
+  it("stores an all-capitals title an admin enters with the title rule, and locks it", async () => {
+    selectResults = [[{ id: "e-1", title: "Old Title", overriddenFields: [] }]];
+    await applyAdminEventEdit("e-1", { title: "OUR HOUSE NYE PARTY" });
+    const patch = updateSetMock.mock.calls[0][0];
+    expect(patch.title).toBe("Our House NYE Party");
+    expect(patch.overriddenFields).toEqual(["title"]);
+  });
+
+  it("stores a mixed-case title exactly as entered", async () => {
+    selectResults = [[{ id: "e-1", title: "Old Title", overriddenFields: [] }]];
+    await applyAdminEventEdit("e-1", { title: "HAAi at MODULE" });
+    expect(updateSetMock.mock.calls[0][0].title).toBe("HAAi at MODULE");
+  });
+});
+
 describe("applyAdminEventEdit — primaryGenre/subgenres lockstep (genre taxonomy audit, 2026-09-14)", () => {
   it("derives subgenres=[primaryGenre] when a patch sets primaryGenre alone — the exact gap that let primaryGenre='electronic-other'/subgenres=[] reach Production", async () => {
     selectResults = [[{ id: "e-1", overriddenFields: [] }]];

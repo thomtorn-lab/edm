@@ -248,9 +248,15 @@ describe("artistTitleDisplay — artist-only titles use the artist data's spelli
     expect(artistTitleDisplay("DEBBIE SINGS", ["Debbie Sings", "PONNY", "HEX ELECTRONIX (DJ)"])).toBe("Debbie Sings");
   });
 
-  it("writes b2b / vs / x in lower case, from separate or combined lineup entries", () => {
-    expect(artistTitleDisplay("BEN KLOCK B2B MARCEL DETTMANN", ["Ben Klock", "Marcel Dettmann"])).toBe("Ben Klock b2b Marcel Dettmann");
-    expect(artistTitleDisplay("BEN KLOCK B2B MARCEL DETTMANN", ["Ben Klock b2b Marcel Dettmann"])).toBe("Ben Klock b2b Marcel Dettmann");
+  it("keeps b2b / vs / x as the title writes them (2026-12-29), from separate or combined lineup entries", () => {
+    expect(artistTitleDisplay("BEN KLOCK B2B MARCEL DETTMANN", ["Ben Klock", "Marcel Dettmann"])).toBe("Ben Klock B2B Marcel Dettmann");
+    expect(artistTitleDisplay("BEN KLOCK B2B MARCEL DETTMANN", ["Ben Klock b2b Marcel Dettmann"])).toBe("Ben Klock B2B Marcel Dettmann");
+  });
+
+  it("keeps a name the title writes in mixed case, except for a verified spelling (2026-12-29)", () => {
+    expect(artistTitleDisplay("Trancex", ["TranceX"])).toBe("Trancex");
+    expect(artistTitleDisplay("HAAi", ["HAAI"])).toBe("HAAi");
+    expect(artistTitleDisplay("Bicep", ["Bicep"])).toBe("BICEP");
   });
 
   it("matches an artist entry without its trailing qualifier", () => {
