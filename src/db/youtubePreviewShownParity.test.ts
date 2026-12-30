@@ -41,7 +41,7 @@ function row(key: string, videoId: string | null, opts: { status?: string; manua
     channel_title: key,
     manual_block: opts.manualBlock ?? false,
     evidence: {},
-    video_reviews: opts.approvedOn ? [{ videoId: videoId!, verdict: "approved", reviewedAt: "x", confirmedAt: "x", events: opts.approvedOn }] : [],
+    video_reviews: opts.approvedOn ? [{ videoId: videoId!, verdict: "approved", reviewedAt: "x", confirmedAt: "x", durationSeconds: 3600, events: opts.approvedOn }] : [],
   };
 }
 

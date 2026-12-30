@@ -24,7 +24,8 @@ export interface VideoReview {
   reviewedAt: string;
   /** Last time YouTube confirmed the video. The whole entry is deleted when this gets too old. */
   confirmedAt: string;
-  durationSeconds?: number;
+  /** Length when it was approved or last confirmed; a later change means it has to be watched again. */
+  durationSeconds: number;
   /** The length changed after the approval, so the video has to be watched again. */
   changed?: boolean;
   /** Upcoming events that show this approved video; there an unreviewed video never takes over. */
@@ -58,7 +59,14 @@ export function reviewCandidateFrom(value: unknown): ReviewCandidate | null {
   return c && [c.videoId, c.title, c.channelId, c.channelTitle].every((v) => typeof v === "string") ? (c as ReviewCandidate) : null;
 }
 
-/** Videos the owner watched and approved before the queue existed. Registered once by the daily job, never over a later decision. */
+/**
+ * Videos the owner watched and approved before the queue existed. The daily
+ * job registers them once, never over a later decision, and never after
+ * REGISTER_PRIOR_UNTIL. A review expires 29 days after YouTube last confirmed
+ * it, so at the earliest on 28 January 2027: an expired approval can
+ * therefore never be registered again.
+ */
+export const REGISTER_PRIOR_UNTIL = new Date("2027-01-15T00:00:00Z");
 export const APPROVED_BEFORE_QUEUE: readonly { artistKey: string; videoId: string; reviewedAt: string }[] = [
   { artistKey: "mohajer", videoId: "hiuJmIksfYQ", reviewedAt: "2026-12-28T00:00:00.000Z" },
   { artistKey: "selderv", videoId: "Ixn_5HRewmI", reviewedAt: "2026-12-28T00:00:00.000Z" },

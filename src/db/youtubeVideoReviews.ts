@@ -11,6 +11,7 @@ import { cleanArtistDisplayName, isRejectedVideo, normalizeArtistName, type Yout
 import {
   APPROVED_BEFORE_QUEUE,
   compareForReview,
+  REGISTER_PRIOR_UNTIL,
   reviewCandidateFrom,
   reviewOf,
   videoRisk,
@@ -24,9 +25,9 @@ import { mustDelete } from "@/lib/youtubeDataRetention";
 /**
  * The manual video review queue (/admin/videos, 2026-12-30). Rules:
  * src/lib/enrichment/youtubeVideoReview.ts. Nothing here downloads or
- * analyses a video: a person watches it in YouTube's own player. The queue
- * itself never calls YouTube; the daily job confirms reviewed videos with
- * videos.list (1 quota unit per 50).
+ * analyses a video: a person watches it in YouTube's own player. Showing the
+ * queue never calls YouTube; saving a verdict and the daily confirmation use
+ * videos.list (1 quota unit per 50 videos).
  */
 
 const c = artistYoutubePreviewCache;
@@ -203,7 +204,7 @@ export type ReviewAction = "approve" | "unresolved" | "reject" | "undo-reject";
  * so an outdated page never decides anything about another video. Rejecting
  * and undoing are the same operations as in the event editor.
  */
-export async function decideVideoReview(action: ReviewAction, artistName: string, videoId: string, now: Date = new Date()): Promise<void> {
+export async function decideVideoReview(action: ReviewAction, artistName: string, videoId: string, now: Date = new Date(), client: Pick<YoutubePreviewClient, "getVideoDetails"> = youtubeClient): Promise<void> {
   const key = keyOf(artistName);
   const entry = await drizzleCacheStore.get(key);
   if (!entry) throw new VideoReviewError(`No stored video for ${artistName}.`, 404);
@@ -228,15 +229,24 @@ export async function decideVideoReview(action: ReviewAction, artistName: string
     return;
   }
 
+  // The length as it is now, so the first daily check can already see a change.
+  let detail: youtubeClient.YoutubeVideoDetails | undefined;
+  try {
+    detail = (await client.getVideoDetails([videoId])).find((d) => d.videoId === videoId);
+  } catch (err) {
+    console.error(`[video-review] video lookup failed for ${videoId}: ${err instanceof Error ? err.message : String(err)}`);
+    throw new VideoReviewError("Couldn't check the video with YouTube right now — nothing was saved. Try again shortly.", 502);
+  }
+  if (!detail || !detail.embeddable || detail.privacyStatus !== "public") throw new VideoReviewError("The video can no longer be shown on the site (not public, or embedding is off) — nothing was saved.", 409);
+
   const before = entry.videoReviews ?? [];
   const known = reviewOf(before, videoId);
   const review: VideoReview = {
     videoId,
     verdict: action === "approve" ? "approved" : "unresolved",
     reviewedAt: now.toISOString(),
-    // When YouTube last told us about the video, not when it was watched.
-    confirmedAt: ((isCurrent ? entry.lastVerifiedAt : null) ?? entry.matchedAt).toISOString(),
-    ...(known?.durationSeconds !== undefined && { durationSeconds: known.durationSeconds }),
+    confirmedAt: now.toISOString(),
+    durationSeconds: detail.durationSeconds,
     ...(action === "approve" && known?.events && { events: known.events }),
   };
   const promote = action === "approve" && isCandidate && candidate;
@@ -246,10 +256,10 @@ export async function decideVideoReview(action: ReviewAction, artistName: string
       videoReviews: [...before.filter((r) => r.videoId !== videoId), review],
       ...(promote && {
         videoId: candidate.videoId,
-        videoTitle: candidate.title,
+        videoTitle: detail.title ?? candidate.title,
         channelId: candidate.channelId,
         channelTitle: candidate.channelTitle,
-        lastVerifiedAt: entry.matchedAt,
+        lastVerifiedAt: now,
         evidence: sql`${c.evidence} - 'reviewCandidate'`,
       }),
     })
@@ -280,13 +290,13 @@ const LENGTH_TOLERANCE_SECONDS = 2;
 export async function maintainVideoReviews(now: Date = new Date(), client: Pick<YoutubePreviewClient, "getVideoDetails"> = youtubeClient): Promise<string[]> {
   const errors: string[] = [];
   const rows = await db
-    .select({ key: c.artistNameNormalized, reviews: c.videoReviews, rejected: c.rejectedVideos, blocked: c.manualBlock })
+    .select({ key: c.artistNameNormalized, reviews: c.videoReviews, rejected: c.rejectedVideos, blocked: c.manualBlock, videoId: c.videoId, duration: storedDuration(sql`${c.videoId}`) })
     .from(c)
     .where(or(sql`${c.videoReviews} <> '[]'::jsonb`, inArray(c.artistNameNormalized, APPROVED_BEFORE_QUEUE.map((a) => a.artistKey))));
   if (rows.length === 0) return errors;
 
   const missing = rows.flatMap((r) =>
-    r.blocked ? [] : APPROVED_BEFORE_QUEUE.filter((a) => a.artistKey === r.key && !reviewOf(r.reviews, a.videoId) && !isRejectedVideo(r.rejected, a.videoId)),
+    r.blocked || now >= REGISTER_PRIOR_UNTIL ? [] : APPROVED_BEFORE_QUEUE.filter((a) => a.artistKey === r.key && !reviewOf(r.reviews, a.videoId) && !isRejectedVideo(r.rejected, a.videoId)),
   );
   const ids = [...new Set([...rows.flatMap((r) => r.reviews.map((v) => v.videoId)), ...missing.map((a) => a.videoId)])];
   let details: Map<string, youtubeClient.YoutubeVideoDetails> | null = null;
@@ -298,19 +308,20 @@ export async function maintainVideoReviews(now: Date = new Date(), client: Pick<
     }
   }
 
-  for (const { key, reviews } of rows) {
-    const next = reviews.flatMap((r): VideoReview[] => {
+  for (const { key, reviews, videoId, duration } of rows) {
+    // An earlier approval starts from the length stored with the match, so a change since then shows at once.
+    const prior = missing.flatMap((a): VideoReview[] => {
+      const d = a.artistKey === key ? details?.get(a.videoId) : undefined;
+      return d ? [{ videoId: a.videoId, verdict: "approved", reviewedAt: a.reviewedAt, confirmedAt: now.toISOString(), durationSeconds: (a.videoId === videoId ? duration : null) ?? d.durationSeconds }] : [];
+    });
+    const next = [...reviews, ...prior].flatMap((r): VideoReview[] => {
       const d = details?.get(r.videoId);
       if (!d) return mustDelete(new Date(r.confirmedAt), now) ? [] : [r];
-      const changed = r.durationSeconds !== undefined && Math.abs(r.durationSeconds - d.durationSeconds) > LENGTH_TOLERANCE_SECONDS;
+      const changed = Math.abs(r.durationSeconds - d.durationSeconds) > LENGTH_TOLERANCE_SECONDS;
       const confirmed = { ...r, confirmedAt: now.toISOString(), durationSeconds: d.durationSeconds };
       if (!changed || r.verdict !== "approved") return [confirmed];
       return [{ videoId: r.videoId, verdict: "unresolved", reviewedAt: r.reviewedAt, confirmedAt: confirmed.confirmedAt, durationSeconds: d.durationSeconds, changed: true }];
     });
-    for (const a of missing.filter((m) => m.artistKey === key)) {
-      const d = details?.get(a.videoId);
-      if (d) next.push({ videoId: a.videoId, verdict: "approved", reviewedAt: a.reviewedAt, confirmedAt: now.toISOString(), durationSeconds: d.durationSeconds });
-    }
     if (JSON.stringify(next) !== JSON.stringify(reviews)) await saveReviews(key, reviews, next);
   }
   if (rows.some((r) => r.reviews.length > 0) || missing.length > 0) await protectShownVideos(now);

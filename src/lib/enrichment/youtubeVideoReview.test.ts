@@ -6,7 +6,7 @@ import { compareForReview, keepsApprovedVideo, videoRisk, type VideoReview } fro
 
 const NOW = new Date("2026-12-30T03:10:00Z");
 const BOILER = { channelId: "UCGBpxWJr9FNOcFYA5GkKrMg", channelTitle: "Boiler Room" };
-const review = (videoId: string, over: Partial<VideoReview> = {}): VideoReview => ({ videoId, verdict: "approved", reviewedAt: "x", confirmedAt: NOW.toISOString(), ...over });
+const review = (videoId: string, over: Partial<VideoReview> = {}): VideoReview => ({ videoId, verdict: "approved", reviewedAt: "x", confirmedAt: NOW.toISOString(), durationSeconds: 3600, ...over });
 const entry = (over: Partial<ArtistPreviewCacheEntry> = {}): ArtistPreviewCacheEntry => ({
   artistNameNormalized: "x act", provider: "youtube", status: "accepted", matchRule: "A", query: "q", videoId: "old", videoTitle: "X Act | Boiler Room Berlin", ...BOILER,
   evidence: {}, manualBlock: false, rejectedVideos: [], videoReviews: [review("old")], matchedAt: new Date("2026-09-01"), lastVerifiedAt: NOW, expiresAt: new Date("2026-12-29"), ...over,
