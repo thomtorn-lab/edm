@@ -30,6 +30,7 @@ import { discogsCacheKey, verifiedDiscogsProfile } from "./soundcloudEvidence/di
 import { classifyAboutText, isDanishAboutText, type AboutKind } from "./aboutContent";
 import { lineupEntriesFor } from "./b2bLineup";
 import { previewLookupNames } from "./enrichment/b2bPair";
+import { isApprovedVideo, keepsApprovedVideo } from "./enrichment/youtubeVideoReview";
 import { chooseEventVideo, prioritizedHeadliners } from "./enrichment/eventVideoChoice";
 import type { EventHeadlinerInput } from "./enrichment/eventHeadliners";
 import { isPastEvent } from "./datetime";
@@ -432,7 +433,7 @@ export interface ArtistYoutubePreview {
  * this one function against the same table.
  */
 function isAcceptedPreviewRow<
-  T extends Pick<typeof artistYoutubePreviewCache.$inferSelect, "artistNameNormalized" | "status" | "manualBlock" | "rejectedVideos" | "videoId" | "videoTitle" | "channelTitle">,
+  T extends Pick<typeof artistYoutubePreviewCache.$inferSelect, "artistNameNormalized" | "status" | "manualBlock" | "rejectedVideos" | "videoReviews" | "videoId" | "videoTitle" | "channelTitle">,
 >(row: T | undefined): row is T & { videoId: string } {
   return Boolean(
     row &&
@@ -445,7 +446,8 @@ function isAcceptedPreviewRow<
       // own-channel video without a performance cue, even one accepted
       // before those rules (2026-11-14) — the lineup's next artist with a
       // real set is shown instead.
-      cachedVideoMeetsContentRules(row.videoTitle, row.channelTitle, row.artistNameNormalized),
+      // A video a person has approved needs no title rule.
+      (isApprovedVideo(row.videoReviews, row.videoId) || cachedVideoMeetsContentRules(row.videoTitle, row.channelTitle, row.artistNameNormalized)),
   );
 }
 
@@ -462,18 +464,42 @@ const previewAvailabilityColumns = {
   status: artistYoutubePreviewCache.status,
   manualBlock: artistYoutubePreviewCache.manualBlock,
   rejectedVideos: artistYoutubePreviewCache.rejectedVideos,
+  videoReviews: artistYoutubePreviewCache.videoReviews,
   videoId: artistYoutubePreviewCache.videoId,
   videoTitle: artistYoutubePreviewCache.videoTitle,
   channelTitle: artistYoutubePreviewCache.channelTitle,
 };
-const previewDetailColumns = { ...previewAvailabilityColumns, matchRule: artistYoutubePreviewCache.matchRule };
+export const previewDetailColumns = { ...previewAvailabilityColumns, matchRule: artistYoutubePreviewCache.matchRule };
 
-export async function getArtistYoutubePreviewForLineup(lineup: string[], readHeadliners: () => Promise<string[]> = async () => []): Promise<ArtistYoutubePreview | null> {
+/** The lineup's artist keys (a B2B pair, then its artists) with the name each was written as. */
+function lineupPreviewNames(lineup: readonly string[]): Map<string, string> {
+  return new Map(previewLookupNames(lineup).map((name) => [normalizeArtistName(cleanArtistDisplayName(name)), name]));
+}
+
+/** The lineup's artists that have a video to show, in lineup order — what chooseEventVideo picks from. Also used by the review queue. */
+export function usablePreviews<R extends Pick<typeof artistYoutubePreviewCache.$inferSelect, keyof typeof previewDetailColumns>>(lineup: readonly string[], rows: ReadonlyMap<string, R>, eventId: string | null) {
+  return [...lineupPreviewNames(lineup)].flatMap(([normalized, name]) => {
+    const row = rows.get(normalized);
+    if (!isAcceptedPreviewRow(row)) return [];
+    return [
+      {
+        name,
+        videoId: row.videoId,
+        videoTitle: row.videoTitle,
+        channelTitle: row.channelTitle,
+        pinned: row.matchRule !== null && row.matchRule !== MATCH_RULE,
+        approved: isApprovedVideo(row.videoReviews, row.videoId),
+        keep: keepsApprovedVideo(row.videoReviews, row.videoId, eventId),
+        row,
+      },
+    ];
+  });
+}
+
+export async function getArtistYoutubePreviewForLineup(lineup: string[], readHeadliners: () => Promise<string[]> = async () => [], eventId: string | null = null): Promise<ArtistYoutubePreview | null> {
   if (lineup.length === 0) return null;
   // A B2B pair counts as the pair first, then as each artist alone.
-  const artistNames = previewLookupNames(lineup);
-  const normalizedToRaw = new Map(artistNames.map((name) => [normalizeArtistName(cleanArtistDisplayName(name)), name]));
-  const normalizedNames = [...normalizedToRaw.keys()];
+  const normalizedNames = [...lineupPreviewNames(lineup).keys()];
 
   let rows: Pick<typeof artistYoutubePreviewCache.$inferSelect, keyof typeof previewDetailColumns>[];
   try {
@@ -493,12 +519,7 @@ export async function getArtistYoutubePreviewForLineup(lineup: string[], readHea
     console.error(`[youtube-preview] lineup lookup failed: ${err instanceof Error ? err.message : String(err)}`);
     return null;
   }
-  const byNormalized = new Map(rows.map((r) => [r.artistNameNormalized, r]));
-
-  const usable = normalizedNames.flatMap((normalized) => {
-    const row = byNormalized.get(normalized);
-    return isAcceptedPreviewRow(row) ? [{ name: normalizedToRaw.get(normalized) ?? normalized, videoId: row.videoId, videoTitle: row.videoTitle, channelTitle: row.channelTitle, pinned: row.matchRule !== null && row.matchRule !== MATCH_RULE }] : [];
-  });
+  const usable = usablePreviews(lineup, new Map(rows.map((r) => [r.artistNameNormalized, r])), eventId);
   // Who headlines only matters when there is a choice.
   const shown = usable.length > 1 ? chooseEventVideo(usable, await readHeadliners()) : usable[0];
   if (!shown) return null;
@@ -627,10 +648,19 @@ export async function getEventYoutubePreview(event: { id: string; artists: strin
       channelTitle: decision.channelTitle,
     };
   }
-  return getArtistYoutubePreviewForLineup(previewLookupNames(event.artists, event.lineupEntries), async () => {
-    const input = (await readHeadlinerInputs([event.id])).get(event.id);
-    return input ? prioritizedHeadliners(input) : [];
-  });
+  return getAutomaticEventPreview(event);
+}
+
+/** The automated lineup match alone, as the event page picks it when the event has no override. */
+export async function getAutomaticEventPreview(event: { id: string; artists: string[]; lineupEntries?: string[] }): Promise<ArtistYoutubePreview | null> {
+  return getArtistYoutubePreviewForLineup(
+    previewLookupNames(event.artists, event.lineupEntries),
+    async () => {
+      const input = (await readHeadlinerInputs([event.id])).get(event.id);
+      return input ? prioritizedHeadliners(input) : [];
+    },
+    event.id,
+  );
 }
 
 /**

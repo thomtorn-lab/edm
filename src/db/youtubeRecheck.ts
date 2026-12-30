@@ -28,7 +28,7 @@ import * as youtubeClient from "@/lib/enrichment/youtubeClient";
  * while the search record does (deleted after 29 days under YouTube's 30-day
  * rule); an older negative answer simply waits for its ordinary new search.
  *
- * Writes only automatic matches. Never touches a blocked or hand-picked row,
+ * Writes only automatic matches. Never touches a blocked or hand-picked row or an approved video,
  * never chooses a video an editor has rejected for the artist, and the caller
  * leaves out events with a manual choice.
  */
@@ -157,6 +157,7 @@ async function saveUnlessChanged(before: Entry, next: Entry): Promise<boolean> {
         sql`${c.videoId} is not distinct from ${before.videoId}`,
         sql`date_trunc('milliseconds', ${c.matchedAt}) = ${before.matchedAt.toISOString()}::timestamptz`,
         sql`not ${c.rejectedVideos} @> ${JSON.stringify([{ videoId: next.videoId }])}::jsonb`,
+        sql`not ${c.videoReviews} @> ${JSON.stringify([{ videoId: before.videoId, verdict: "approved" }])}::jsonb`,
       ),
     )
     .returning({ key: c.artistNameNormalized });

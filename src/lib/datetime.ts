@@ -312,3 +312,45 @@ export function calendarDaySpan(event: NightlifeEvent): number {
 export function isMultiDayEvent(event: NightlifeEvent): boolean {
   return calendarDaySpan(event) >= 2;
 }
+
+/**
+ * The stored start/end clock times of a multi-day event whose dates are
+ * announced but whose opening hours are not (2026-12-29). start_datetime
+ * always needs an instant, so such an event is stored as first day 06:00 to
+ * last day 23:59 Copenhagen time, and every public surface shows "Time TBA"
+ * instead of a clock time nobody has published. 06:00, not 00:00, because
+ * anything earlier belongs to the previous nightlife day (nightlifeDateKey),
+ * which would hide a same-date duplicate from src/lib/dedup.ts. Storing the
+ * real times (admin edit or source sync) ends it by itself; there is no flag
+ * to clear.
+ */
+const TIMES_TBA_START = { hour: NIGHT_CUTOFF_HOUR, minute: 0 };
+const TIMES_TBA_END = { hour: 23, minute: 59 };
+
+export function timesTbaRange(firstDay: DateKey, lastDay: DateKey): { start: Date; end: Date } {
+  return {
+    start: copenhagenWallClockToUtc(firstDay, TIMES_TBA_START.hour, TIMES_TBA_START.minute),
+    end: copenhagenWallClockToUtc(lastDay, TIMES_TBA_END.hour, TIMES_TBA_END.minute),
+  };
+}
+
+/** True when an event's dates are known but its times are not announced; see timesTbaRange. */
+export function hasTimesTba(event: NightlifeEvent): boolean {
+  if (!event.endDatetime || !isMultiDayEvent(event)) return false;
+  const start = getCopenhagenParts(new Date(event.startDatetime));
+  const end = getCopenhagenParts(new Date(event.endDatetime));
+  return (
+    start.hour === TIMES_TBA_START.hour && start.minute === TIMES_TBA_START.minute &&
+    end.hour === TIMES_TBA_END.hour && end.minute === TIMES_TBA_END.minute
+  );
+}
+
+/** First and last Copenhagen calendar date of an event with an end, e.g. for date-only calendar and structured data. */
+export function calendarDateRange(event: { startDatetime: string; endDatetime: string }): { first: DateKey; last: DateKey } {
+  return { first: calendarDateKey(new Date(event.startDatetime)), last: calendarDateKey(new Date(event.endDatetime)) };
+}
+
+/** "2027-06-18" */
+export function dateKeyToIso(key: DateKey): string {
+  return `${key.year}-${String(key.month).padStart(2, "0")}-${String(key.day).padStart(2, "0")}`;
+}

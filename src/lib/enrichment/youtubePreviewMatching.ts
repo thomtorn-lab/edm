@@ -3,6 +3,7 @@ import { cleanArtistDisplayName, normalizeArtistName } from "./genreEnrichment";
 export { cleanArtistDisplayName, normalizeArtistName };
 import { decodeHtmlEntities, type YoutubeSearchItem, type YoutubeVideoDetails } from "./youtubeClient";
 import { splitB2bPair } from "./b2bPair";
+import { isApprovedVideo, type ReviewCandidate, type VideoReview } from "./youtubeVideoReview";
 import { trustedChannelById, trustedChannelByName, trustedTitleShowsPerformance, type TrustedChannel } from "./youtubeTrustedChannels";
 import { isVerifiedArtistChannel, verifiedArtistChannelByName } from "./youtubeArtistChannels";
 import { selectPreferredVideo, type PerformanceFormat } from "./youtubeVideoRanking";
@@ -53,6 +54,8 @@ export interface ArtistPreviewCacheEntry {
   manualBlock: boolean;
   /** Read from its own column; never written by the matcher, so no re-match can lose it (src/db/youtubePreview.ts). */
   rejectedVideos?: RejectedVideo[];
+  /** Manual review verdicts; same rule: read here, never written by the matcher. */
+  videoReviews?: VideoReview[];
   matchedAt: Date;
   lastVerifiedAt: Date | null;
   expiresAt: Date;
@@ -725,7 +728,7 @@ export async function matchArtistYoutubePreview(
   client: YoutubePreviewClient,
   rejectedIds: ReadonlySet<string> = new Set(),
   format: PerformanceFormat | null = null,
-): Promise<Omit<ArtistPreviewCacheEntry, "provider" | "manualBlock" | "rejectedVideos" | "lastVerifiedAt" | "expiresAt" | "matchedAt">> {
+): Promise<Omit<ArtistPreviewCacheEntry, "provider" | "manualBlock" | "rejectedVideos" | "videoReviews" | "lastVerifiedAt" | "expiresAt" | "matchedAt">> {
   const cleaned = cleanArtistDisplayName(artistNameRaw);
   const normalized = normalizeArtistName(cleaned);
 
@@ -810,9 +813,11 @@ function isOwnNameMatch(entry: Pick<ArtistPreviewCacheEntry, "artistNameNormaliz
  * (src/db/youtubeDataRetention.ts), so both decide the same way.
  */
 export function reverifiedEntry(cached: ArtistPreviewCacheEntry, detail: YoutubeVideoDetails | undefined, now: Date): ArtistPreviewCacheEntry {
-  const nonMusicCategory = cached.matchRule === MATCH_RULE && detail != null && isNonMusicVideoCategory(detail.categoryId);
+  // A person has watched an approved video: only its availability is checked.
+  const judged = cached.matchRule === MATCH_RULE && !isApprovedVideo(cached.videoReviews, cached.videoId);
+  const nonMusicCategory = judged && detail != null && isNonMusicVideoCategory(detail.categoryId);
   const priorEvidence = evidenceObject(cached.evidence);
-  const own = cached.matchRule === MATCH_RULE && detail != null && isOwnNameMatch(cached, detail) ? ownChannelProblem(detail, detail.title ?? cached.videoTitle ?? "") : null;
+  const own = judged && detail != null && isOwnNameMatch(cached, detail) ? ownChannelProblem(detail, detail.title ?? cached.videoTitle ?? "") : null;
   if (detail && detail.embeddable && detail.privacyStatus === "public" && !nonMusicCategory && !own) {
     return {
       ...cached,
@@ -871,11 +876,16 @@ function acceptableStoredCandidates(attempt: unknown, cleanedName: string, norma
     });
 }
 
-type StoredLookup = Pick<ArtistPreviewCacheEntry, "artistNameNormalized" | "status" | "matchRule" | "manualBlock" | "rejectedVideos" | "evidence">;
+type StoredLookup = Pick<ArtistPreviewCacheEntry, "artistNameNormalized" | "status" | "matchRule" | "manualBlock" | "rejectedVideos" | "evidence"> & Partial<Pick<ArtistPreviewCacheEntry, "videoId" | "videoReviews">>;
 
-/** The stored candidates to confirm, per search (primary first); none for a row an editor has blocked or hand-picked. */
+/** A match only a person may replace: hand-picked, or approved in the review queue. */
+function isEditorsChoice(entry: StoredLookup): boolean {
+  return entry.status === "accepted" && (entry.matchRule !== MATCH_RULE || isApprovedVideo(entry.videoReviews, entry.videoId ?? null));
+}
+
+/** The stored candidates to confirm, per search (primary first); none for a row an editor has blocked, hand-picked or approved. */
 export function storedCandidatesToConfirm(entry: StoredLookup): StoredSearchCandidate[][] {
-  if (entry.manualBlock || (entry.status === "accepted" && entry.matchRule !== MATCH_RULE)) return [];
+  if (entry.manualBlock || isEditorsChoice(entry)) return [];
   const evidence = evidenceObject(entry.evidence);
   const rejectedIds = new Set((entry.rejectedVideos ?? []).map((r) => r.videoId));
   return [evidence.primaryAttempt, evidence.fallbackAttempt]
@@ -897,7 +907,7 @@ function lookedUpName(entry: Pick<StoredLookup, "artistNameNormalized" | "eviden
  * two searches found it.
  *
  * Returns the accepted entry (possibly with the video it already had), or null when nothing passes. Never for a row an
- * editor has blocked or hand-picked, and never one of the row's rejected
+ * editor has blocked, hand-picked or approved, and never one of the row's rejected
  * videos. matchedAt is kept, so the search record is still deleted on time
  * under the 30-day rule. Throws when YouTube cannot be asked; the caller must
  * then leave the row as it is.
@@ -912,7 +922,7 @@ export async function rematchFromStoredSearch(
   const cleaned = lookedUpName(entry);
   const normalized = entry.artistNameNormalized;
 
-  if (entry.manualBlock || (entry.status === "accepted" && entry.matchRule !== MATCH_RULE)) return null;
+  if (entry.manualBlock || isEditorsChoice(entry)) return null;
   // The current match competes on the same terms, also when the search record is gone.
   const current = entry.status === "accepted" && entry.videoId && !isRejectedVideo(entry.rejectedVideos, entry.videoId) ? [entry.videoId] : [];
   const ids = [...new Set([...current, ...storedCandidatesToConfirm(entry).flat().map((c) => c.videoId)])];
@@ -943,6 +953,39 @@ export async function rematchFromStoredSearch(
 }
 
 /**
+ * A new search found something else than the approved video the artist has.
+ * The approved one stays as long as it can be played, unless the find is
+ * preferred AND approved too. A preferred find nobody has approved is kept as
+ * evidence.reviewCandidate and offered in the review queue. Returns null when
+ * the find should be used.
+ */
+async function keepApprovedVideo(
+  cached: ArtistPreviewCacheEntry,
+  found: Awaited<ReturnType<typeof matchArtistYoutubePreview>>,
+  client: Pick<YoutubePreviewClient, "getVideoDetails">,
+  now: Date,
+  cleanedName: string,
+  format: PerformanceFormat | null,
+): Promise<ArtistPreviewCacheEntry | null> {
+  const [detail] = await client.getVideoDetails([cached.videoId as string]);
+  const kept = reverifiedEntry(cached, detail, now);
+  if (kept.status !== "accepted") return null;
+  const evidence = evidenceObject(found.evidence);
+  const pick = (evidenceObject(evidence.fallbackAttempt).selected ?? evidenceObject(evidence.primaryAttempt).selected ?? null) as EligibleCandidate | null;
+  const current = { title: kept.videoTitle ?? "", publishedAt: detail?.publishedAt ?? "" };
+  const newer = pick !== null && selectPreferredVideo([current, pick], cleanedName, format) === pick ? pick : null;
+  if (newer && isApprovedVideo(cached.videoReviews, newer.videoId)) return null;
+  const candidate: ReviewCandidate | null = newer && { videoId: newer.videoId, title: newer.title, channelId: newer.channelId, channelTitle: newer.channelTitle };
+  return {
+    ...kept,
+    query: found.query,
+    evidence: { ...evidence, verifiedCategoryId: detail?.categoryId ?? null, ...(candidate && { reviewCandidate: candidate }) },
+    matchedAt: now,
+    expiresAt: computeExpiry("accepted", now),
+  };
+}
+
+/**
  * Cache-first single-artist lookup, mirroring
  * genreEnrichment.ts::getOrLookupArtistGenre exactly. A fresh (unexpired)
  * cache entry is returned as-is UNLESS it's an accepted match whose
@@ -962,6 +1005,7 @@ export async function getOrMatchArtistYoutubePreview(
   const cleanedName = cleanArtistDisplayName(artistNameRaw);
   const normalized = normalizeArtistName(cleanedName);
   const cached = await cache.get(normalized);
+  const approved = cached?.status === "accepted" && isApprovedVideo(cached.videoReviews, cached.videoId) && !isRejectedVideo(cached.rejectedVideos, cached.videoId);
   // A match accepted before today's content rules (a podcast episode, an
   // own-channel video with no performance cue) is not trusted as fresh: it
   // is matched again from scratch, which can only pick a candidate that
@@ -969,6 +1013,7 @@ export async function getOrMatchArtistYoutubePreview(
   // The same goes for a video an editor has rejected since.
   const acceptedUnderOlderRules =
     cached?.status === "accepted" &&
+    !approved &&
     (!cachedVideoMeetsContentRules(cached.videoTitle, cached.channelTitle, normalized) || isRejectedVideo(cached.rejectedVideos, cached.videoId));
 
   if (cached && !acceptedUnderOlderRules && cached.expiresAt.getTime() > now.getTime()) {
@@ -990,11 +1035,19 @@ export async function getOrMatchArtistYoutubePreview(
   }
 
   const result = await matchArtistYoutubePreview(artistNameRaw, client, new Set((cached?.rejectedVideos ?? []).map((r) => r.videoId)), format);
+  if (cached && approved && result.videoId !== cached.videoId) {
+    const kept = await keepApprovedVideo(cached, result, client, now, cleanedName, format);
+    if (kept) {
+      await cache.set(kept);
+      return kept;
+    }
+  }
   const entry: ArtistPreviewCacheEntry = {
     ...result,
     provider: "youtube",
     manualBlock: cached?.manualBlock ?? false,
     ...(cached?.rejectedVideos ? { rejectedVideos: cached.rejectedVideos } : {}),
+    ...(cached?.videoReviews ? { videoReviews: cached.videoReviews } : {}),
     matchedAt: now,
     lastVerifiedAt: result.status === "accepted" ? now : null,
     expiresAt: computeExpiry(result.status, now),

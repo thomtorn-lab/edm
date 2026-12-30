@@ -1,4 +1,4 @@
-import { formatRowDateLabel, formatTimeLabel } from "../format";
+import { formatRowDateLabel, formatStartTimeLabel } from "../format";
 import { CONTACT_EMAIL, EMAIL_SIGNATURE_COLUMN_HTML, EMAIL_SIGNATURE_HTML } from "../emailSignature";
 import { SITE_URL } from "../siteUrl";
 import { ARTIST_ALERTS_CONSENT_PURPOSE } from "./config";
@@ -36,6 +36,7 @@ export interface AlertEmailEvent {
   title: string;
   slug: string;
   startDatetime: Date;
+  endDatetime?: Date | null;
   venueName: string;
 }
 
@@ -56,7 +57,7 @@ export function buildAlertEmail(input: { events: AlertEmailEvent[]; manageToken:
   const lines = events.map((e) => ({
     e,
     url: eventUrl(e.slug),
-    when: `${formatRowDateLabel(e.startDatetime.toISOString())} ${formatTimeLabel(e.startDatetime.toISOString())}`,
+    when: `${formatRowDateLabel(e.startDatetime.toISOString())} ${formatStartTimeLabel({ startDatetime: e.startDatetime.toISOString(), endDatetime: e.endDatetime?.toISOString() ?? null })}`,
   }));
 
   const text = [

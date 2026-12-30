@@ -12,6 +12,20 @@ describe("static genre data", () => {
     }
   });
 
+  it("every festival's tags pass validateGenreTags (at most two, Electronic / Other only alone)", () => {
+    for (const f of FESTIVALS) expect(validateGenreTags(f.genres), `${f.name}: ${f.genres.join("+")}`).toEqual([]);
+  });
+
+  it("festivals also listed under Events carry the decided tags, in order", () => {
+    const tags = Object.fromEntries(FESTIVALS.map((f) => [f.name, f.genres]));
+    expect(tags).toMatchObject({
+      "O Days": ["house", "garage"],
+      Karrusel: ["techno", "house"],
+      "Bølgen - The Weekender": ["deep-house", "melodic-techno"],
+      Distortion: ["techno", "house"],
+    });
+  });
+
   it("every seed event's tags pass validateGenreTags, with primaryGenre first", () => {
     for (const e of EVENTS) {
       expect(validateGenreTags(e.subgenres), `${e.title}: ${e.subgenres.join("+")}`).toEqual([]);

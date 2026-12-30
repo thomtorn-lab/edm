@@ -150,7 +150,10 @@ export function buildEventShareDescription(input: {
   }
   const genres = input.genres.map((g) => g.trim()).filter(Boolean);
   if (genres.length) text += ` — ${genres.join(" · ")}`;
-  const place = [input.venueName.trim(), input.city.trim()].filter(Boolean).join(", ");
+  const venueName = input.venueName.trim();
+  const city = input.city.trim();
+  // "Secret Location, Copenhagen" already ends in the city.
+  const place = (venueName.endsWith(`, ${city}`) ? [venueName] : [venueName, city]).filter(Boolean).join(", ");
   if (place) text += ` at ${place}`;
   text += `${place ? "," : ""} on ${input.dateLabel}.`;
   return text;

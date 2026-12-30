@@ -93,6 +93,7 @@ describe("unpinArtistPreviewRow (one-off artist-pin migration)", () => {
     channelId: "UCIvOWIx4ISwqaYLc9kEwqxA",
     channelTitle: "REX Radio",
     rejectedVideos: [],
+    videoReviews: [],
     evidence: { manualPin: { pinnedAt: "2026-10-23T13:34:18Z" } },
     manualBlock: false,
     matchedAt: now,

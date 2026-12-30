@@ -6,6 +6,7 @@ import { previewLookupNames, splitB2bPair } from "@/lib/enrichment/b2bPair";
 import { chooseEventVideo } from "@/lib/enrichment/eventVideoChoice";
 import { resolveEventOverride, type EventOverrideDecision } from "@/lib/eventYoutubeOverride";
 import { cachedVideoMeetsContentRules, isRejectedVideo, storedCandidatesToConfirm, type RejectedVideo, type StoredSearchCandidate } from "@/lib/enrichment/youtubePreviewMatching";
+import { isApprovedVideo, keepsApprovedVideo, type VideoReview } from "@/lib/enrichment/youtubeVideoReview";
 import { trustedChannelByName } from "@/lib/enrichment/youtubeTrustedChannels";
 import { assertReadOnlyRole, type GuardResult } from "./reportReadOnlyGuard";
 import {
@@ -54,9 +55,10 @@ export const READ_ONLY_TX_STATEMENTS = {
   rollback: "ROLLBACK",
 } as const;
 
-/** rejected_videos goes through to_jsonb so the report also runs against a database where migration 0026 is not applied yet. */
+/** rejected_videos and video_reviews go through to_jsonb so the report also runs against a database where migrations 0026 and 0028 are not applied yet. */
 export const CACHE_SQL = `SELECT artist_name_normalized, status, match_rule, video_id, video_title, channel_id, channel_title, manual_block, expires_at, evidence,
-  to_jsonb(artist_youtube_preview_cache)->'rejected_videos' AS rejected_videos
+  to_jsonb(artist_youtube_preview_cache)->'rejected_videos' AS rejected_videos,
+  to_jsonb(artist_youtube_preview_cache)->'video_reviews' AS video_reviews
 FROM artist_youtube_preview_cache
 ORDER BY artist_name_normalized`;
 
@@ -138,6 +140,7 @@ export interface CacheRow {
   channel_title: string | null;
   manual_block: boolean;
   rejected_videos?: RejectedVideo[] | null;
+  video_reviews?: VideoReview[] | null;
   expires_at?: Date | string | null;
   evidence: unknown;
 }
@@ -517,6 +520,8 @@ export function buildRuleChangeSection(eventRows: EventRow[], cacheRows: CacheRo
       matchRule: (row.match_rule ?? null) as "A" | null,
       manualBlock: row.manual_block,
       rejectedVideos: row.rejected_videos ?? [],
+      videoId: row.video_id,
+      videoReviews: row.video_reviews ?? [],
       evidence: row.evidence,
     }).flat();
     if (isShowable(row)) {
@@ -627,7 +632,7 @@ function isShowable(row: CacheRow | undefined): row is CacheRow & { video_id: st
     !row.manual_block &&
     !!row.video_id &&
     !isRejectedVideo(row.rejected_videos, row.video_id) &&
-    cachedVideoMeetsContentRules(row.video_title, row.channel_title, row.artist_name_normalized)
+    (isApprovedVideo(row.video_reviews, row.video_id) || cachedVideoMeetsContentRules(row.video_title, row.channel_title, row.artist_name_normalized))
   );
 }
 
@@ -638,11 +643,11 @@ function isShowable(row: CacheRow | undefined): row is CacheRow & { video_id: st
  * video meets today's content rules (cachedVideoMeetsContentRules). A B2B
  * pair counts as the pair first, then as each artist (previewLookupNames).
  */
-export function shownPreviewArtist(storedLineup: string[], cacheByKey: Map<string, CacheRow>, headliners: readonly string[] = []): { artist: string; row: CacheRow & { video_id: string } } | null {
+export function shownPreviewArtist(storedLineup: string[], cacheByKey: Map<string, CacheRow>, headliners: readonly string[] = [], eventId: string | null = null): { artist: string; row: CacheRow & { video_id: string } } | null {
   const rawByKey = new Map(previewLookupNames(storedLineup).map((name) => [keyOf(name), name]));
   const usable = [...rawByKey].flatMap(([key, name]) => {
     const row = cacheByKey.get(key);
-    return isShowable(row) ? [{ name, videoTitle: row.video_title, pinned: row.match_rule === "manual", row }] : [];
+    return isShowable(row) ? [{ name, videoTitle: row.video_title, pinned: row.match_rule === "manual", approved: isApprovedVideo(row.video_reviews, row.video_id), keep: keepsApprovedVideo(row.video_reviews, row.video_id, eventId), row }] : [];
   });
   const shown = chooseEventVideo(usable, headliners);
   return shown && { artist: shown.name, row: shown.row };
@@ -760,7 +765,7 @@ export function buildEventSection(eventRows: EventRow[], cacheRows: CacheRow[], 
         source: "event_override",
       };
     } else {
-      const shown = shownPreviewArtist(lookupNames, cacheByKey, result.confidence === "documented" || result.confidence === "supported_prioritized" ? result.headliners : []);
+      const shown = shownPreviewArtist(lookupNames, cacheByKey, result.confidence === "documented" || result.confidence === "supported_prioritized" ? result.headliners : [], e.id);
       shownTodayBasis = shown ? "artist_cache" : "no_cached_match";
       if (shown) {
         shownToday = {

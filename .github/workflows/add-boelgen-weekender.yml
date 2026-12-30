@@ -1,0 +1,73 @@
+name: Add Bølgen Weekender
+
+# One-time addition of "Bølgen Presents: The Weekender" (18-20 June 2027) as a
+# published event. Logic: src/db/addBoelgenWeekender.ts. "plan" is read-only;
+# "apply" requires the confirmation string and refuses when a possible
+# duplicate exists, so a second run adds nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: '"plan" (read-only, default) or "apply" (writes)'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+        default: plan
+      confirm:
+        description: "apply mode only: type ADD-BOELGEN-WEEKENDER to confirm writing to Production."
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: add-boelgen-weekender
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Verify DATABASE_URL secret is configured
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "${DATABASE_URL:-}" ]; then
+            echo "::error::Repository secret DATABASE_URL is not set (Settings > Secrets and variables > Actions > Secrets)."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Write DATABASE_URL for the script
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: printf 'DATABASE_URL=%s\n' "$DATABASE_URL" > .env.local
+
+      - name: Add the event
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          args=(--mode="$INPUT_MODE")
+          [ -n "$INPUT_CONFIRM" ] && args+=(--confirm="$INPUT_CONFIRM")
+          node --env-file=.env.local --import tsx src/db/addBoelgenWeekender.ts "${args[@]}" | tee report.txt
+          {
+            echo '```'
+            sed -n '/=== SUMMARY ===/,$p' report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

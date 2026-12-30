@@ -2058,3 +2058,21 @@ describe("buildSyncPatch — artist entry cleanup reaching existing events (QA 2
     expect(patch).not.toHaveProperty("artists");
   });
 });
+
+describe("title capitalization survives source sync (2026-12-29)", () => {
+  const sync = (sourceTitle: string, storedTitle: string) => {
+    const candidate = raw({ title: sourceTitle });
+    runIngestionPipeline(candidate, { venues: VENUES, existingEvents: [] });
+    return buildSyncPatch(candidate, resolved, target({ title: storedTitle })).patch.title;
+  };
+
+  it("never proposes the source's capitals again, and corrects a stored all-capitals title", () => {
+    expect(sync("OUR HOUSE NYE PARTY", "Our House NYE Party")).toBeUndefined();
+    expect(sync("OUR HOUSE NYE PARTY", "OUR HOUSE NYE PARTY")).toBe("Our House NYE Party");
+  });
+
+  it("leaves a locked title alone", () => {
+    const title = sync("OUR HOUSE NYE PARTY", "Our House");
+    expect(stripLockedSyncFields({ title }, ["title"]).safePatch).toEqual({});
+  });
+});
