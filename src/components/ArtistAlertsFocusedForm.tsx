@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useId, useState, type FormEvent } from "react";
 import { BUTTON, INPUT } from "./ArtistAlertsForm";
+import ResendArtistAlertsEmail from "./ResendArtistAlertsEmail";
 import { isValidEmail } from "@/lib/validation";
 
 type Props =
@@ -21,8 +22,8 @@ const FOOTNOTE = "text-xs text-text-tertiary";
  * empty search (2026-12-07). One form, one action, through the same
  * /api/artist-alerts/subscribe as the Artists page, so new and existing
  * subscribers are handled exactly as there (confirmation email, or the
- * manage link carrying the pick). That answer never says which applied, so
- * the confirmation only points to the inbox.
+ * manage link where the pick waits). That answer never says which applied,
+ * only whether an email was sent now or an earlier one covers the pick.
  */
 export default function ArtistAlertsFocusedForm(props: Props) {
   const id = useId();
@@ -32,6 +33,7 @@ export default function ArtistAlertsFocusedForm(props: Props) {
   const [company, setCompany] = useState("");
   const [status, setStatus] = useState<"idle" | "submitting" | "success" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
+  const [emailSent, setEmailSent] = useState(true);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -46,8 +48,9 @@ export default function ArtistAlertsFocusedForm(props: Props) {
         : { email, company, artistIds: [], requests: [{ name: artistName, profileUrl: profileUrl.trim() }] };
     try {
       const res = await fetch("/api/artist-alerts/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; emailSent?: boolean } | null;
       if (!res.ok || !data?.ok) return fail(data?.error ?? "Something went wrong. Please try again in a moment.");
+      setEmailSent(data.emailSent !== false);
       setStatus("success");
     } catch {
       fail("Something went wrong. Please try again in a moment.");
@@ -67,8 +70,13 @@ export default function ArtistAlertsFocusedForm(props: Props) {
           <h1 className={H1}>Check your inbox</h1>
         </div>
         <div className="space-y-2">
-          <p className="text-sm text-text-secondary">We&rsquo;ve sent you an email. Follow the link to get started.</p>
+          <p className="text-sm text-text-secondary">
+            {emailSent
+              ? "Your artist is saved, and we’ve sent you an email. Follow the link to get started."
+              : "Your artist is saved. We haven’t sent a new email: use the link in our latest one."}
+          </p>
           <p className={FOOTNOTE}>Can&rsquo;t find the email? Check your spam folder.</p>
+          <ResendArtistAlertsEmail email={email.trim()} />
         </div>
         <Link href="/artists" className={`${BUTTON} inline-flex min-h-11 items-center gap-1`}>
           Find more artists <span aria-hidden="true">→</span>

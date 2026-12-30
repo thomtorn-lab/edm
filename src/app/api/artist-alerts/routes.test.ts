@@ -2,22 +2,26 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const requestArtistAlerts = vi.fn();
+const requestEmailAgain = vi.fn();
+const undoEmailCount = vi.fn();
 const requestManageLink = vi.fn();
 const confirmArtistAlerts = vi.fn();
 const updateFollowsByManageToken = vi.fn();
 const runArtistAlerts = vi.fn();
 const unsubscribeArtistAlerts = vi.fn();
 const sendEmail = vi.fn();
-vi.mock("@/db/artistAlerts", () => ({ requestArtistAlerts, requestManageLink, runArtistAlerts, unsubscribeArtistAlerts, confirmArtistAlerts, updateFollowsByManageToken }));
+vi.mock("@/db/artistAlerts", () => ({ requestArtistAlerts, requestEmailAgain, undoEmailCount, requestManageLink, runArtistAlerts, unsubscribeArtistAlerts, confirmArtistAlerts, updateFollowsByManageToken }));
 vi.mock("@/lib/email", () => ({ sendEmail, sendListEmail: vi.fn() }));
 
+const EMAIL_COUNT = { subscriberId: "sub_1", countedAt: new Date(0), previousSent: 0, previousAt: null };
 const ARTIST = "art_0123456789abcdef";
 const post = (url: string, body?: unknown, headers: Record<string, string> = {}) =>
   new NextRequest(url, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body), headers: { "content-type": "application/json", ...headers } });
 
 beforeEach(() => {
   vi.resetAllMocks();
-  requestArtistAlerts.mockResolvedValue({ outcome: "confirm", confirmToken: "t".repeat(43), artistNames: ["Kasper Bjørke"] });
+  requestArtistAlerts.mockResolvedValue({ outcome: "confirm", confirmToken: "t".repeat(43), artistNames: ["Kasper Bjørke"], emailCount: EMAIL_COUNT });
+  undoEmailCount.mockResolvedValue(undefined);
   sendEmail.mockResolvedValue(undefined);
 });
 afterEach(() => {
@@ -43,7 +47,7 @@ describe("POST /api/artist-alerts/subscribe", () => {
   it("live: stores the request and sends the confirmation, with a generic answer", async () => {
     process.env.ARTIST_ALERTS_MODE = "live";
     const res = await (await route()).POST(post("https://x.test/api/artist-alerts/subscribe", { email: "a@example.test", artistIds: [ARTIST, "not-an-id"] }));
-    expect(await res.json()).toEqual({ ok: true });
+    expect(await res.json()).toEqual({ ok: true, emailSent: true });
     expect(requestArtistAlerts).toHaveBeenCalledWith({ email: "a@example.test", artistIds: [ARTIST], requests: [] });
     expect(sendEmail).toHaveBeenCalledWith(
       expect.objectContaining({ to: "a@example.test", subject: "Confirm your Electronic CPH artist alerts", replyTo: "hello@electroniccph.com" }),
@@ -53,31 +57,59 @@ describe("POST /api/artist-alerts/subscribe", () => {
 
   it("an already confirmed address gets its manage link instead of a new confirmation, with the same answer", async () => {
     process.env.ARTIST_ALERTS_MODE = "live";
-    requestArtistAlerts.mockResolvedValue({ outcome: "manage", manageToken: "m".repeat(43), picks: { artistIds: [ARTIST], requests: [{ name: "Kölsch", profileUrl: null }] } });
+    requestArtistAlerts.mockResolvedValue({ outcome: "manage", manageToken: "m".repeat(43), hasSuggestions: true, emailCount: EMAIL_COUNT });
     const res = await (await route()).POST(post("https://x.test/api/artist-alerts/subscribe", { email: "a@example.test", artistIds: [ARTIST] }));
-    expect(await res.json()).toEqual({ ok: true });
+    expect(await res.json()).toEqual({ ok: true, emailSent: true });
     expect(sendEmail).toHaveBeenCalledTimes(1);
     const sent = sendEmail.mock.calls[0][0];
     expect(sent.subject).toBe("Your Electronic CPH artist alerts");
     expect(sent.html).toContain(">Manage your artist alerts</a>"); // HTML part is sent too
-    // The picks travel in the link (nothing stored), to be added on the manage page.
-    expect(sent.text).toContain(`/artists/manage?token=${"m".repeat(43)}&add=${ARTIST}&req=`);
+    expect(sent.text).toContain(`/artists/manage?token=${"m".repeat(43)}\n`);
     expect(sent.replyTo).toBe("hello@electroniccph.com");
   });
 
-  it("says so when no email is sent because of a limit, instead of claiming success", async () => {
+  it("says when the artists are saved without a new email, and when nothing was saved", async () => {
     process.env.ARTIST_ALERTS_MODE = "live";
     const { POST } = await route();
-    const { ADDRESS_LIMIT_MESSAGE, BUSY_MESSAGE } = await import("@/lib/artistAlerts/messages");
-    requestArtistAlerts.mockResolvedValue({ outcome: "limited" });
+    const { BUSY_MESSAGE } = await import("@/lib/artistAlerts/messages");
+    requestArtistAlerts.mockResolvedValue({ outcome: "covered" });
     let res = await POST(post("https://x.test/api/artist-alerts/subscribe", { email: "a@example.test", artistIds: [ARTIST] }));
-    expect(res.status).toBe(429);
-    expect(await res.json()).toEqual({ error: ADDRESS_LIMIT_MESSAGE });
-    expect(ADDRESS_LIMIT_MESSAGE).toContain("at most 3 emails a day");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, emailSent: false });
     requestArtistAlerts.mockResolvedValue({ outcome: "busy" });
     res = await POST(post("https://x.test/api/artist-alerts/subscribe", { email: "a@example.test", artistIds: [ARTIST] }));
     expect(await res.json()).toEqual({ error: BUSY_MESSAGE });
+    expect(BUSY_MESSAGE).toContain("weren't saved");
     expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("resend: sends the email again without picks, and says when it doesn't", async () => {
+    process.env.ARTIST_ALERTS_MODE = "live";
+    const { POST } = await route();
+    const { NOTHING_TO_RESEND_MESSAGE, RESEND_LIMIT_MESSAGE, RESEND_BUSY_MESSAGE } = await import("@/lib/artistAlerts/messages");
+    const resend = () => POST(post("https://x.test/s", { email: "a@example.test", resend: true }, { "x-forwarded-for": "192.0.2.60" }));
+    requestEmailAgain.mockResolvedValue({ outcome: "confirm", confirmToken: "t".repeat(43), artistNames: ["Ayla"], emailCount: EMAIL_COUNT });
+    expect(await (await resend()).json()).toEqual({ ok: true, emailSent: true });
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    for (const [outcome, status, error] of [["limited", 429, RESEND_LIMIT_MESSAGE], ["busy", 503, RESEND_BUSY_MESSAGE], ["nothing", 409, NOTHING_TO_RESEND_MESSAGE]] as const) {
+      requestEmailAgain.mockResolvedValue({ outcome });
+      const res = await resend();
+      expect(res.status).toBe(status);
+      expect(await res.json()).toEqual({ error });
+    }
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(requestArtistAlerts).not.toHaveBeenCalled();
+  });
+
+  it("allows 20 submissions per 10 minutes from one address on the network", async () => {
+    process.env.ARTIST_ALERTS_MODE = "live";
+    requestArtistAlerts.mockResolvedValue({ outcome: "covered" });
+    const { POST } = await route();
+    const send = () => POST(post("https://x.test/s", { email: "a@example.test", artistIds: [ARTIST] }, { "x-forwarded-for": "192.0.2.61" }));
+    for (let i = 0; i < 20; i++) expect((await send()).status).toBe(200);
+    const res = await send();
+    expect(res.status).toBe(429);
+    expect((await res.json()).error).toContain("nothing was saved");
   });
 
   it("test mode: an address outside the allowlist is told the test is closed; nothing is stored or sent", async () => {
@@ -100,12 +132,14 @@ describe("POST /api/artist-alerts/subscribe", () => {
     sendEmail.mockRejectedValue(new Error("Resend error"));
     const res = await (await route()).POST(post("https://x.test/api/artist-alerts/subscribe", { email: "a@example.test", artistIds: [ARTIST] }, { "x-forwarded-for": "192.0.2.50" }));
     expect(res.status).toBe(502);
+    expect((await res.json()).error).toBe("Your artists are saved, but we couldn't send the email. Please try again in a moment.");
+    expect(undoEmailCount).toHaveBeenCalledWith(EMAIL_COUNT); // the next try sends one
   });
 
   it("honeypot and invalid input", async () => {
     process.env.ARTIST_ALERTS_MODE = "live";
     const { POST } = await route();
-    expect(await (await POST(post("https://x.test/s", { email: "a@example.test", artistIds: [ARTIST], company: "spam" }))).json()).toEqual({ ok: true });
+    expect(await (await POST(post("https://x.test/s", { email: "a@example.test", artistIds: [ARTIST], company: "spam" }))).json()).toEqual({ ok: true, emailSent: true });
     expect((await POST(post("https://x.test/s", { email: "nope", artistIds: [ARTIST] }))).status).toBe(400);
     expect((await POST(post("https://x.test/s", { email: "a@example.test", artistIds: [] }))).status).toBe(400);
     expect(requestArtistAlerts).not.toHaveBeenCalled();
@@ -116,7 +150,7 @@ describe("POST /api/artist-alerts/subscribe", () => {
     process.env.ARTIST_ALERTS_TEST_ALLOWLIST = "me@example.test";
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const { POST } = await route();
-    expect(await (await POST(post("https://x.test/s", { email: "me@example.test", requests: [{ name: "Kefir" }], company: "Acme" }))).json()).toEqual({ ok: true });
+    expect(await (await POST(post("https://x.test/s", { email: "me@example.test", requests: [{ name: "Kefir" }], company: "Acme" }))).json()).toEqual({ ok: true, emailSent: true });
     expect(requestArtistAlerts).not.toHaveBeenCalled();
     expect(sendEmail).not.toHaveBeenCalled();
     expect(info).toHaveBeenCalledWith("artist alerts subscribe: spam trap filled; nothing stored or sent");
@@ -178,6 +212,18 @@ describe("POST /api/artist-alerts/confirm", () => {
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("https://x.test/artists/manage?token=used");
     expect(sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/artist-alerts/confirm, with the artists the page listed", () => {
+  it("passes them on, so nothing unseen is confirmed", async () => {
+    process.env.ARTIST_ALERTS_MODE = "live";
+    confirmArtistAlerts.mockResolvedValue({ manageToken: "m".repeat(43), newRequests: [] });
+    const form = new FormData();
+    form.set("token", "t".repeat(43));
+    form.set("artists", `${ARTIST},junk`);
+    await (await import("./confirm/route")).POST(new NextRequest("https://x.test/c", { method: "POST", body: form }));
+    expect(confirmArtistAlerts).toHaveBeenCalledWith("t".repeat(43), expect.any(Date), [ARTIST]);
   });
 });
 

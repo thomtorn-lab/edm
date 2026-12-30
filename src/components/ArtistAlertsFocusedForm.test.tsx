@@ -59,7 +59,7 @@ describe("ArtistAlertsFocusedForm: known artist", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/artist-alerts/subscribe", expect.objectContaining({ method: "POST" }));
     expect(sentBody()).toEqual({ email: "a@example.test", company: "", artistIds: [artist.id], requests: [] });
     expect(screen.getByRole("heading", { level: 1, name: "Check your inbox" })).toBeTruthy();
-    expect(screen.getByText("We’ve sent you an email. Follow the link to get started.")).toBeTruthy();
+    expect(screen.getByText("Your artist is saved, and we’ve sent you an email. Follow the link to get started.")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Find more artists/ }).getAttribute("href")).toBe("/artists");
     const hint = screen.getByText("Can’t find the email? Check your spam folder.");
     expect(hint.className).toBe("text-xs text-text-tertiary");
@@ -124,7 +124,7 @@ describe("ArtistAlertsFocusedForm: unknown artist", () => {
       requests: [{ name: "Klockwerk DK", profileUrl: "https://soundcloud.com/klockwerk" }],
     });
     expect(screen.getByRole("heading", { level: 1, name: "Check your inbox" })).toBeTruthy();
-    expect(screen.getByText("We’ve sent you an email. Follow the link to get started.")).toBeTruthy();
+    expect(screen.getByText("Your artist is saved, and we’ve sent you an email. Follow the link to get started.")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Find more artists/ }).getAttribute("href")).toBe("/artists");
     const hint = screen.getByText("Can’t find the email? Check your spam folder.");
     expect(hint.className).toBe("text-xs text-text-tertiary");

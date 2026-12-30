@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, count, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, count, eq, gt, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { db } from "./client";
 import { acquireSyncLock, releaseSyncLock } from "./sync";
 import { alertDeliveries, alertEmails, alertFollows, alertSubscribers, artists, events, venues } from "./schema";
@@ -26,19 +26,29 @@ export interface ArtistRequestInput {
   profileUrl?: string | null;
 }
 
+/** The email counters as they were before a send, so a failed send can be taken back. */
+export interface EmailCount {
+  subscriberId: string;
+  countedAt: Date;
+  previousSent: number;
+  previousAt: Date | null;
+}
+
+type EmailToSend =
+  /** New or still unconfirmed address: the double opt-in confirmation. `artistNames` is every artist it will activate, also from earlier signups. */
+  | { outcome: "confirm"; confirmToken: string; artistNames: string[]; emailCount: EmailCount }
+  /** Already confirmed: the manage link, where the stored suggestions can be added. */
+  | { outcome: "manage"; manageToken: string; hasSuggestions: boolean; emailCount: EmailCount };
+
 export type SignupResult =
-  /** New or still unconfirmed address: send the double opt-in confirmation. `artistNames` is every artist it will activate, also from earlier signups. */
-  | { outcome: "confirm"; confirmToken: string; artistNames: string[] }
-  /**
-   * Already confirmed: nothing changes yet. Send the manage link, carrying the
-   * visitor's picks so the manage page can add them in one click — no follow
-   * changes before the inbox is proven, and nothing stored meanwhile.
-   */
-  | { outcome: "manage"; manageToken: string; picks: { artistIds: string[]; requests: ArtistRequestInput[] } }
-  /** This address already got the daily maximum of emails. Any address the form is used for counts, so saying so reveals nothing. */
-  | { outcome: "limited" }
-  /** The global hourly cap on these emails was reached. */
+  /** The artists are stored; send this email. */
+  | EmailToSend
+  /** The artists are stored; the link in the email sent within the last 24 hours covers them too. */
+  | { outcome: "covered" }
+  /** The global hourly cap on these emails was reached; nothing stored. */
   | { outcome: "busy" };
+
+export type ResendResult = EmailToSend | { outcome: "limited" } | { outcome: "busy" } | { outcome: "nothing" };
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -53,8 +63,9 @@ function normalizeEmail(email: string): string {
  *   by that same link, else a new request — even if a same-named artist
  *   exists, since a different profile can document a different artist (the
  *   admin links the two if they turn out to be the same).
+ * `mayCreate` is false once the subscriber has no room for another request.
  */
-async function resolveRequestedArtist(req: ArtistRequestInput, now: Date): Promise<{ id: string; displayName: string; requested: boolean } | null> {
+async function resolveRequestedArtist(req: ArtistRequestInput, now: Date, mayCreate: boolean): Promise<{ id: string; displayName: string; requested: boolean } | null> {
   const displayName = cleanArtistDisplayName(req.name).slice(0, 80);
   const key = artistIdentityKey(displayName);
   if (key.length < 2) return null;
@@ -72,6 +83,7 @@ async function resolveRequestedArtist(req: ArtistRequestInput, now: Date): Promi
     if (followable.length === 1) return { id: followable[0].id, displayName: followable[0].displayName, requested: false };
     if (followable.length === 0 && requested.length > 0) return { id: requested[0].id, displayName: requested[0].displayName, requested: true };
   }
+  if (!mayCreate) return null;
   const id = `art_${randomUUID()}`;
   await db.insert(artists).values({ id, displayName, nameKey: key, status: "requested", profileUrl, createdAt: now, updatedAt: now });
   return { id, displayName, requested: true };
@@ -100,116 +112,179 @@ async function freshlyActiveRequests(artistIds: string[]): Promise<NewRequestNot
   return rows.filter((r) => Number(r.active) === 1).map(({ artistId, displayName, profileUrl }) => ({ artistId, displayName, profileUrl }));
 }
 
+/**
+ * Adds follows: active ones (`activeSince` set, manage page only) or inactive
+ * ones waiting for the subscriber's own action. The two are capped apart, so
+ * nothing picked on the public form takes room from the artists someone
+ * actually follows. An active follow is never touched; an inactive one
+ * becomes active only when it is named here with `activeSince`.
+ */
 async function addFollows(subscriberId: string, artistIds: string[], requests: ArtistRequestInput[], activeSince: Date | null, now: Date): Promise<{ addedIds: string[] }> {
-  const [{ value: current }] = await db.select({ value: count() }).from(alertFollows).where(eq(alertFollows.subscriberId, subscriberId));
-  let room = LIMITS.maxFollowsPerSubscriber - current;
+  const activate = activeSince !== null;
+  const rows = await db
+    .select({ artistId: alertFollows.artistId, activeSince: alertFollows.activeSince, status: artists.status })
+    .from(alertFollows)
+    .innerJoin(artists, eq(artists.id, alertFollows.artistId))
+    .where(eq(alertFollows.subscriberId, subscriberId));
+  const mine = new Map(rows.map((r) => [r.artistId, { active: r.activeSince !== null, requested: r.status === "requested" }]));
+  const sameKind = [...mine.values()].filter((f) => f.active === activate);
+  let room = LIMITS.maxFollowsPerSubscriber - sameKind.length;
+  let requestRoom = LIMITS.maxPendingRequestsPerSubscriber - sameKind.filter((f) => f.requested).length;
   const addedIds: string[] = [];
-  const valid = artistIds.length
-    ? await db
-        .select({ id: artists.id, displayName: artists.displayName })
-        .from(artists)
-        .where(and(inArray(artists.id, artistIds.slice(0, LIMITS.maxFollowsPerSubscriber)), isNull(artists.mergedIntoId), inArray(artists.status, [...FOLLOWABLE])))
-    : [];
-  const toFollow: { id: string; displayName: string }[] = [...valid];
-  let requestedCount = (
-    await db
-      .select({ value: count() })
-      .from(alertFollows)
-      .innerJoin(artists, eq(artists.id, alertFollows.artistId))
-      .where(and(eq(alertFollows.subscriberId, subscriberId), eq(artists.status, "requested")))
-  )[0].value;
-  for (const req of requests.slice(0, LIMITS.maxPendingRequestsPerSubscriber)) {
-    const resolved = await resolveRequestedArtist(req, now);
-    if (!resolved) continue;
-    if (resolved.requested) {
-      if (requestedCount >= LIMITS.maxPendingRequestsPerSubscriber) continue;
-      requestedCount++;
+
+  async function add(artistId: string, requested: boolean) {
+    const current = mine.get(artistId);
+    if (current?.active) return;
+    if (current && !activate) {
+      // Picked again: kept for a new 7 days.
+      await db.update(alertFollows).set({ createdAt: now }).where(and(eq(alertFollows.subscriberId, subscriberId), eq(alertFollows.artistId, artistId), isNull(alertFollows.activeSince)));
+      return;
     }
-    toFollow.push(resolved);
+    if (room <= 0 || (requested && requestRoom <= 0)) return;
+    const insert = db.insert(alertFollows).values({ subscriberId, artistId, activeSince, createdAt: now });
+    const inserted = await (activate
+      ? insert.onConflictDoUpdate({ target: [alertFollows.subscriberId, alertFollows.artistId], set: { activeSince }, setWhere: isNull(alertFollows.activeSince) })
+      : insert.onConflictDoNothing()
+    ).returning({ artistId: alertFollows.artistId });
+    if (inserted.length === 0) return;
+    room--;
+    if (requested) requestRoom--;
+    mine.set(artistId, { active: activate, requested });
+    addedIds.push(artistId);
   }
-  for (const a of toFollow) {
-    if (room <= 0) break;
-    const inserted = await db
-      .insert(alertFollows)
-      .values({ subscriberId, artistId: a.id, activeSince, createdAt: now })
-      .onConflictDoNothing()
-      .returning({ artistId: alertFollows.artistId });
-    if (inserted.length > 0) {
-      room--;
-      addedIds.push(a.id);
-    }
+
+  const ids = artistIds.slice(0, LIMITS.maxFollowsPerSubscriber);
+  const followable = ids.length
+    ? await db
+        .select({ id: artists.id })
+        .from(artists)
+        .where(and(inArray(artists.id, ids), isNull(artists.mergedIntoId), inArray(artists.status, [...FOLLOWABLE])))
+    : [];
+  for (const a of followable) await add(a.id, false);
+  // A requested artist can be named by id only when it is already waiting on this subscriber's own list.
+  for (const id of ids) if (mine.get(id)?.requested) await add(id, true);
+  for (const req of requests.slice(0, LIMITS.maxPendingRequestsPerSubscriber)) {
+    const resolved = await resolveRequestedArtist(req, now, room > 0 && requestRoom > 0);
+    if (resolved) await add(resolved.id, resolved.requested);
   }
   return { addedIds };
 }
 
-/** Every artist the subscriber's confirmation will activate, in the order they were chosen. */
-async function pendingArtistNames(subscriberId: string): Promise<string[]> {
+/** The subscriber's inactive follows, in the order they were chosen: what a confirmation activates, or what a confirmed subscriber can add on the manage page. */
+async function inactiveArtists(subscriberId: string): Promise<{ id: string; displayName: string; requested: boolean }[]> {
   const rows = await db
-    .select({ displayName: artists.displayName })
+    .select({ id: artists.id, displayName: artists.displayName, status: artists.status })
     .from(alertFollows)
     .innerJoin(artists, eq(artists.id, alertFollows.artistId))
     .where(and(eq(alertFollows.subscriberId, subscriberId), isNull(alertFollows.activeSince), ne(artists.status, "rejected")))
     .orderBy(alertFollows.createdAt, artists.displayName);
-  return rows.map((r) => r.displayName);
+  return rows.map(({ id, displayName, status }) => ({ id, displayName, requested: status === "requested" }));
 }
 
 /**
- * Public signup. The route answers new and confirmed addresses the same way;
- * only the email differs. A new or unconfirmed address gets pending follows
- * and a confirmation; a confirmed one gets nothing changed and its manage
- * link with the picks. Either way nobody can change someone else's alerts
- * without their inbox. Counted against the per-address daily email limit.
+ * Public signup. The artists are stored as inactive follows for every
+ * address, and one email per 24 hours is sent: its link covers everything
+ * picked before and after it. A new or unconfirmed address gets the
+ * confirmation; a confirmed one its manage link, where the picks wait until
+ * the subscriber adds them. Nobody can activate, remove or change anyone's
+ * alerts without their inbox.
+ *
+ * Whether an email is sent depends only on earlier use of this public form
+ * for the address, never on whether it is signed up, because the visitor is
+ * told which it was.
  */
 export async function requestArtistAlerts(
   input: { email: string; artistIds: string[]; requests: ArtistRequestInput[] },
   now: Date = new Date(),
 ): Promise<SignupResult> {
   const email = normalizeEmail(input.email);
+  // A signup past its 7 days is over even if the scheduled clean-up hasn't run yet: its link must not be counted on.
+  await db.delete(alertSubscribers).where(and(eq(alertSubscribers.email, email), eq(alertSubscribers.status, "pending"), lte(alertSubscribers.createdAt, new Date(now.getTime() - LIMITS.unconfirmedRetentionMs))));
   let [sub] = await db.select().from(alertSubscribers).where(eq(alertSubscribers.email, email)).limit(1);
   if (!sub) {
     const id = `sub_${randomUUID()}`;
     await db.insert(alertSubscribers).values({ id, email, status: "pending", manageTokenHash: hashToken(manageTokenFor(id)), createdAt: now }).onConflictDoNothing();
     [sub] = await db.select().from(alertSubscribers).where(eq(alertSubscribers.email, email)).limit(1);
   }
-  const limit = await emailAllowance(sub, now);
-  if (limit !== "ok") return { outcome: limit };
-
-  if (sub.status === "confirmed") {
-    await countEmailSent(sub, now);
-    return { outcome: "manage", manageToken: manageTokenFor(sub.id), picks: { artistIds: input.artistIds, requests: input.requests } };
-  }
+  const covered = coveredByRecentEmail(sub, now) || signupEmailsToday(sub, now) >= LIMITS.maxConfirmEmailsPerAddressPerDay;
+  if (!covered && (await hourlyCapReached(now))) return { outcome: "busy" };
   await addFollows(sub.id, input.artistIds, input.requests, null, now);
-  const artistNames = await pendingArtistNames(sub.id);
-  const confirmToken = confirmTokenFor(sub.id);
-  await db
-    .update(alertSubscribers)
-    .set({ confirmTokenHash: hashToken(confirmToken) })
-    .where(eq(alertSubscribers.id, sub.id));
-  await countEmailSent(sub, now);
-  return { outcome: "confirm", confirmToken, artistNames };
+  return covered ? { outcome: "covered" } : prepareEmail(sub, now);
+}
+
+/** "Send the email again" on the public form: only while an email from the form is less than 24 hours old, which says nothing about whether the address is signed up. */
+export async function requestEmailAgain(emailInput: string, now: Date = new Date()): Promise<ResendResult> {
+  const [sub] = await db.select().from(alertSubscribers).where(eq(alertSubscribers.email, normalizeEmail(emailInput))).limit(1);
+  if (!sub || !coveredByRecentEmail(sub, now)) return { outcome: "nothing" };
+  if (signupEmailsToday(sub, now) >= LIMITS.maxConfirmEmailsPerAddressPerDay) return { outcome: "limited" };
+  if (await hourlyCapReached(now)) return { outcome: "busy" };
+  return prepareEmail(sub, now);
 }
 
 type SubscriberRow = typeof alertSubscribers.$inferSelect;
 
-function emailsSentToday(sub: SubscriberRow, now: Date): number {
-  return sub.lastConfirmEmailAt && sub.lastConfirmEmailAt > new Date(now.getTime() - 86_400_000) ? sub.confirmEmailsSent : 0;
-}
-
-/** Per-address daily limit and global hourly cap for emails requested through the public forms. */
-async function emailAllowance(sub: SubscriberRow, now: Date): Promise<"ok" | "limited" | "busy"> {
-  if (emailsSentToday(sub, now) >= LIMITS.maxConfirmEmailsPerAddressPerDay) return "limited";
-  const [{ value: lastHour }] = await db
-    .select({ value: count() })
-    .from(alertSubscribers)
-    .where(gt(alertSubscribers.lastConfirmEmailAt, new Date(now.getTime() - 3_600_000)));
-  return lastHour >= LIMITS.maxConfirmEmailsPerHourGlobal ? "busy" : "ok";
-}
-
-async function countEmailSent(sub: SubscriberRow, now: Date): Promise<void> {
+/** Counts and describes the email for this address: the confirmation, or the manage link once confirmed. */
+async function prepareEmail(sub: SubscriberRow, now: Date): Promise<EmailToSend> {
+  const waiting = await inactiveArtists(sub.id);
+  const confirmToken = sub.status === "confirmed" ? null : confirmTokenFor(sub.id);
   await db
     .update(alertSubscribers)
-    .set({ confirmEmailsSent: emailsSentToday(sub, now) + 1, lastConfirmEmailAt: now })
+    .set({ confirmEmailsSent: signupEmailsToday(sub, now) + 1, lastConfirmEmailAt: now, ...(confirmToken && { confirmTokenHash: hashToken(confirmToken) }) })
     .where(eq(alertSubscribers.id, sub.id));
+  const emailCount = { subscriberId: sub.id, countedAt: now, previousSent: sub.confirmEmailsSent, previousAt: sub.lastConfirmEmailAt };
+  return confirmToken
+    ? { outcome: "confirm", confirmToken, artistNames: waiting.map((a) => a.displayName), emailCount }
+    : { outcome: "manage", manageToken: manageTokenFor(sub.id), hasSuggestions: waiting.length > 0, emailCount };
+}
+
+/** The email could not be sent: don't count it, so the next try sends one instead of pointing to an email that never came. */
+export async function undoEmailCount(c: EmailCount): Promise<void> {
+  await db
+    .update(alertSubscribers)
+    .set({ confirmEmailsSent: c.previousSent, lastConfirmEmailAt: c.previousAt })
+    .where(and(eq(alertSubscribers.id, c.subscriberId), eq(alertSubscribers.lastConfirmEmailAt, c.countedAt)));
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Whether the last email from the public form still covers new picks: for 24
+ * hours, but never past the 7 days its confirmation link can live. The same
+ * rule for every address, confirmed or not.
+ */
+function coveredByRecentEmail(sub: SubscriberRow, now: Date): boolean {
+  if (!sub.lastConfirmEmailAt) return false;
+  const sentAt = sub.lastConfirmEmailAt.getTime();
+  const linkExpires = sub.createdAt.getTime() + LIMITS.unconfirmedRetentionMs;
+  const until = sentAt < linkExpires ? Math.min(sentAt + DAY_MS, linkExpires) : sentAt + DAY_MS;
+  return now.getTime() < until;
+}
+
+function signupEmailsToday(sub: SubscriberRow, now: Date): number {
+  return sub.lastConfirmEmailAt && sub.lastConfirmEmailAt > new Date(now.getTime() - DAY_MS) ? sub.confirmEmailsSent : 0;
+}
+
+/**
+ * Emails from the "Manage Artist Alerts" form are logged as alert_emails rows
+ * with this status (no content; deleted after a day), apart from the public
+ * form's counters: they only ever go to confirmed subscribers, so letting them
+ * affect what the public form answers would reveal who is one.
+ */
+const MANAGE_LINK_EMAIL = "manage_link";
+
+async function manageLinkEmailsSince(since: Date, subscriberId?: string): Promise<number> {
+  const [{ value }] = await db
+    .select({ value: count() })
+    .from(alertEmails)
+    .where(and(eq(alertEmails.status, MANAGE_LINK_EMAIL), gt(alertEmails.createdAt, since), subscriberId ? eq(alertEmails.subscriberId, subscriberId) : undefined));
+  return value;
+}
+
+/** Global hourly cap for emails requested through the public forms. */
+async function hourlyCapReached(now: Date): Promise<boolean> {
+  const since = new Date(now.getTime() - 3_600_000);
+  const [{ value }] = await db.select({ value: count() }).from(alertSubscribers).where(gt(alertSubscribers.lastConfirmEmailAt, since));
+  return value + (await manageLinkEmailsSince(since)) >= LIMITS.maxConfirmEmailsPerHourGlobal;
 }
 
 /**
@@ -220,17 +295,27 @@ async function countEmailSent(sub: SubscriberRow, now: Date): Promise<void> {
 export async function requestManageLink(emailInput: string, now: Date = new Date()): Promise<{ manageToken: string } | null> {
   const [sub] = await db.select().from(alertSubscribers).where(eq(alertSubscribers.email, normalizeEmail(emailInput))).limit(1);
   if (!sub || sub.status !== "confirmed") return null;
-  if ((await emailAllowance(sub, now)) !== "ok") return null;
-  await countEmailSent(sub, now);
+  const today = signupEmailsToday(sub, now) + (await manageLinkEmailsSince(new Date(now.getTime() - DAY_MS), sub.id));
+  if (today >= LIMITS.maxConfirmEmailsPerAddressPerDay || (await hourlyCapReached(now))) return null;
+  const id = `aem_${randomUUID()}`;
+  await db.insert(alertEmails).values({ id, subscriberId: sub.id, status: MANAGE_LINK_EMAIL, recipientEmail: "", subject: "", html: "", textBody: "", idempotencyKey: id, createdAt: now });
   return { manageToken: manageTokenFor(sub.id) };
 }
 
+/** What the confirm page shows before the button: every artist waiting, or null when the link can't confirm anything (invalid, expired or used). */
+export async function getPendingConfirmation(confirmToken: string): Promise<{ id: string; displayName: string }[] | null> {
+  const [sub] = await db.select().from(alertSubscribers).where(eq(alertSubscribers.confirmTokenHash, hashToken(confirmToken))).limit(1);
+  if (!sub || sub.status === "confirmed") return null;
+  return inactiveArtists(sub.id);
+}
+
 /**
- * Double opt-in (POST from the confirm page only). Activates every follow
- * still waiting. Works once per signup: afterwards every confirmation link of
+ * Double opt-in (POST from the confirm page only). Activates the waiting
+ * follows the page showed (`shownIds`); one added in the meantime stays
+ * inactive and is offered on the manage page. Works once per signup: afterwards every confirmation link of
  * that signup is "used", changes nothing and gives no manage access.
  */
-export async function confirmArtistAlerts(confirmToken: string, now: Date = new Date()): Promise<{ manageToken: string; newRequests: NewRequestNotice[] } | "used" | null> {
+export async function confirmArtistAlerts(confirmToken: string, now: Date = new Date(), shownIds?: string[]): Promise<{ manageToken: string; newRequests: NewRequestNotice[] } | "used" | null> {
   const [sub] = await db.select().from(alertSubscribers).where(eq(alertSubscribers.confirmTokenHash, hashToken(confirmToken))).limit(1);
   if (!sub) return null;
   const activated = await db.transaction(async (tx) => {
@@ -244,7 +329,7 @@ export async function confirmArtistAlerts(confirmToken: string, now: Date = new 
     return tx
       .update(alertFollows)
       .set({ activeSince: now })
-      .where(and(eq(alertFollows.subscriberId, sub.id), isNull(alertFollows.activeSince)))
+      .where(and(eq(alertFollows.subscriberId, sub.id), isNull(alertFollows.activeSince), shownIds ? inArray(alertFollows.artistId, shownIds) : undefined))
       .returning({ artistId: alertFollows.artistId });
   });
   if (!activated) return "used";
@@ -260,6 +345,8 @@ export interface ManageView {
   email: string;
   confirmed: boolean;
   follows: { artistId: string; displayName: string; state: "active" | "awaiting_confirmation" | "awaiting_verification" | "not_found" }[];
+  /** Picked on the public form for a confirmed address: not followed until the subscriber adds them here. */
+  suggestions: { artistId: string; displayName: string; requested: boolean }[];
 }
 
 export async function getManageView(manageToken: string): Promise<ManageView | null> {
@@ -271,10 +358,12 @@ export async function getManageView(manageToken: string): Promise<ManageView | n
     .innerJoin(artists, eq(artists.id, alertFollows.artistId))
     .where(eq(alertFollows.subscriberId, sub.id))
     .orderBy(artists.displayName);
+  const confirmed = sub.status === "confirmed";
   return {
     email: sub.email,
-    confirmed: sub.status === "confirmed",
-    follows: rows.map((r) => ({
+    confirmed,
+    suggestions: confirmed ? (await inactiveArtists(sub.id)).map(({ id, displayName, requested }) => ({ artistId: id, displayName, requested })) : [],
+    follows: rows.filter((r) => !confirmed || r.activeSince).map((r) => ({
       artistId: r.artistId,
       displayName: r.displayName,
       state: r.status === "rejected" ? "not_found" : r.status === "requested" ? "awaiting_verification" : r.activeSince ? "active" : "awaiting_confirmation",
@@ -533,7 +622,7 @@ export async function sendPendingAlerts(now: Date, timing: AlertTiming, mode: Ar
     const [{ value: recentEmails }] = await db
       .select({ value: count() })
       .from(alertEmails)
-      .where(and(eq(alertEmails.subscriberId, subscriberId), gt(alertEmails.createdAt, new Date(now.getTime() - 86_400_000))));
+      .where(and(eq(alertEmails.subscriberId, subscriberId), ne(alertEmails.status, MANAGE_LINK_EMAIL), gt(alertEmails.createdAt, new Date(now.getTime() - 86_400_000))));
     const plan = planEmail(rows, recentEmails, now, timing);
 
     if (plan.drop.length) {
@@ -608,6 +697,7 @@ export async function sweepArtistAlertsRetention(now: Date = new Date()): Promis
     .delete(alertEmails)
     .where(and(lt(alertEmails.createdAt, historyBefore), or(eq(alertEmails.status, "sent"), eq(alertEmails.status, "stale_unconfirmed"))))
     .returning({ id: alertEmails.id });
+  await db.delete(alertEmails).where(and(eq(alertEmails.status, MANAGE_LINK_EMAIL), lt(alertEmails.createdAt, new Date(now.getTime() - DAY_MS))));
   return { subscribers: subscribers.length, follows: follows.length, deliveries: deliveries.length, emails: emails.length };
 }
 

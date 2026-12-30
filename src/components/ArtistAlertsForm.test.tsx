@@ -134,7 +134,8 @@ describe("ArtistAlertsForm (signup, from the homepage's empty search)", () => {
 });
 
 describe("ArtistAlertsForm (signup, after submitting)", () => {
-  const CONFIRMATION = "Check your inbox to confirm or update your Artist Alerts.";
+  const CONFIRMATION = "Your artists are saved, and we've sent you an email. Check your inbox to confirm or update your Artist Alerts.";
+  const NO_NEW_EMAIL = "Your artists are saved. We haven't sent a new email: use the link in our latest one to confirm or update your Artist Alerts.";
   const search = () => screen.getByLabelText("Find artists") as HTMLInputElement;
   const follow = (query: string) => {
     fireEvent.change(search(), { target: { value: query } });
@@ -152,7 +153,7 @@ describe("ArtistAlertsForm (signup, after submitting)", () => {
   const sent = (fetchMock: ReturnType<typeof stubAnswer>, call: number) => JSON.parse(fetchMock.mock.calls[call][1].body as string);
 
   it("confirms above an empty artist search, and a second submit sends only the new artist", async () => {
-    const fetchMock = stubAnswer({ ok: true });
+    const fetchMock = stubAnswer({ ok: true, emailSent: true });
     render(<ArtistAlertsForm mode="signup" artists={artists} />);
     follow("daria");
     fireEvent.change(search(), { target: { value: "Nobody Known" } });
@@ -171,7 +172,9 @@ describe("ArtistAlertsForm (signup, after submitting)", () => {
     expect(screen.getByRole("button", { name: "Get alerts" })).toBeTruthy();
 
     follow("aaron");
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, emailSent: false })));
     await submit();
+    expect(screen.getByRole("status").textContent).toBe(NO_NEW_EMAIL);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(sent(fetchMock, 0)).toEqual({ email: "a@example.test", company: "", artistIds: [artists[1].id], requests: [{ name: "Nobody Known", profileUrl: "" }] });
     expect(sent(fetchMock, 1)).toEqual({ email: "a@example.test", company: "", artistIds: [artists[0].id], requests: [] });
@@ -189,7 +192,7 @@ describe("ArtistAlertsForm (signup, after submitting)", () => {
   });
 
   it("sends nothing when nothing new is chosen after a signup", async () => {
-    const fetchMock = stubAnswer({ ok: true });
+    const fetchMock = stubAnswer({ ok: true, emailSent: true });
     render(<ArtistAlertsForm mode="signup" artists={artists} />);
     follow("daria");
     fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "a@example.test" } });
@@ -197,5 +200,77 @@ describe("ArtistAlertsForm (signup, after submitting)", () => {
     await submit();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert").textContent).toBe("Choose at least one artist.");
+  });
+
+  it("sends the email again to the address that was submitted, also if the field has changed since", async () => {
+    const fetchMock = stubAnswer({ ok: true, emailSent: true });
+    render(<ArtistAlertsForm mode="signup" artists={artists} />);
+    follow("daria");
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "A@example.test" } });
+    await submit();
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "other@example.test" } });
+    const again = () => act(async () => void fireEvent.click(screen.getByRole("button", { name: "Send the email again" })));
+    await again();
+    expect(sent(fetchMock, 1)).toEqual({ email: "a@example.test", resend: true });
+    expect(screen.getByText(/We've sent the email again/)).toBeTruthy();
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "No more today." }), { status: 429 }));
+    await again();
+    expect(screen.getByRole("alert").textContent).toBe("No more today.");
+    expect(screen.queryByText(/We've sent the email again/)).toBeNull();
+  });
+
+  it("says that artists past the limit of 50 weren't saved, counted over the whole visit for one address", async () => {
+    const fetchMock = stubAnswer({ ok: true, emailSent: false });
+    const many = Array.from({ length: 51 }, (_, i) => ({ id: `art_00000000-${1000 + i}`, displayName: `Artist ${1000 + i}`, disambiguation: null, upcomingEvents: 0 }));
+    render(<ArtistAlertsForm mode="signup" artists={many} />);
+    for (let i = 0; i < 50; i++) follow(`Artist ${1000 + i}`);
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "a@example.test" } });
+    await submit();
+    follow("Artist 1050");
+    await submit();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert").textContent).toBe("You can follow up to 50 artists, so these weren't saved.");
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "b@example.test" } });
+    await submit();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("ArtistAlertsForm (manage, artists picked on the public form)", () => {
+  const suggestions = [{ artistId: artists[1].id, displayName: "Daria Kolosova", requested: false }, { artistId: "art_00000000-0009", displayName: "Kölsch", requested: true }];
+  const setup = (followed = 0) => {
+    const fetchMock = vi.fn<(path: string, init: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify({ error: "stop here" }), { status: 400 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <ArtistAlertsForm
+        mode="manage"
+        token={"m".repeat(43)}
+        artists={artists}
+        followed={Array.from({ length: followed }, (_, i) => ({ artistId: `art_f${i}`, displayName: `F${i}`, state: "active" as const }))}
+        suggestions={suggestions}
+      />,
+    );
+    return fetchMock;
+  };
+  const body = (f: ReturnType<typeof setup>) => JSON.parse(f.mock.calls[0][1].body as string);
+
+  it("are added only by the Add button", async () => {
+    const f = setup();
+    expect(f).not.toHaveBeenCalled();
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Add these 2 artists" })));
+    expect(body(f)).toMatchObject({ add: [artists[1].id, "art_00000000-0009"], remove: [], requests: [] });
+  });
+
+  it("can be removed one by one", async () => {
+    const f = setup();
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Remove Kölsch" })));
+    expect(body(f)).toMatchObject({ add: [], remove: ["art_00000000-0009"] });
+  });
+
+  it("say so when there is no room among the 50", async () => {
+    const f = setup(49);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Add these 2 artists" })));
+    expect(f).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toContain("nothing was added");
   });
 });

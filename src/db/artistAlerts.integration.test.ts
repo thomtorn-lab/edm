@@ -152,7 +152,7 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     if (!c || c === "used") throw new Error(`expected a fresh confirmation, got ${c}`);
     return c;
   }
-  function confirmTokenOf(r: Awaited<ReturnType<typeof alerts.requestArtistAlerts>>): string {
+  function confirmTokenOf(r: Awaited<ReturnType<typeof alerts.requestArtistAlerts | typeof alerts.requestEmailAgain>>): string {
     if (r.outcome !== "confirm") throw new Error(`expected a confirmation, got ${r.outcome}`);
     return r.confirmToken;
   }
@@ -444,15 +444,21 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     expect((await admin.query("SELECT count(*)::int n FROM event_artists WHERE event_id='o1'")).rows[0].n).toBe(2);
   });
 
-  it("a confirmed address using the public form again gets its manage link; nothing is added", async () => {
+  it("a confirmed address using the public form again gets its manage link; the picks wait there, inactive", async () => {
     await admin.query("DELETE FROM event_artists; DELETE FROM events; DELETE FROM alert_subscribers");
     await addEvent("m1", "Manage Night", ["Daria Kolosova", "Gerd Janson"], { start: evStart(100) });
     await alerts.runArtistAlerts("observe", (async () => ({ status: "sent", resendEmailId: "x" })) as never, at(0));
     const manageToken = await subscribe("again@example.test", ["daria kolosova"], [], 0.5);
     const again = await alerts.requestArtistAlerts({ email: "Again@Example.test", artistIds: [await artistId("gerd janson")], requests: [] }, at(1));
-    expect(again).toEqual({ outcome: "manage", manageToken, picks: { artistIds: [await artistId("gerd janson")], requests: [] } });
+    expect(again).toEqual({ outcome: "covered" }); // the email from half an hour ago; the same answer as for an unconfirmed address
+    expect(await alerts.requestEmailAgain("again@example.test", at(1))).toMatchObject({ outcome: "manage", manageToken, hasSuggestions: true });
     const view = await alerts.getManageView(manageToken);
     expect(view!.follows.map((f) => f.displayName)).toEqual(["Daria Kolosova"]);
+    expect(view!.suggestions.map((f) => f.displayName)).toEqual(["Gerd Janson"]);
+    // Neither opening the page nor any change to another artist activates it.
+    await alerts.updateFollowsByManageToken(manageToken, { add: [], remove: [], requests: [{ name: "Someone Else" }] }, at(1));
+    expect((await alerts.getManageView(manageToken))!.suggestions.map((f) => f.displayName)).toEqual(["Gerd Janson"]);
+    await alerts.updateFollowsByManageToken(manageToken, { add: [], remove: [await artistId("someone else")], requests: [] }, at(1));
     // The manage page still adds artists directly, with no new confirmation.
     expect(await alerts.updateFollowsByManageToken(manageToken, { add: [await artistId("gerd janson")], remove: [], requests: [] }, at(1))).toMatchObject({ ok: true });
     expect((await alerts.getManageView(manageToken))!.follows.map((f) => [f.displayName, f.state])).toEqual([
@@ -472,7 +478,8 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     const states = async (manageToken: string) => (await alerts.getManageView(manageToken))!.follows.map((f) => [f.displayName, f.state]);
 
     const first = await sign([daria], 0);
-    const second = await sign([gerd], 1);
+    expect(await sign([gerd], 1)).toEqual({ outcome: "covered" }); // saved, no second email
+    const second = await alerts.requestEmailAgain(email, at(1));
     expect(first).toMatchObject({ outcome: "confirm", artistNames: ["Daria Kolosova"] });
     expect(second).toMatchObject({ outcome: "confirm", artistNames: ["Daria Kolosova", "Gerd Janson"] });
     expect((await row()).status).toBe("pending"); // nothing active before the inbox is proven
@@ -509,19 +516,137 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     expect(await alerts.confirmArtistAlerts(confirmTokenOf(again), at(6 + 7 * 24 + 2))).toBeNull();
   });
 
-  it("the fourth signup in a day is refused and stores nothing; the emailed link still works", async () => {
-    await admin.query("DELETE FROM alert_subscribers");
-    const [daria, gerd] = [await artistId("daria kolosova"), await artistId("gerd janson")];
-    const sign = (ids: string[], t: number) => alerts.requestArtistAlerts({ email: "cap@example.test", artistIds: ids, requests: [] }, at(t));
-    const first = await sign([daria], 0);
-    await sign([daria], 1);
-    await sign([daria], 2);
-    expect(await sign([gerd], 3)).toEqual({ outcome: "limited" });
-    const { manageToken } = confirmedBy(await alerts.confirmArtistAlerts(confirmTokenOf(first), at(4)));
-    expect((await alerts.getManageView(manageToken))!.follows.map((f) => f.displayName)).toEqual(["Daria Kolosova"]);
+  const wipe = () => admin.query("DELETE FROM event_artists; DELETE FROM events; DELETE FROM alert_subscribers; DELETE FROM artists");
+  const addArtists = async (n: number, prefix = "Act") => {
+    const ids: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const id = `art_${prefix.toLowerCase()}-0000-${1000 + i}`;
+      await admin.query("INSERT INTO artists(id, display_name, name_key, status) VALUES ($1,$2,$3,'verified')", [id, `${prefix} ${1000 + i}`, `${prefix.toLowerCase()} ${1000 + i}`]);
+      ids.push(id);
+    }
+    return ids;
+  };
+
+  it("one email covers any number of signups before confirming; resending has the daily limit, choosing artists does not", async () => {
+    await wipe();
+    const ids = await addArtists(12);
+    const email = "many@example.test";
+    const first = await alerts.requestArtistAlerts({ email, artistIds: [ids[0]], requests: [] }, at(0));
+    for (let i = 1; i < 10; i++) expect(await alerts.requestArtistAlerts({ email, artistIds: [ids[i]], requests: [] }, at(i))).toEqual({ outcome: "covered" });
+    expect((await alerts.requestEmailAgain(email, at(10))).outcome).toBe("confirm");
+    expect((await alerts.requestEmailAgain(email, at(11))).outcome).toBe("confirm");
+    expect(await alerts.requestEmailAgain(email, at(12))).toEqual({ outcome: "limited" });
+    expect(await alerts.requestArtistAlerts({ email, artistIds: [ids[10]], requests: [] }, at(13))).toEqual({ outcome: "covered" }); // still saved
+
+    // The page lists all 11; one added after it was opened is not confirmed unseen.
+    const shown = (await alerts.getPendingConfirmation(confirmTokenOf(first)))!;
+    expect(shown).toHaveLength(11);
+    await alerts.requestArtistAlerts({ email, artistIds: [ids[11]], requests: [] }, at(14));
+    const { manageToken } = confirmedBy(await alerts.confirmArtistAlerts(confirmTokenOf(first), at(14), shown.map((a) => a.id)));
+    const view = (await alerts.getManageView(manageToken))!;
+    expect(view.follows.map((f) => f.state)).toEqual(Array(11).fill("active"));
+    expect(view.suggestions.map((f) => f.artistId)).toEqual([ids[11]]);
+    expect(await alerts.getPendingConfirmation(confirmTokenOf(first))).toBeNull(); // a used link shows nothing
   });
 
-  it("manage link: only a confirmed address gets one, and each counts toward the daily email limit", async () => {
+  it("a new email is sent after 24 hours, and never later than the link's 7 days", async () => {
+    await wipe();
+    const [a, b] = await addArtists(2);
+    const sign = (email: string, id: string, t: number) => alerts.requestArtistAlerts({ email, artistIds: [id], requests: [] }, at(t));
+    await sign("day@example.test", a, 0);
+    expect((await sign("day@example.test", b, 23.9)).outcome).toBe("covered");
+    expect(await sign("day@example.test", b, 24.1)).toMatchObject({ outcome: "confirm", artistNames: ["Act 1000", "Act 1001"] });
+
+    const old = await sign("week@example.test", a, 0);
+    const late = await sign("week@example.test", a, 160); // emailed 8 hours before the signup expires
+    expect(confirmTokenOf(late)).toBe(confirmTokenOf(old));
+    expect((await sign("week@example.test", b, 167)).outcome).toBe("covered");
+    // Expired, though the clean-up hasn't run: a new signup with a new, working link.
+    const fresh = await sign("week@example.test", b, 168.1);
+    expect(fresh).toMatchObject({ outcome: "confirm", artistNames: ["Act 1001"] });
+    expect(confirmTokenOf(fresh)).not.toBe(confirmTokenOf(old));
+    expect(await alerts.confirmArtistAlerts(confirmTokenOf(old), at(168.2))).toBeNull();
+    expect(await alerts.confirmArtistAlerts(confirmTokenOf(fresh), at(168.2))).not.toBeNull();
+  });
+
+  it("the public form answers a subscriber, an unconfirmed and an unknown address alike", async () => {
+    await wipe();
+    const [a, b] = await addArtists(2);
+    const manageToken = await subscribe("fan@example.test", ["act 1000"], [], -72);
+    await alerts.requestArtistAlerts({ email: "pending@example.test", artistIds: [a], requests: [] }, at(-72));
+    // The manage form emails only the subscriber; the public form must not show it.
+    expect(await alerts.requestManageLink("fan@example.test", at(0))).toEqual({ manageToken });
+    expect(await alerts.requestManageLink("pending@example.test", at(0))).toBeNull();
+    const answers = async (email: string) => {
+      const said: string[] = [];
+      const note = (r: { outcome: string }) => said.push(r.outcome === "confirm" || r.outcome === "manage" ? "email" : r.outcome);
+      note(await alerts.requestEmailAgain(email, at(0.1)));
+      note(await alerts.requestArtistAlerts({ email, artistIds: [a], requests: [] }, at(0.2)));
+      await alerts.requestManageLink(email, at(0.3));
+      note(await alerts.requestArtistAlerts({ email, artistIds: [b], requests: [] }, at(0.4)));
+      for (let i = 0; i < 3; i++) note(await alerts.requestEmailAgain(email, at(0.5 + i / 10)));
+      note(await alerts.requestArtistAlerts({ email, artistIds: [b], requests: [] }, at(1)));
+      note(await alerts.requestArtistAlerts({ email, artistIds: [b], requests: [] }, at(25)));
+      return said;
+    };
+    const expected = ["nothing", "email", "covered", "email", "email", "limited", "covered", "email"];
+    for (const email of ["fan@example.test", "pending@example.test", "unknown@example.test"]) expect([email, await answers(email)]).toEqual([email, expected]);
+  });
+
+  it("someone who only knows the address can't change a subscription, use up its 50 artists or fill the request list", async () => {
+    await wipe();
+    const own = await addArtists(50, "Own");
+    const other = await addArtists(60, "Other");
+    const email = "full@example.test";
+    const token = await subscribe(email, ["own 1000"], [], 0);
+    const before = (await admin.query("SELECT artist_id, active_since FROM alert_follows WHERE active_since IS NOT NULL ORDER BY 1")).rows;
+    await alerts.requestArtistAlerts({ email, artistIds: [own[0], ...other.slice(0, 40)], requests: Array.from({ length: 10 }, (_, i) => ({ name: `Junk ${i}` })) }, at(1));
+    await alerts.requestArtistAlerts({ email, artistIds: other.slice(40), requests: Array.from({ length: 10 }, (_, i) => ({ name: `More Junk ${i}` })) }, at(1));
+    expect((await admin.query("SELECT artist_id, active_since FROM alert_follows WHERE active_since IS NOT NULL ORDER BY 1")).rows).toEqual(before);
+    expect((await admin.query("SELECT count(*)::int n FROM artists WHERE status='requested'")).rows[0].n).toBe(10); // no request rows past the cap
+    expect((await alerts.getManageView(token))!.suggestions).toHaveLength(50); // their own cap
+
+    // The subscriber still has room for all 50 of their own, and no more.
+    await alerts.updateFollowsByManageToken(token, { add: own, remove: [], requests: [] }, at(2));
+    expect((await alerts.getManageView(token))!.follows.map((f) => f.artistId).sort()).toEqual([...own].sort());
+    await alerts.updateFollowsByManageToken(token, { add: [other[0]], remove: [], requests: [] }, at(2));
+    expect((await alerts.getManageView(token))!.follows).toHaveLength(50);
+
+    // Never added: gone after 7 days; the subscription is untouched.
+    await alerts.sweepArtistAlertsRetention(at(1 + 7 * 24 + 1));
+    const view = (await alerts.getManageView(token))!;
+    expect([view.suggestions.length, view.follows.length]).toEqual([0, 50]);
+  });
+
+  it("suggestions never alert, a requested one is followed only once added, and a failed email isn't counted", async () => {
+    await wipe();
+    sent.length = 0;
+    await addArtists(1);
+    const token = await subscribe("quiet@example.test", ["act 1000"], [], -48);
+    const r = await alerts.requestArtistAlerts({ email: "quiet@example.test", artistIds: [], requests: [{ name: "Future Act" }] }, at(-1));
+    if (r.outcome !== "manage") throw new Error(r.outcome);
+    await alerts.undoEmailCount(r.emailCount); // sending failed
+    expect((await alerts.requestArtistAlerts({ email: "quiet@example.test", artistIds: [], requests: [{ name: "Future Act" }] }, at(-0.9))).outcome).toBe("manage");
+
+    const id = await artistId("future act");
+    expect((await alerts.listRequestedArtists()).map((x) => x.followers)).toEqual([0]); // no confirmed follower yet
+    const added = await alerts.updateFollowsByManageToken(token, { add: [id], remove: [], requests: [] }, at(0));
+    expect(added!.newRequests.map((n) => n.displayName)).toEqual(["Future Act"]); // now the admin hears about it
+    expect((await alerts.getManageView(token))!.follows.map((f) => [f.displayName, f.state])).toContainEqual(["Future Act", "awaiting_verification"]);
+    // Naming a requested artist by id works only from one's own list.
+    const stranger = await subscribe("else@example.test", ["act 1000"], [], 0);
+    await alerts.updateFollowsByManageToken(stranger, { add: [id], remove: [], requests: [] }, at(0));
+    expect((await alerts.getManageView(stranger))!.follows.map((f) => f.displayName)).toEqual(["Act 1000"]);
+
+    await addArtists(1, "Tip");
+    await alerts.requestArtistAlerts({ email: "quiet@example.test", artistIds: ["art_tip-0000-1000"], requests: [] }, at(0));
+    await addEvent("t1", "Tip Night", ["Tip 1000"], { start: evStart(300) });
+    await runAt(1);
+    await runAt(4);
+    expect(sent.some((m) => m.text.includes("Tip Night"))).toBe(false);
+  });
+
+  it("manage link: only a confirmed address gets one, and each counts toward the manage form's daily email limit", async () => {
     await admin.query("DELETE FROM event_artists; DELETE FROM events; DELETE FROM alert_subscribers");
     await addEvent("l1", "Link Night", ["Daria Kolosova"], { start: evStart(100) });
     await alerts.runArtistAlerts("observe", (async () => ({ status: "sent", resendEmailId: "x" })) as never, at(0));
@@ -534,7 +659,6 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     expect(await alerts.requestManageLink(" Linked@Example.test ", at(2))).toEqual({ manageToken: token }); // 2
     expect(await alerts.requestManageLink("linked@example.test", at(3))).toEqual({ manageToken: token }); // 3
     expect(await alerts.requestManageLink("linked@example.test", at(4))).toBeNull(); // limit reached
-    expect((await alerts.requestArtistAlerts({ email: "linked@example.test", artistIds: [], requests: [{ name: "X Y" }] }, at(4))).outcome).toBe("limited");
     expect(await alerts.requestManageLink("linked@example.test", at(28))).toEqual({ manageToken: token }); // a day after the last one
   });
 
