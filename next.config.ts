@@ -35,6 +35,9 @@ const nextConfig: NextConfig = {
    *   (src/db/cultureBoxRoomConsolidation.ts) into the combined Black Box ·
    *   Red Box record e-cb859d30 — same night, same culture-box.com event page
    *   (only the #red-box fragment differs).
+   * - Fantasm, Poolen, 5 Feb 2027: the synced e-2705b41b (public 27 Oct–
+   *   2 Nov) was unpublished as a duplicate of e-19c22e88 — same venue and
+   *   start time.
    * Absolute www destination, so the redirect lands on the canonical host in
    * a single hop.
    */
@@ -48,6 +51,11 @@ const nextConfig: NextConfig = {
       {
         source: "/events/red-box-fia2thefloor-amittet-tinki-delff-e-a6cc4454",
         destination: `${SITE_URL}/events/black-box-taxman-dwonji-bobby-6-killa-hdn-dj-breakfast-maxi-mo-l-a-d-j-e-cb859d30`,
+        permanent: true,
+      },
+      {
+        source: "/events/fantasm-e-2705b41b",
+        destination: `${SITE_URL}/events/fantasm-e-19c22e88`,
         permanent: true,
       },
     ];
