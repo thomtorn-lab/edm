@@ -3,7 +3,7 @@ import { db } from "./client";
 import { artistGenreCache } from "./schema";
 import { drizzleCacheStore } from "./enrichment";
 import * as discogsClient from "@/lib/enrichment/discogsClient";
-import { getOrLookupArtistGenre } from "@/lib/enrichment/genreEnrichment";
+import { cachedNameMatch, getOrLookupArtistGenre } from "@/lib/enrichment/genreEnrichment";
 import { assessDiscogsSoundcloud, soundcloudProfilesFromUrls } from "@/lib/soundcloudEvidence/discogsCandidate";
 import {
   classifyDiscogsLookupFailure,
@@ -66,7 +66,7 @@ export async function resolveDiscogsSoundcloud(performers: readonly string[], ma
       if (!needsDiscogsSoundcloudLookup(byKey.get(key), now)) continue;
       summary.lookedUp++;
       try {
-        const entry = await getOrLookupArtistGenre(discogsLookupName(performer), drizzleCacheStore, discogsClient, now);
+        const entry = await getOrLookupArtistGenre(discogsLookupName(performer), drizzleCacheStore, discogsClient, now, { allowNameVariants: true });
         if (entry.lookupStatus !== "found" || !entry.discogsArtistId) {
           summary.missing += entry.lookupStatus === "not_found" ? 1 : 0;
           summary.uncertain += entry.lookupStatus === "ambiguous" ? 1 : 0;
@@ -81,7 +81,7 @@ export async function resolveDiscogsSoundcloud(performers: readonly string[], ma
         }
         const assessment =
           entry.identityConfidence === "medium"
-            ? assessDiscogsSoundcloud({ name: performer, lookupStatus: "found", identityConfidence: "medium", discogsUrls: urls, soundcloudDisplayName: displayName })
+            ? assessDiscogsSoundcloud({ name: performer, lookupStatus: "found", identityConfidence: "medium", discogsUrls: urls, soundcloudDisplayName: displayName, discogsNameMatch: cachedNameMatch(entry.evidence) })
             : { verdict: "uncertain" as const, reason: "Discogs identity is low (short name or no confirmed electronic releases)", profileUrl: null };
         summary[assessment.verdict]++;
         await db

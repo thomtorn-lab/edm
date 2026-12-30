@@ -402,3 +402,56 @@ describe("enrichEventGenre", () => {
     expect(client.searchCalls).toHaveLength(1); // no second lookup — cache satisfied it
   });
 });
+
+describe("name variants (2026-12-30): opt-in for the SoundCloud lookup, invisible to genre", () => {
+  const variants = { allowNameVariants: true };
+  const clientFor = (results: { id: number; title: string }[]) =>
+    fakeDiscogsClient({
+      searchArtist: async () => results,
+      getArtistReleaseIds: async () => [1],
+      getReleaseGenres: async () => ({ genres: ["Electronic"], styles: ["Techno"] }),
+    });
+
+  it("without the option a spelling variant is still not found", async () => {
+    const entry = await getOrLookupArtistGenre("Omar S", inMemoryCache(), clientFor([{ id: 7, title: "Omar-S" }]), NOW);
+    expect(entry).toMatchObject({ lookupStatus: "not_found", discogsArtistId: null });
+  });
+
+  it.each([
+    ["Omar S", "Omar-S", "variant"],
+    ["Sama’ Abdulhadi", "Sama' Abdulhadi (2)", "glyph"],
+  ])("with it %s finds %s, noted in the evidence and without a genre", async (name, title, nameMatch) => {
+    const entry = await getOrLookupArtistGenre(name, inMemoryCache(), clientFor([{ id: 7, title }]), NOW, variants);
+    expect(entry).toMatchObject({ lookupStatus: "found", identityConfidence: "medium", discogsArtistId: 7, proposedGenre: null, genreConfidence: null, evidence: { nameMatch } });
+  });
+
+  it("an exact match wins over any variant and is stored exactly as before", async () => {
+    const results = [{ id: 7, title: "Omar-S" }, { id: 8, title: "Omar S" }];
+    const withOption = await getOrLookupArtistGenre("Omar S", inMemoryCache(), clientFor(results), NOW, variants);
+    expect(withOption).toEqual(await getOrLookupArtistGenre("Omar S", inMemoryCache(), clientFor(results), NOW));
+    expect(withOption).toMatchObject({ discogsArtistId: 8, proposedGenre: "techno" });
+  });
+
+  it("several variants, or several exact names, are ambiguous", async () => {
+    const twoVariants = await getOrLookupArtistGenre("Omar S", inMemoryCache(), clientFor([{ id: 7, title: "Omar-S" }, { id: 9, title: "Omars" }]), NOW, variants);
+    expect(twoVariants).toMatchObject({ lookupStatus: "ambiguous", discogsArtistId: null });
+    const twoExact = await getOrLookupArtistGenre("Romes Act", inMemoryCache(), clientFor([{ id: 1, title: "Romes Act" }, { id: 2, title: "Romes Act (2)" }]), NOW, variants);
+    expect(twoExact).toMatchObject({ lookupStatus: "ambiguous", discogsArtistId: null });
+  });
+
+  it("names of four letters or fewer are never matched by variant", async () => {
+    const entry = await getOrLookupArtistGenre("Ame", inMemoryCache(), clientFor([{ id: 7, title: "Âme" }]), NOW, variants);
+    expect(entry.lookupStatus).toBe("not_found");
+  });
+
+  it("a later genre refresh of an expired variant row finds the same artist again, still without a genre", async () => {
+    const cache = inMemoryCache();
+    const client = clientFor([{ id: 7, title: "Omar-S" }]);
+    await getOrLookupArtistGenre("Omar S", cache, client, NOW, variants);
+    const later = new Date(NOW.getTime() + 91 * 24 * 60 * 60 * 1000);
+    const result = await enrichEventGenre(["Omar S"], cache, client, later);
+    expect(client.searchCalls).toHaveLength(2);
+    expect(result.genre).toBeNull();
+    expect(result.perArtist[0]).toMatchObject({ lookupStatus: "found", discogsArtistId: 7 });
+  });
+});

@@ -6,9 +6,9 @@ import type { EventSoundcloudAdminState, EventSoundcloudArtistState } from "@/db
 /**
  * Manual SoundCloud profile link per lineup artist, inside the event's admin
  * edit view (2026-11-16). Talks to /api/admin/events/[id]/soundcloud only
- * and saves on its own buttons, like EventYoutubePanel. A manual link
- * applies to this event only, wins over the source's link, and no sync
- * changes it.
+ * and saves on its own buttons, like EventYoutubePanel. A manual link wins
+ * over the source's link on this event, no sync changes it, and other events
+ * with the same artist reuse it when they have none (2026-12-30).
  */
 
 const buttonCls =
@@ -163,7 +163,7 @@ export default function EventSoundcloudPanel({ eventId }: { eventId: string }) {
           Reload SoundCloud links
         </button>
       </div>
-      <p className="text-[11px] text-text-tertiary">A manual link applies to this event only, replaces the automatic one, and is never changed by sync.</p>
+      <p className="text-[11px] text-text-tertiary">A manual link replaces the automatic one on this event and is never changed by sync. Other events with the same artist reuse it when they have no link of their own.</p>
       {loading && <p className="text-xs text-text-secondary">Loading…</p>}
       {state && state.artists.length === 0 && <p className="text-xs text-text-secondary">This event has no lineup.</p>}
       {state && state.artists.length > 0 && (

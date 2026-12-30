@@ -65,9 +65,11 @@ export function verifiedDiscogsProfile(row: { lookupStatus: string; identityConf
  * Performers worth a Discogs lookup after a sync: single performers (B2B
  * sides count; "&"/"x" entries never) that the shared identity rules
  * classify high on their own (a distinctive name), and that have no
- * SoundCloud link from this run. Title-copy, short, event-word and multi-act
- * names are skipped: the identity rules would not show a profile for them,
- * so a lookup has no expected gain. Distinct, in first-seen order.
+ * SoundCloud link from this run. A distinctive name that is also the event's
+ * title ("Bicep" by Bicep) counts too (2026-12-30): the title only prompts
+ * the lookup, the profile is shown solely on the full Discogs check
+ * (src/lib/queries.ts). Short, event-word and multi-act names are skipped:
+ * no profile would be shown for them. Distinct, in first-seen order.
  */
 export function discogsLookupCandidates(events: readonly { title: string; artists: readonly string[] }[], linkedNames: ReadonlySet<string>): string[] {
   const out = new Map<string, string>();
@@ -76,7 +78,7 @@ export function discogsLookupCandidates(events: readonly { title: string; artist
       if (linkedNames.has(entry)) continue;
       for (const part of splitLineupEntry(entry)) {
         const c = classifyAppearance({ entry, part, eventTitle: e.title, lineupSize: e.artists.length, hasSourceHandle: false, venueKeys: new Set() });
-        if (c.confidence !== "high" || c.bucket !== "distinct") continue;
+        if (c.bucket !== "distinct" && c.bucket !== "title_copy") continue;
         const key = discogsCacheKey(part.name);
         if (key && !out.has(key)) out.set(key, part.name);
       }

@@ -146,8 +146,11 @@ export function matchStoredLinksByIdentityKey(
  * (2026-11-16). Stored in event_soundcloud_links like a venue's links, under
  * this one inactive source row that no adapter ever syncs, so no sync can
  * overwrite or delete them (every sync only touches its own source's rows).
- * Manual links apply to their own event only: the cross-event reuse and
- * Artist Alerts' identity input leave them out.
+ * A manual link always wins on its own event. Since 2026-12-30 the event
+ * pages also reuse it for the same artist on other events, under the same
+ * rules as a venue's link (src/lib/queries.ts reusedSoundcloudRows): unique
+ * identity key, one performer, one profile. Artist Alerts' identity input
+ * leaves manual links out.
  */
 export const ADMIN_SOUNDCLOUD_SOURCE_ID = "src-admin-manual";
 

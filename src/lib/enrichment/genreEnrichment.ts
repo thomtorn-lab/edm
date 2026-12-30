@@ -3,6 +3,7 @@ import type { ConfidenceLevel } from "../types";
 import { genreConfidenceForEvidence } from "../classification";
 import { mapDiscogsEvidenceToGenre } from "./discogsGenreMapping";
 import type { DiscogsArtistSearchResult, DiscogsReleaseGenreData } from "./discogsClient";
+import { nameMatchTier, type NameMatchTier } from "./artistNameVariants";
 
 /**
  * Pure(-ish) genre enrichment orchestration — the actual Discogs HTTP calls
@@ -106,6 +107,32 @@ export function isShortGenericArtistName(cleanedName: string): boolean {
   return lettersOnly.length > 0 && lettersOnly.length <= SHORT_GENERIC_NAME_MAX_LETTERS;
 }
 
+export interface ArtistLookupOptions {
+  /**
+   * Also accept a Discogs name that differs only as nameMatchTier allows,
+   * when no name matches exactly (2026-12-30). Set by the Discogs ->
+   * SoundCloud lookup only. Such a match never proposes a genre.
+   */
+  allowNameVariants?: boolean;
+}
+
+/** How the Discogs name of a cached "found" row matched the lineup name; "exact" for every row without a note. */
+export function cachedNameMatch(evidence: unknown): NameMatchTier {
+  const tier = evidence && typeof evidence === "object" ? (evidence as Record<string, unknown>).nameMatch : null;
+  return tier === "glyph" || tier === "variant" ? tier : "exact";
+}
+
+/** The Discogs results to consider the same name: exact ones if any, else (only when allowed) the strictest looser tier with a match. */
+function sameNameMatches(matches: DiscogsArtistSearchResult[], target: string, allowNameVariants: boolean): { tier: NameMatchTier; hits: DiscogsArtistSearchResult[] } {
+  const exact = matches.filter((m) => stripDiscogsDisambiguationSuffix(m.title).toLowerCase() === target);
+  if (exact.length > 0 || !allowNameVariants) return { tier: "exact", hits: exact };
+  const tiers = matches.map((m) => nameMatchTier(stripDiscogsDisambiguationSuffix(m.title), target));
+  // "exact" here can only be a whitespace/Unicode-composition difference the comparison above did not fold.
+  const glyph = matches.filter((_, i) => tiers[i] === "exact" || tiers[i] === "glyph");
+  if (glyph.length > 0) return { tier: "glyph", hits: glyph };
+  return { tier: "variant", hits: matches.filter((_, i) => tiers[i] === "variant") };
+}
+
 /**
  * Looks up one artist against Discogs (no cache involved — callers go
  * through getOrLookupArtistGenre for that). Disambiguation: only an EXACT
@@ -122,12 +149,13 @@ export function isShortGenericArtistName(cleanedName: string): boolean {
 async function lookupArtistViaDiscogs(
   artistNameRaw: string,
   client: DiscogsLookupClient,
+  allowNameVariants: boolean,
 ): Promise<Omit<ArtistCacheEntry, "classificationMethod" | "lookedUpAt" | "expiresAt">> {
   const cleanedName = cleanArtistDisplayName(artistNameRaw);
   const normalized = normalizeArtistName(cleanedName);
   const target = normalized;
   const matches = await client.searchArtist(cleanedName);
-  const exact = matches.filter((m) => stripDiscogsDisambiguationSuffix(m.title).toLowerCase() === target);
+  const { tier, hits: exact } = sameNameMatches(matches, target, allowNameVariants);
 
   if (exact.length === 0) {
     return {
@@ -179,7 +207,8 @@ async function lookupArtistViaDiscogs(
   // "no genre found". Never emit a proposed genre/confidence unless identity
   // confidence actually cleared "medium".
   const identityConfidence: IdentityConfidence = !shortGenericName && aggregation.confirmedElectronic ? "medium" : "low";
-  const proposedGenre = identityConfidence === "medium" ? aggregation.genre : null;
+  // A spelling-variant match exists for the SoundCloud lookup only: genre keeps requiring the exact name.
+  const proposedGenre = identityConfidence === "medium" && tier === "exact" ? aggregation.genre : null;
 
   return {
     artistNameNormalized: normalized,
@@ -193,6 +222,7 @@ async function lookupArtistViaDiscogs(
       cleanedArtistName: cleanedName,
       discogsArtistId: artist.id,
       discogsArtistTitle: artist.title,
+      ...(tier !== "exact" && { nameMatch: tier }),
       releasesExamined: releases,
       matchedStyles: aggregation.matchedStyles,
       confirmedElectronic: aggregation.confirmedElectronic,
@@ -208,6 +238,7 @@ export async function getOrLookupArtistGenre(
   cache: ArtistGenreCacheStore,
   client: DiscogsLookupClient,
   now: Date = new Date(),
+  options: ArtistLookupOptions = {},
 ): Promise<ArtistCacheEntry> {
   const normalized = normalizeArtistName(cleanArtistDisplayName(artistNameRaw));
   const cached = await cache.get(normalized);
@@ -215,7 +246,10 @@ export async function getOrLookupArtistGenre(
     return cached;
   }
 
-  const result = await lookupArtistViaDiscogs(artistNameRaw, client);
+  // An expired variant match is looked up the same way again, whoever asks:
+  // a genre refresh must not turn it into "not found" and drop its verified profile.
+  const allowNameVariants = options.allowNameVariants === true || (cached !== null && cachedNameMatch(cached.evidence) !== "exact");
+  const result = await lookupArtistViaDiscogs(artistNameRaw, client, allowNameVariants);
   const entry: ArtistCacheEntry = {
     ...result,
     classificationMethod: CLASSIFICATION_METHOD,
