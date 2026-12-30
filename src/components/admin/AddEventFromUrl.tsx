@@ -11,8 +11,6 @@ import { isValidHttpUrl } from "@/lib/urlValidation";
 import { copenhagenDateTimeInputToIso, toCopenhagenDateTimeInput } from "@/lib/format";
 import { getGenre, isGenreSlug } from "@/lib/taxonomy";
 import { EventFieldEditorTop, EventFieldEditorBottom } from "./EventFieldEditor";
-import EventYoutubePanel from "./EventYoutubePanel";
-import EventSoundcloudPanel from "./EventSoundcloudPanel";
 
 interface ExtractResponse {
   raw: RawCandidateEvent;
@@ -255,15 +253,10 @@ export default function AddEventFromUrl() {
           </p>
 
           {data.persisted.kind === "event" ? (
-            <>
-              <p className="mt-3 text-xs text-accent-strong">
-                Published directly (high confidence, complete record) —{" "}
-                <Link href={`/events/${data.persisted.id}`} className="underline">view on the site</Link>.
-              </p>
-              {/* The existing YouTube and SoundCloud panels, available right away (same panels as "All events"). */}
-              <EventYoutubePanel eventId={data.persisted.id} />
-              <EventSoundcloudPanel eventId={data.persisted.id} />
-            </>
+            <p className="mt-3 text-xs text-accent-strong">
+              Published directly (high confidence, complete record) —{" "}
+              <Link href={`/events/${data.persisted.id}`} className="underline">view on the site</Link>.
+            </p>
           ) : (
             <p className="mt-3 text-xs text-text-secondary">
               Saved to:{" "}

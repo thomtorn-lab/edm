@@ -74,3 +74,26 @@ describe("formatDailyLinksReport", () => {
     expect(text).toContain("Opslag: Discogs 4 (3 venter), YouTube 0 (0 venter).");
   });
 });
+
+describe("the notice about videos to review", () => {
+  const report = (videosToReview?: { total: number; replacements: number }) => ({
+    eventsChecked: 1,
+    soundcloud: { lookedUp: 0, remaining: 0, added: [] },
+    youtube: { enabled: true, artistsLookedUp: 0, remaining: 0, added: [] },
+    errors: [],
+    videosToReview,
+  });
+  it("comes first, with the number, the replacements among them and the link", () => {
+    const { text } = formatDailyLinksReport(report({ total: 4, replacements: 2 }), new Map());
+    expect(text.startsWith(">>> 4 VIDEOER TIL GENNEMGANG\nHeraf mulige erstatninger for godkendte videoer: 2\nGennemgå her: https://www.electroniccph.com/admin/videos\n\nKontrollerede events: 1")).toBe(true);
+  });
+  it("handles one video, and says nothing about replacements when there are none", () => {
+    const { subject, text } = formatDailyLinksReport(report({ total: 1, replacements: 0 }), new Map());
+    expect(subject).toMatch(/, 1 video til gennemgang$/);
+    expect(text).not.toContain("erstatninger");
+  });
+  it.each([undefined, { total: 0, replacements: 0 }])("is absent when nothing waits (%j)", (v) => {
+    const { subject, text } = formatDailyLinksReport(report(v), new Map());
+    expect(subject + text).not.toMatch(/gennemgang/i);
+  });
+});
