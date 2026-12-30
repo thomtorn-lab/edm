@@ -14,15 +14,6 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
 }));
 
-// The manual YouTube panel has its own tests (EventYoutubePanel.test.tsx);
-// stubbed here to check only where and for which event it is shown.
-vi.mock("./EventYoutubePanel", () => ({
-  default: ({ eventId }: { eventId: string }) => <div data-testid="youtube-panel">{eventId}</div>,
-}));
-vi.mock("./EventSoundcloudPanel", () => ({
-  default: ({ eventId }: { eventId: string }) => <div data-testid="soundcloud-panel">{eventId}</div>,
-}));
-
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -237,8 +228,8 @@ describe("AddEventFromUrl — changing the genre of a published event is an expl
   });
 });
 
-describe("AddEventFromUrl — manual YouTube choice right after creation", () => {
-  it("shows the existing YouTube panel for an event Analyze published directly", async () => {
+describe("AddEventFromUrl — an event Analyze published directly", () => {
+  it("links to the event without opening the YouTube and SoundCloud panels", async () => {
     const response = discoveryExtractResponse({
       result: { ...discoveryExtractResponse().result, genre: "techno", genreConfidence: "high", decision: "auto_publish" },
       persisted: { kind: "event", id: "e-abc12345" },
@@ -247,16 +238,8 @@ describe("AddEventFromUrl — manual YouTube choice right after creation", () =>
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => response });
     vi.stubGlobal("fetch", fetchMock);
     await analyze(fetchMock);
-    expect(screen.getByTestId("youtube-panel").textContent).toBe("e-abc12345");
-    expect(screen.getByTestId("soundcloud-panel").textContent).toBe("e-abc12345");
-  });
-
-  it("shows no YouTube panel while the candidate is only a Discovery Queue row (no event yet)", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => discoveryExtractResponse() });
-    vi.stubGlobal("fetch", fetchMock);
-    await analyze(fetchMock);
-    expect(screen.queryByTestId("youtube-panel")).toBeNull();
-    expect(screen.queryByTestId("soundcloud-panel")).toBeNull();
+    expect(screen.getByRole("link", { name: "view on the site" }).getAttribute("href")).toBe("/events/e-abc12345");
+    expect(fetchMock).toHaveBeenCalledTimes(1); // the analysis itself; no panel loads anything
   });
 });
 

@@ -443,6 +443,7 @@ describe.runIf(CAN_RUN)("stored YouTube data against a real PostgreSQL", () => {
       await reviews.decideVideoReview("unresolved", "Head", NEXT, NOW, youtube());
       expect(await shown("e-1", ["Head", "Support"])).toBe(NEXT);
       expect((await row("head")).rejected_videos).toEqual([]);
+      expect(await reviews.countVideosToReview(NOW)).toEqual({ total: 0, replacements: 0 });
       expect((await reviews.getReviewQueue(NOW)).waiting).toMatchObject([{ artistName: "Head", unresolved: true }]);
     });
 
@@ -467,6 +468,8 @@ describe.runIf(CAN_RUN)("stored YouTube data against a real PostgreSQL", () => {
       await titled("head", "ccccccccccc");
       const queue = await reviews.getReviewQueue(NOW);
       expect(queue.approved[0].durationSeconds).toBe(3600);
+      // The email counts both: Head's video and the newer one would each replace the approved one.
+      expect(await reviews.countVideosToReview(NOW)).toEqual({ total: 2, replacements: 2 });
       expect(queue.waiting.find((i) => i.kind === "newer")).toMatchObject({ videoId: NEXT, durationSeconds: 5400 });
       await reviews.decideVideoReview("approve", "Support", NEXT, NOW, youtube());
       expect(await row("support")).toMatchObject({ video_id: NEXT, video_title: `${NEXT} live, new title`, last_verified_at: NOW, status: "accepted" });

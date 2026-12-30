@@ -161,6 +161,12 @@ export async function getReviewQueue(now: Date = new Date()): Promise<ReviewQueu
   };
 }
 
+/** The page's "To review" list as numbers, for the daily email. Videos already left unresolved are not counted. */
+export async function countVideosToReview(now: Date = new Date()): Promise<{ total: number; replacements: number }> {
+  const items = (await getReviewQueue(now)).waiting.filter((i) => !i.unresolved);
+  return { total: items.length, replacements: items.filter((i) => i.kind !== "shown").length };
+}
+
 /** Saves the reviews only if nobody changed them meanwhile. */
 async function saveReviews(key: string, before: VideoReview[], next: VideoReview[]): Promise<boolean> {
   const saved = await db

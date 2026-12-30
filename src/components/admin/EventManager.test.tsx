@@ -12,8 +12,8 @@ vi.mock("next/navigation", () => ({
 // The edit view's YouTube panel loads its own state with fetch; it has its
 // own tests (EventYoutubePanel.test.tsx) and is stubbed here so the fetch
 // assertions below only see the event form's own requests.
-vi.mock("./EventYoutubePanel", () => ({ default: () => null }));
-vi.mock("./EventSoundcloudPanel", () => ({ default: () => null }));
+vi.mock("./EventYoutubePanel", () => ({ default: ({ eventId }: { eventId: string }) => <div data-testid="youtube-panel">{eventId}</div> }));
+vi.mock("./EventSoundcloudPanel", () => ({ default: ({ eventId }: { eventId: string }) => <div data-testid="soundcloud-panel">{eventId}</div> }));
 
 afterEach(() => {
   cleanup();
@@ -1195,5 +1195,14 @@ describe("EventManager — search", () => {
     fireEvent.change(input, { target: { value: " E-2 " } });
     expect(screen.queryByText("Kaj - Din ven i solen")).toBeNull();
     expect(screen.getByText("Warehouse Night")).toBeTruthy();
+  });
+});
+
+describe("EventManager — video and SoundCloud editing", () => {
+  it("offers both panels for the event in its edit view (the only place, 2026-12-30)", () => {
+    render(<EventManager events={[makeEvent()]} venues={VENUES} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByTestId("youtube-panel").textContent).toBe("e-1");
+    expect(screen.getByTestId("soundcloud-panel").textContent).toBe("e-1");
   });
 });

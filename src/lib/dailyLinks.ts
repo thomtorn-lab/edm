@@ -3,6 +3,7 @@ import { cachedVideoMeetsContentRules, isRejectedVideo, type RejectedVideo } fro
 import { isApprovedVideo, type VideoReview } from "./enrichment/youtubeVideoReview";
 import { previewLookupNames } from "./enrichment/b2bPair";
 import { headlinersFirst, isHeadlinerName } from "./enrichment/eventVideoChoice";
+import { SITE_URL } from "./siteUrl";
 import type { YoutubeDataReport } from "./youtubeDataRetention";
 import { discogsCacheKey, discogsLookupCandidates } from "./soundcloudEvidence/discogsSoundcloud";
 
@@ -183,12 +184,14 @@ export interface DailyLinksReport {
   };
   /** Stored YouTube data kept within the 30-day limit (src/db/youtubeDataRetention.ts); its errors are in `errors`. */
   youtubeData?: Omit<YoutubeDataReport, "errors">;
+  /** Videos nobody has judged yet in /admin/videos after this run; `replacements` of them would replace an approved video. */
+  videosToReview?: { total: number; replacements: number };
   errors: string[];
 }
 
-/** The report is emailed only when a link was added or something failed; otherwise it is logged only. */
+/** The report is emailed only when a link was added, a video waits for review or something failed; otherwise it is logged only. */
 export function shouldEmailDailyLinksReport(report: DailyLinksReport): boolean {
-  return report.soundcloud.added.length > 0 || report.youtube.added.length > 0 || report.errors.length > 0;
+  return report.soundcloud.added.length > 0 || report.youtube.added.length > 0 || (report.videosToReview?.total ?? 0) > 0 || report.errors.length > 0;
 }
 
 const MAX_LISTED = 15;
@@ -201,7 +204,17 @@ export function formatDailyLinksReport(report: DailyLinksReport, events: Readonl
   };
   const sc = report.soundcloud.added;
   const yt = report.youtube.added;
+  const review = report.videosToReview;
+  const toReview = review && review.total > 0 ? `${review.total} ${review.total === 1 ? "video" : "videoer"} til gennemgang` : null;
   const lines: string[] = [
+    ...(review && toReview
+      ? [
+          `>>> ${toReview.toUpperCase()}`,
+          ...(review.replacements > 0 ? [`Heraf mulige erstatninger for godkendte videoer: ${review.replacements}`] : []),
+          `Gennemgå her: ${SITE_URL}/admin/videos`,
+          "",
+        ]
+      : []),
     `Kontrollerede events: ${report.eventsChecked}`,
     `Nye SoundCloud-links: ${sc.length}`,
     `Nye YouTube-videoer: ${report.youtube.enabled ? yt.length : "– (YouTube-delen er slået fra)"}`,
@@ -229,6 +242,6 @@ export function formatDailyLinksReport(report: DailyLinksReport, events: Readonl
   if (rechecked && rechecked.artists > 0) lines.push(`Genvurderet efter nye regler uden ny søgning: ${rechecked.artists} artister, ${rechecked.found} fik en ny video (metadata-screenet), ${rechecked.dropped ?? 0} mistede en uegnet.`);
   const data = report.youtubeData;
   if (data) lines.push(`YouTube-data (30-dagesregel): ${data.refreshed} opdateret, ${data.dropped} fjernet, ${data.searchRecordsDeleted} søgeposter slettet.`);
-  const subject = `Electronic CPH links: +${sc.length} SoundCloud, +${report.youtube.enabled ? yt.length : 0} YouTube${report.errors.length > 0 ? `, ${report.errors.length} fejl` : ""}`;
+  const subject = `Electronic CPH links: +${sc.length} SoundCloud, +${report.youtube.enabled ? yt.length : 0} YouTube${report.errors.length > 0 ? `, ${report.errors.length} fejl` : ""}${toReview ? `, ${toReview}` : ""}`;
   return { subject, text: lines.join("\n") };
 }
