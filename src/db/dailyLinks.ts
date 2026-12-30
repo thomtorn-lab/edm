@@ -4,7 +4,7 @@ import { artistGenreCache, artistYoutubePreviewCache } from "./schema";
 import { resolveDiscogsSoundcloud } from "./discogsSoundcloud";
 import { drizzleCacheStore as youtubeCacheStore } from "./youtubePreview";
 import { upcomingEvents } from "./upcomingEvents";
-import { maintainVideoReviews } from "./youtubeVideoReviews";
+import { countVideosToReview, maintainVideoReviews } from "./youtubeVideoReviews";
 import { refreshStoredYoutubeData } from "./youtubeDataRetention";
 import { recheckStoredYoutubeSearches } from "./youtubeRecheck";
 import * as youtubeClient from "@/lib/enrichment/youtubeClient";
@@ -275,9 +275,16 @@ export async function runDailyLinks(deps: DailyLinksDeps = {}): Promise<DailyLin
     }
   }
 
+  // Last, so it counts what is in the review queue after everything above.
+  try {
+    report.videosToReview = await countVideosToReview(clock());
+  } catch (err) {
+    report.errors.push(`Optælling af videoer til gennemgang fejlede: ${message(err)}`);
+  }
+
   const { subject, text } = formatDailyLinksReport(report, new Map(list.map((e) => [e.id, e])));
   console.log(`[daily-links] ${subject}\n${text}`);
-  // Email only when there is something to act on: a new link or an error.
+  // Email only when there is something to act on: a new link, a video to review or an error.
   // A quiet day is in the log only.
   let emailSent = false;
   if (shouldEmailDailyLinksReport(report)) {

@@ -8,6 +8,9 @@ vi.mock("./client", () => ({
 }));
 const resolveDiscogsSoundcloud = vi.fn();
 vi.mock("./discogsSoundcloud", () => ({ resolveDiscogsSoundcloud: (...a: unknown[]) => resolveDiscogsSoundcloud(...a) }));
+const countVideos = vi.fn();
+const maintain = vi.fn();
+vi.mock("./youtubeVideoReviews", () => ({ countVideosToReview: (...a: unknown[]) => countVideos(...a), maintainVideoReviews: (...a: unknown[]) => maintain(...a) }));
 vi.mock("./youtubePreview", () => ({ drizzleCacheStore: {} }));
 const refreshData = vi.fn();
 vi.mock("./youtubeDataRetention", () => ({ refreshStoredYoutubeData: (...a: unknown[]) => refreshData(...a) }));
@@ -49,7 +52,7 @@ beforeEach(() => {
     { id: "late", title: "Late", startDatetime: start("29"), endDatetime: null, artists: ["Moor Mother"] },
     { id: "early", title: "Early", startDatetime: start("21"), endDatetime: null, artists: ["Amelie Duchow", "Byetone"] },
   ]);
-  for (const f of [refreshData, resolveDiscogsSoundcloud, getOrMatch, send, sleep, ...Object.values(q)]) f.mockReset();
+  for (const f of [countVideos, maintain, refreshData, resolveDiscogsSoundcloud, getOrMatch, send, sleep, ...Object.values(q)]) f.mockReset();
   q.getSoundcloudLinksForEvents.mockResolvedValue(new Map([["early", []], ["late", []]]));
   q.readEventOverrides.mockResolvedValue(new Map());
   q.getPreviewAvailabilityForEvents.mockResolvedValue([false, false]);
@@ -60,6 +63,8 @@ beforeEach(() => {
   );
   resolveDiscogsSoundcloud.mockResolvedValue(okSummary());
   getOrMatch.mockResolvedValue({ status: "abstain" });
+  countVideos.mockResolvedValue({ total: 0, replacements: 0 });
+  maintain.mockResolvedValue([]);
   refreshData.mockResolvedValue({ refreshed: 0, dropped: 0, searchRecordsDeleted: 0, errors: [] });
 });
 
@@ -312,5 +317,29 @@ describe("report email", () => {
     send.mockRejectedValue(new Error("Email is not configured"));
     const r = await run();
     expect(r.emailSent).toBe(false);
+  });
+});
+
+describe("runDailyLinks — videos to review", () => {
+  it("counts after all matching, and that alone sends the usual email with the link", async () => {
+    q.getEventYoutubePreview.mockResolvedValue(null);
+    countVideos.mockImplementation(async () => {
+      expect(getOrMatch).toHaveBeenCalled();
+      return { total: 3, replacements: 1 };
+    });
+    const r = await run({ youtubeEnabled: true });
+    expect(r.errors).toEqual([]);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0].subject).toBe("Electronic CPH links: +0 SoundCloud, +0 YouTube, 3 videoer til gennemgang");
+    expect(send.mock.calls[0][0].text).toContain("https://www.electroniccph.com/admin/videos");
+  });
+  it("sends nothing when no video waits and nothing else happened", async () => {
+    await run();
+    expect(send).not.toHaveBeenCalled();
+  });
+  it("a failed count is reported as an error; the rest of the report still goes out", async () => {
+    countVideos.mockRejectedValue(new Error("db down"));
+    expect((await run()).errors).toEqual(["Optælling af videoer til gennemgang fejlede: db down"]);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });
