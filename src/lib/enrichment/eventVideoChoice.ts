@@ -30,12 +30,15 @@ export function headlinersFirst(names: readonly string[], headliners: readonly s
  * recording is with someone else; within each group a solo recording (or a
  * pair's identical matchup) comes before a shared one; then lineup order.
  * A video an editor pinned to an artist stays wherever lineup order showed it.
+ *
+ * An approved video that this event already shows (`keep`) only gives way to
+ * another approved one: then the same order applies among approved videos.
  */
-export function chooseEventVideo<T extends { name: string; videoTitle: string | null; pinned?: boolean }>(usable: readonly T[], headliners: readonly string[]): T | null {
+export function chooseEventVideo<T extends { name: string; videoTitle: string | null; pinned?: boolean; approved?: boolean; keep?: boolean }>(usable: readonly T[], headliners: readonly string[]): T | null {
   if (usable[0]?.pinned) return usable[0];
   const score = (v: T) => (isHeadlinerName(v.name, headliners) ? 2 : 0) + (isSharedBilling(v.videoTitle ?? "", v.name) ? 0 : 1);
   let best: T | null = null;
-  for (const v of usable) if (!best || score(v) > score(best)) best = v;
+  for (const v of usable.some((u) => u.keep) ? usable.filter((u) => u.approved) : usable) if (!best || score(v) > score(best)) best = v;
   return best;
 }
 

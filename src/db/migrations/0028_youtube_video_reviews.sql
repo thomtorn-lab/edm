@@ -1,0 +1,1 @@
+ALTER TABLE "artist_youtube_preview_cache" ADD COLUMN "video_reviews" jsonb DEFAULT '[]'::jsonb NOT NULL;

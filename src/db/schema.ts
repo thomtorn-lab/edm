@@ -9,6 +9,7 @@ import {
   jsonb,
   index,
 } from "drizzle-orm/pg-core";
+import type { VideoReview } from "../lib/enrichment/youtubeVideoReview";
 
 /**
  * Canonical persistent schema. Mirrors the shapes in src/lib/types.ts
@@ -489,6 +490,13 @@ export const artistYoutubePreviewCache = pgTable("artist_youtube_preview_cache",
    * src/db/youtubeVideoRejection.ts, never by the matcher.
    */
   rejectedVideos: jsonb("rejected_videos").$type<{ videoId: string; rejectedAt: string }[]>().notNull().default([]),
+  /**
+   * Manual review verdicts per video for this artist (2026-12-30; rules in
+   * src/lib/enrichment/youtubeVideoReview.ts). Written only by
+   * src/db/youtubeVideoReviews.ts and the rejection, never by the matcher.
+   * An unsuitable video goes in rejected_videos above.
+   */
+  videoReviews: jsonb("video_reviews").$type<VideoReview[]>().notNull().default([]),
   matchedAt: timestamp("matched_at", { withTimezone: true }).notNull().defaultNow(),
   /**
    * Last time an ACCEPTED match's embeddable/public status was confirmed

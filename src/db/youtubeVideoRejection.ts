@@ -15,12 +15,16 @@ import { cleanArtistDisplayName, normalizeArtistName, type RejectedVideo } from 
 const c = artistYoutubePreviewCache;
 const keyOf = (artistName: string) => normalizeArtistName(cleanArtistDisplayName(artistName));
 
+/** An approval ends with the rejection; undoing it leaves the video unresolved, not approved. */
+const withoutApproval = (videoId: string) =>
+  sql`coalesce((select jsonb_agg(case when r->>'videoId' = ${videoId} then (r - 'events') || '{"verdict":"unresolved"}'::jsonb else r end) from jsonb_array_elements(${c.videoReviews}) r), '[]'::jsonb)`;
+
 export async function rejectArtistVideo(artistName: string, videoId: string, now: Date = new Date()): Promise<void> {
   const added: RejectedVideo = { videoId, rejectedAt: now.toISOString() };
   // Appended in SQL, so two rejections at the same time cannot overwrite each other.
   await db
     .update(c)
-    .set({ rejectedVideos: sql`${c.rejectedVideos} || ${JSON.stringify([added])}::jsonb`, expiresAt: now })
+    .set({ rejectedVideos: sql`${c.rejectedVideos} || ${JSON.stringify([added])}::jsonb`, videoReviews: withoutApproval(videoId), expiresAt: now })
     .where(and(eq(c.artistNameNormalized, keyOf(artistName)), sql`not ${c.rejectedVideos} @> ${JSON.stringify([{ videoId }])}::jsonb`));
 }
 

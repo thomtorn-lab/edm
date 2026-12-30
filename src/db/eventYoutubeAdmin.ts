@@ -4,7 +4,7 @@ import { enrichArtistYoutubePreviews } from "./youtubePreview";
 import { previewLookupNames } from "@/lib/enrichment/b2bPair";
 import { getVideoSnippet, type YoutubeVideoSnippet } from "@/lib/enrichment/youtubeClient";
 import { isVideoPlayable, parseYoutubeVideoId, resolveEventOverride } from "@/lib/eventYoutubeOverride";
-import { getArtistYoutubePreviewForLineup } from "@/lib/queries";
+import { getAutomaticEventPreview } from "@/lib/queries";
 
 /**
  * Admin-UI side of per-event YouTube videos (2026-10-24): the same
@@ -78,7 +78,7 @@ export async function getEventYoutubeAdminState(eventId: string): Promise<EventY
   const event = await requireEvent(eventId);
   const [row, autoMatch, rejected] = await Promise.all([
     getOverride(event.id),
-    getArtistYoutubePreviewForLineup(previewLookupNames(event.artists, event.lineupEntries)),
+    getAutomaticEventPreview(event),
     rejectedVideosForLineup(previewLookupNames(event.artists, event.lineupEntries)),
   ]);
   const decision = resolveEventOverride(row);
@@ -117,7 +117,7 @@ export async function getEventYoutubeAdminState(eventId: string): Promise<EventY
  */
 export async function rejectEventYoutubeMatch(eventId: string, videoId: unknown): Promise<EventYoutubeAdminState> {
   const event = await requireEvent(eventId);
-  const match = await getArtistYoutubePreviewForLineup(previewLookupNames(event.artists, event.lineupEntries));
+  const match = await getAutomaticEventPreview(event);
   if (!match || match.videoId !== videoId) {
     throw new EventYoutubeAdminError("That video is no longer the automatic match — nothing was saved. Reload to see the current one.", 409);
   }

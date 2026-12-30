@@ -10,6 +10,8 @@ import type { ArtistPreviewCacheEntry } from "./enrichment/youtubePreviewMatchin
  *   - video title, channel id/title and category of a matched or chosen video;
  *   - the search record in artist_youtube_preview_cache.evidence (every
  *     candidate's title, channel, date and duration).
+ *   - the video id and length in a manual review (video_reviews): confirmed
+ *     daily, deleted when YouTube has not confirmed them for 29 days.
  * Our own decisions (kept as long as we want):
  *   - manual_block, rejected_videos, and an event override's mode, chosen
  *     video id and artist name;
@@ -27,7 +29,7 @@ export const REFRESH_AFTER_DAYS = 20;
 export const DELETE_AFTER_DAYS = 29;
 
 /** Keys in `evidence` that hold YouTube API data. */
-export const API_DATA_EVIDENCE_KEYS = ["primaryAttempt", "fallbackAttempt", "lastKnownVideoId", "unpinned"] as const;
+export const API_DATA_EVIDENCE_KEYS = ["primaryAttempt", "fallbackAttempt", "lastKnownVideoId", "unpinned", "reviewCandidate"] as const;
 
 export const daysBefore = (now: Date, days: number): Date => new Date(now.getTime() - days * DAY_MS);
 
