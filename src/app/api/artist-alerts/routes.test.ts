@@ -73,6 +73,7 @@ describe("POST /api/artist-alerts/subscribe", () => {
     let res = await POST(post("https://x.test/api/artist-alerts/subscribe", { email: "a@example.test", artistIds: [ARTIST] }));
     expect(res.status).toBe(429);
     expect(await res.json()).toEqual({ error: ADDRESS_LIMIT_MESSAGE });
+    expect(ADDRESS_LIMIT_MESSAGE).toContain("at most 3 emails a day");
     requestArtistAlerts.mockResolvedValue({ outcome: "busy" });
     res = await POST(post("https://x.test/api/artist-alerts/subscribe", { email: "a@example.test", artistIds: [ARTIST] }));
     expect(await res.json()).toEqual({ error: BUSY_MESSAGE });
@@ -164,6 +165,19 @@ describe("POST /api/artist-alerts/manage-link", () => {
     expect(info).toHaveBeenCalledWith("artist alerts manage-link: spam trap filled; nothing sent");
     expect(JSON.stringify(info.mock.calls)).not.toContain("example.test");
     info.mockRestore();
+  });
+});
+
+describe("POST /api/artist-alerts/confirm", () => {
+  it("a used link gives no manage token and notifies nobody; it leads to the form that emails a manage link", async () => {
+    process.env.ARTIST_ALERTS_MODE = "live";
+    confirmArtistAlerts.mockResolvedValue("used");
+    const form = new FormData();
+    form.set("token", "t".repeat(43));
+    const res = await (await import("./confirm/route")).POST(new NextRequest("https://x.test/c", { method: "POST", body: form }));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("https://x.test/artists/manage?token=used");
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 });
 

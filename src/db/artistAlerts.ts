@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, count, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, count, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "./client";
 import { acquireSyncLock, releaseSyncLock } from "./sync";
 import { alertDeliveries, alertEmails, alertFollows, alertSubscribers, artists, events, venues } from "./schema";
@@ -7,7 +7,7 @@ import { publicUpcomingEventCondition, reconcileArtistAppearances, type Reconcil
 import { artistIdentityKey } from "../lib/artistIdentity/lineupIdentity";
 import { cleanArtistDisplayName } from "../lib/enrichment/genreEnrichment";
 import { ARTIST_ALERTS_CONSENT_VERSION, ARTIST_ALERTS_REPLY_TO, LIMITS, alertTiming, emailAllowed, type AlertTiming, type ArtistAlertsMode } from "../lib/artistAlerts/config";
-import { generateToken, hashToken, manageTokenFor } from "../lib/artistAlerts/tokens";
+import { confirmTokenFor, hashToken, manageTokenFor } from "../lib/artistAlerts/tokens";
 import { buildAlertEmail, normalizeProfileUrl, unsubscribeUrl, type AlertEmailEvent } from "../lib/artistAlerts/emailContent";
 import { notifyAdminOfFollowedReview } from "../lib/artistAlerts/notify";
 import { planEmail } from "../lib/artistAlerts/planning";
@@ -27,7 +27,7 @@ export interface ArtistRequestInput {
 }
 
 export type SignupResult =
-  /** New or still unconfirmed address: send the double opt-in confirmation. */
+  /** New or still unconfirmed address: send the double opt-in confirmation. `artistNames` is every artist it will activate, also from earlier signups. */
   | { outcome: "confirm"; confirmToken: string; artistNames: string[] }
   /**
    * Already confirmed: nothing changes yet. Send the manage link, carrying the
@@ -100,10 +100,9 @@ async function freshlyActiveRequests(artistIds: string[]): Promise<NewRequestNot
   return rows.filter((r) => Number(r.active) === 1).map(({ artistId, displayName, profileUrl }) => ({ artistId, displayName, profileUrl }));
 }
 
-async function addFollows(subscriberId: string, artistIds: string[], requests: ArtistRequestInput[], activeSince: Date | null, now: Date): Promise<{ names: string[]; addedIds: string[] }> {
+async function addFollows(subscriberId: string, artistIds: string[], requests: ArtistRequestInput[], activeSince: Date | null, now: Date): Promise<{ addedIds: string[] }> {
   const [{ value: current }] = await db.select({ value: count() }).from(alertFollows).where(eq(alertFollows.subscriberId, subscriberId));
   let room = LIMITS.maxFollowsPerSubscriber - current;
-  const names: string[] = [];
   const addedIds: string[] = [];
   const valid = artistIds.length
     ? await db
@@ -139,9 +138,19 @@ async function addFollows(subscriberId: string, artistIds: string[], requests: A
       room--;
       addedIds.push(a.id);
     }
-    names.push(a.displayName);
   }
-  return { names, addedIds };
+  return { addedIds };
+}
+
+/** Every artist the subscriber's confirmation will activate, in the order they were chosen. */
+async function pendingArtistNames(subscriberId: string): Promise<string[]> {
+  const rows = await db
+    .select({ displayName: artists.displayName })
+    .from(alertFollows)
+    .innerJoin(artists, eq(artists.id, alertFollows.artistId))
+    .where(and(eq(alertFollows.subscriberId, subscriberId), isNull(alertFollows.activeSince), ne(artists.status, "rejected")))
+    .orderBy(alertFollows.createdAt, artists.displayName);
+  return rows.map((r) => r.displayName);
 }
 
 /**
@@ -169,14 +178,15 @@ export async function requestArtistAlerts(
     await countEmailSent(sub, now);
     return { outcome: "manage", manageToken: manageTokenFor(sub.id), picks: { artistIds: input.artistIds, requests: input.requests } };
   }
-  const { names } = await addFollows(sub.id, input.artistIds, input.requests, null, now);
-  const confirmToken = generateToken();
+  await addFollows(sub.id, input.artistIds, input.requests, null, now);
+  const artistNames = await pendingArtistNames(sub.id);
+  const confirmToken = confirmTokenFor(sub.id);
   await db
     .update(alertSubscribers)
     .set({ confirmTokenHash: hashToken(confirmToken) })
     .where(eq(alertSubscribers.id, sub.id));
   await countEmailSent(sub, now);
-  return { outcome: "confirm", confirmToken, artistNames: names };
+  return { outcome: "confirm", confirmToken, artistNames };
 }
 
 type SubscriberRow = typeof alertSubscribers.$inferSelect;
@@ -215,20 +225,29 @@ export async function requestManageLink(emailInput: string, now: Date = new Date
   return { manageToken: manageTokenFor(sub.id) };
 }
 
-/** Double opt-in (POST from the confirm page only). Activates every follow still waiting. Idempotent. */
-export async function confirmArtistAlerts(confirmToken: string, now: Date = new Date()): Promise<{ manageToken: string; newRequests: NewRequestNotice[] } | null> {
+/**
+ * Double opt-in (POST from the confirm page only). Activates every follow
+ * still waiting. Works once per signup: afterwards every confirmation link of
+ * that signup is "used", changes nothing and gives no manage access.
+ */
+export async function confirmArtistAlerts(confirmToken: string, now: Date = new Date()): Promise<{ manageToken: string; newRequests: NewRequestNotice[] } | "used" | null> {
   const [sub] = await db.select().from(alertSubscribers).where(eq(alertSubscribers.confirmTokenHash, hashToken(confirmToken))).limit(1);
   if (!sub) return null;
   const activated = await db.transaction(async (tx) => {
-    if (sub.status !== "confirmed") {
-      await tx.update(alertSubscribers).set({ status: "confirmed", confirmedAt: now, consentVersion: ARTIST_ALERTS_CONSENT_VERSION }).where(eq(alertSubscribers.id, sub.id));
-    }
+    // Conditional, so of two simultaneous presses only one confirms.
+    const confirmed = await tx
+      .update(alertSubscribers)
+      .set({ status: "confirmed", confirmedAt: now, consentVersion: ARTIST_ALERTS_CONSENT_VERSION })
+      .where(and(eq(alertSubscribers.id, sub.id), ne(alertSubscribers.status, "confirmed")))
+      .returning({ id: alertSubscribers.id });
+    if (confirmed.length === 0) return null;
     return tx
       .update(alertFollows)
       .set({ activeSince: now })
       .where(and(eq(alertFollows.subscriberId, sub.id), isNull(alertFollows.activeSince)))
       .returning({ artistId: alertFollows.artistId });
   });
+  if (!activated) return "used";
   return { manageToken: manageTokenFor(sub.id), newRequests: await freshlyActiveRequests(activated.map((a) => a.artistId)) };
 }
 

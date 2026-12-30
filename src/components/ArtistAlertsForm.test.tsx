@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import ArtistAlertsForm from "./ArtistAlertsForm";
 
 const artists = [
@@ -8,7 +8,10 @@ const artists = [
   { id: "art_00000000-0002", displayName: "Daria Kolosova", disambiguation: null, upcomingEvents: 1 },
 ];
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("ArtistAlertsForm (manage)", () => {
   it("labels requested artists Pending and offers picks from the public form in one click", () => {
@@ -127,5 +130,72 @@ describe("ArtistAlertsForm (signup, from the homepage's empty search)", () => {
     expect(screen.getByRole("button", { name: "Remove Daria Kolosova" })).toBeTruthy();
     expect(screen.getByLabelText("Email address")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Get alerts/ })).toBeTruthy();
+  });
+});
+
+describe("ArtistAlertsForm (signup, after submitting)", () => {
+  const CONFIRMATION = "Check your inbox to confirm or update your Artist Alerts.";
+  const search = () => screen.getByLabelText("Find artists") as HTMLInputElement;
+  const follow = (query: string) => {
+    fireEvent.change(search(), { target: { value: query } });
+    fireEvent.click(screen.getByRole("button", { name: "Follow" }));
+  };
+  const submit = () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Get alerts/ }));
+    });
+  const stubAnswer = (body: object, status = 200) => {
+    const fetchMock = vi.fn<(path: string, init: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify(body), { status }));
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  };
+  const sent = (fetchMock: ReturnType<typeof stubAnswer>, call: number) => JSON.parse(fetchMock.mock.calls[call][1].body as string);
+
+  it("confirms above an empty artist search, and a second submit sends only the new artist", async () => {
+    const fetchMock = stubAnswer({ ok: true });
+    render(<ArtistAlertsForm mode="signup" artists={artists} />);
+    follow("daria");
+    fireEvent.change(search(), { target: { value: "Nobody Known" } });
+    fireEvent.click(screen.getByRole("button", { name: "Request" }));
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "a@example.test" } });
+    fireEvent.change(search(), { target: { value: "left over" } });
+    await submit();
+
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe(CONFIRMATION);
+    expect(status.className).toContain("text-accent");
+    expect(status.compareDocumentPosition(search()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(search().value).toBe("");
+    expect(screen.queryByLabelText("Chosen artists")).toBeNull();
+    expect(screen.queryByLabelText("Artist name")).toBeNull();
+    expect(screen.getByRole("button", { name: "Get alerts" })).toBeTruthy();
+
+    follow("aaron");
+    await submit();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(sent(fetchMock, 0)).toEqual({ email: "a@example.test", company: "", artistIds: [artists[1].id], requests: [{ name: "Nobody Known", profileUrl: "" }] });
+    expect(sent(fetchMock, 1)).toEqual({ email: "a@example.test", company: "", artistIds: [artists[0].id], requests: [] });
+  });
+
+  it("keeps the chosen artists and shows no confirmation when the signup fails", async () => {
+    stubAnswer({ error: "Please try again later." }, 429);
+    render(<ArtistAlertsForm mode="signup" artists={artists} />);
+    follow("daria");
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "a@example.test" } });
+    await submit();
+    expect(screen.getByRole("alert").textContent).toBe("Please try again later.");
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove Daria Kolosova" })).toBeTruthy();
+  });
+
+  it("sends nothing when nothing new is chosen after a signup", async () => {
+    const fetchMock = stubAnswer({ ok: true });
+    render(<ArtistAlertsForm mode="signup" artists={artists} />);
+    follow("daria");
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "a@example.test" } });
+    await submit();
+    await submit();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert").textContent).toBe("Choose at least one artist.");
   });
 });
