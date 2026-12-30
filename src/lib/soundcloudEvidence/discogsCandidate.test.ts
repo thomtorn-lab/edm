@@ -20,6 +20,17 @@ describe("assessDiscogsSoundcloud — strict conditions for a verifiable profile
     expect(assessDiscogsSoundcloud({ ...base, ...change }).verdict).toBe(verdict);
   });
 
+  it.each([
+    ["other apostrophe glyph on SoundCloud", "Sama’ Abdulhadi", "Sama' Abdulhadi", "exact", "verifiable"],
+    ["spelling variant on SoundCloud only", "Nicky Romero", "nickyromero", "exact", "verifiable"],
+    ["spelling variant on SoundCloud, glyph variant on Discogs", "Nicky Romero", "nickyromero", "glyph", "verifiable"],
+    ["spelling variant on Discogs only", "Omar S", "Omar S", "variant", "verifiable"],
+    ["spelling variant at both", "Omar S", "Omar-S", "variant", "uncertain"],
+    ["added word", "BAIME", "BAIME official", "exact", "uncertain"],
+  ] as const)("spelling (2026-12-30): %s", (_l, name, soundcloudDisplayName, discogsNameMatch, verdict) => {
+    expect(assessDiscogsSoundcloud({ ...base, name, soundcloudDisplayName, discogsNameMatch }).verdict).toBe(verdict);
+  });
+
   it("tracks, sets and label handles are not profiles; duplicates collapse", () => {
     expect(soundcloudProfilesFromUrls(["https://soundcloud.com/x/track", "https://soundcloud.com/zenonrecords", "http://www.soundcloud.com/X", "https://soundcloud.com/x"])).toEqual(["https://soundcloud.com/x"]);
   });

@@ -34,10 +34,21 @@ describe("resolveDiscogsSoundcloud", () => {
     getArtistUrls.mockResolvedValueOnce(["https://soundcloud.com/subzeroproject", "https://subzeroproject.com"]);
     const s = await resolveDiscogsSoundcloud(["Sub Zero Project"], 2, NOW);
     expect(s).toMatchObject({ lookedUp: 1, verifiable: 1 });
-    expect(lookup).toHaveBeenCalledWith("sub zero project", expect.anything(), expect.anything(), NOW);
+    expect(lookup).toHaveBeenCalledWith("sub zero project", {}, expect.anything(), NOW, { allowNameVariants: true });
     expect(updates[0].set).toEqual({
       evidence: { discogsArtistId: 42, soundcloud: expect.objectContaining({ verdict: "verifiable", profileUrl: "https://soundcloud.com/subzeroproject", soundcloudName: "Sub Zero Project" }) },
     });
+  });
+
+  it("a spelling difference on Discogs AND on SoundCloud is not verifiable; on Discogs alone it is", async () => {
+    const variant = { ...found("omar source"), evidence: { nameMatch: "variant" } };
+    const soundcloud = (author_name: string) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ author_name }), { status: 200 })));
+    lookup.mockResolvedValue(variant);
+    getArtistUrls.mockResolvedValue(["https://soundcloud.com/omarsource"]);
+    soundcloud("omarsource");
+    expect(await resolveDiscogsSoundcloud(["Omar Source"], 2, NOW)).toMatchObject({ uncertain: 1, verifiable: 0 });
+    soundcloud("Omar Source");
+    expect(await resolveDiscogsSoundcloud(["Omar Source"], 2, NOW)).toMatchObject({ uncertain: 0, verifiable: 1 });
   });
 
   it("no repeated lookups: already assessed, or cached not found / ambiguous, costs nothing", async () => {

@@ -9,8 +9,9 @@ import { getReusedSoundcloudLinksForEvent } from "@/lib/queries";
 /**
  * Manual SoundCloud profile links per lineup artist, set in the event's
  * admin edit view (2026-11-16). Stored in event_soundcloud_links under
- * ADMIN_SOUNDCLOUD_SOURCE_ID: one row per (event, artist), for that event
- * only. A manual link wins over the source's link on the public page
+ * ADMIN_SOUNDCLOUD_SOURCE_ID: one row per (event, artist). Other events with
+ * the same artist reuse the profile when nothing contradicts it (2026-12-30,
+ * src/lib/queries.ts); their own manual or source link always wins. A manual link wins over the source's link on the public page
  * (getSoundcloudLinksForLineup), and no sync ever touches it
  * (reconcileSourceSoundcloudLinks only reads and writes its own source's
  * rows, and refuses this source id outright).

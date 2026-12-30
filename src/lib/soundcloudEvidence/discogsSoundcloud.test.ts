@@ -43,17 +43,20 @@ describe("the assessment lives in the Discogs cache's own evidence, everything e
 });
 
 describe("which names are worth a lookup (no expected gain -> no lookup)", () => {
-  it("distinctive single performers without a link; B2B sides count; title copies, short names, duos and event words don't", () => {
+  it("distinctive single performers without a link; B2B sides count, a title that is the artist's name too (2026-12-30); short names, duos and event words don't", () => {
     expect(
       discogsLookupCandidates(
         [
           { title: "Sub Zero project", artists: ["Sub Zero project", "Rebelion", "HP", "Coone b2b Adrenalize", "DRABER666 & Sebastian Wibe", "Support: Lisha"] },
           { title: "Faustix", artists: ["Faustix"] },
+          { title: "t0ni", artists: ["t0ni"] },
+          { title: "Above & Beyond", artists: ["Above & Beyond"] },
+          { title: "Protoned Christmas Rave", artists: ["Protoned Christmas Rave"] },
           { title: "Utopia", artists: ["HATIKWA", "GUY J"] },
         ],
         new Set(["GUY J"]),
       ),
-    ).toEqual(["Sub Zero project", "Rebelion", "Coone", "Adrenalize", "HATIKWA"]);
+    ).toEqual(["Sub Zero project", "Rebelion", "Coone", "Adrenalize", "Faustix", "HATIKWA"]);
   });
 
   it("the same performer on two events is looked up once", () => {

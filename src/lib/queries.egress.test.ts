@@ -294,13 +294,16 @@ describe("SoundCloud artist link reads (2026-10-13) select only what the pages u
       expect(selectedColumns(viaAppearances.text)).toEqual(["event_id", "lineup_entry", "lineup_entry", "url"]);
       expect(viaAppearances.text).toMatch(/inner join "artists" on \("artists"\."id" = "here"\."artist_id" and "artists"\."merged_into_id" is null and "artists"\."status" <> \$\d+\)/);
       expect(viaAppearances.text).toMatch(/inner join "event_artists" "other" on \("other"\."artist_id" = "here"\."artist_id" and "other"\."confidence" in \(\$\d+, \$\d+\) and "other"\."removed_at" is null\)/);
-      // Manual admin links (2026-11-16) are never reused on another event.
+      // Manual admin links are matched by unique identity key only (2026-12-30), never through this path.
       expect(viaAppearances.text).toMatch(/inner join "event_soundcloud_links" on \("event_soundcloud_links"\."event_id" = "other"\."event_id" and "event_soundcloud_links"\."artist_name" = "other"\."lineup_entry" and "event_soundcloud_links"\."source_id" <> \$\d+\)/);
       expect(viaAppearances.values).toContain("src-admin-manual");
       expect(viaAppearances.text).toMatch(/"here"\."event_id" in \(\$\d+\) and "here"\."confidence" in \(\$\d+, \$\d+\) and "here"\."removed_at" is null/);
       expect(viaAppearances.text).toMatch(NOT_BLOCKED);
       expect(viaAppearances.values).toEqual(expect.arrayContaining(["rejected", "high", "confirmed", "e-1"]));
-      expect(selectedColumns(unique.text)).toEqual(["event_id", "lineup_entry", "name_key"]);
+      expect(selectedColumns(unique.text)).toEqual(["event_id", "lineup_entry", "name_key", "confidence"]);
+      // A title-only appearance (2026-12-30) is read too; it shows only a Discogs-verified or manual profile.
+      expect(unique.text).toMatch(/\("here"\."confidence" in \(\$\d+, \$\d+\) or \("here"\."confidence" = \$\d+ and "here"\."reason" = \$\d+\)\)/);
+      expect(unique.values).toEqual(expect.arrayContaining(["review", "title_copy: identity not documented"]));
       expect(unique.text).toMatch(
         /not exists \(select 1 from "artists" "same_key" where \("same_key"\."name_key" = "here"\."name_key" and "same_key"\."id" <> "artists"\."id" and "same_key"\."merged_into_id" is null and "same_key"\."status" <> \$\d+\)\)/,
       );
@@ -354,7 +357,7 @@ describe("SoundCloud artist link reads (2026-10-13) select only what the pages u
     it("historical venue links: one batched lookup by case-insensitive name, blocked links excluded", async () => {
       tableRows.event_artists = [{ event_id: "e-1", lineup_entry: "B From E", name_key: "b from e", url: "https://soundcloud.com/bfrome" }];
       await getSoundcloudLinksForLineup("e-1", ["B From E"]);
-      const lookups = sent.filter((q) => /from "event_soundcloud_links" where \(lower\("event_soundcloud_links"\."artist_name"\) in/.test(q.text));
+      const lookups = sent.filter((q) => /from "event_soundcloud_links" where \(\(lower\("event_soundcloud_links"\."artist_name"\) in/.test(q.text));
       expect(lookups).toHaveLength(1);
       expect(lookups[0].values[0]).toBe("b from e");
       expect(lookups[0].text).toMatch(NOT_BLOCKED);

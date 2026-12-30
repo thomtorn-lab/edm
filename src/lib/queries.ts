@@ -697,6 +697,17 @@ function soundcloudLinkNotBlocked() {
 const SHOWN_CONFIDENCE = ["high", "confirmed"];
 
 /**
+ * The reconciler's reason (src/lib/artistIdentity/reconcile.ts) for an
+ * appearance it leaves in review only because the lineup is just the event's
+ * own title and nothing else documents the artist (2026-12-30). Such an
+ * appearance may show a profile whose identity IS documented outside the
+ * title: verified on Discogs, or set by an admin for the same artist on
+ * another event. Every other review reason (short name, event word, several
+ * artists, conflicting profiles, requested artist) shows nothing, as before.
+ */
+const TITLE_ONLY_REASON = "title_copy: identity not documented";
+
+/**
  * Profiles reused across events through Artist Alerts' identities
  * (2026-11-03): for the given events' resolved appearances (high/confirmed),
  * every unblocked stored venue link of the same artist, found two ways:
@@ -707,6 +718,9 @@ const SHOWN_CONFIDENCE = ["high", "confirmed"];
  *     no other active artist shares, so the key names exactly one identity.
  *   - from Discogs (2026-11-07): the profile the Discogs integration's cache
  *     verified for the same unique key (src/lib/soundcloudEvidence/discogsSoundcloud.ts).
+ *   - from the admin (2026-12-30): a manual link set for the same unique key
+ *     on another event, unless the admin rejected that appearance. For
+ *     display only: Artist Alerts still never reads manual links.
  * selectReusedSoundcloudProfiles then decides: exactly one profile per
  * artist across all of these, single-performer entries only.
  */
@@ -723,20 +737,20 @@ async function reusedSoundcloudRows(eventIds: string[]) {
       and(
         eq(eventSoundcloudLinks.eventId, other.eventId),
         eq(eventSoundcloudLinks.artistName, other.lineupEntry),
-        ne(eventSoundcloudLinks.sourceId, ADMIN_SOUNDCLOUD_SOURCE_ID), // manual links apply to their own event only
+        ne(eventSoundcloudLinks.sourceId, ADMIN_SOUNDCLOUD_SOURCE_ID), // manual links are matched by unique identity key below
       ),
     )
     .where(and(inArray(here.eventId, eventIds), inArray(here.confidence, SHOWN_CONFIDENCE), isNull(here.removedAt), soundcloudLinkNotBlocked()));
 
   const sameKey = alias(artistIdentities, "same_key");
   const unique = await db
-    .select({ eventId: here.eventId, lineupEntry: here.lineupEntry, nameKey: here.nameKey })
+    .select({ eventId: here.eventId, lineupEntry: here.lineupEntry, nameKey: here.nameKey, confidence: here.confidence })
     .from(here)
     .innerJoin(artistIdentities, and(eq(artistIdentities.id, here.artistId), isNull(artistIdentities.mergedIntoId), ne(artistIdentities.status, "rejected")))
     .where(
       and(
         inArray(here.eventId, eventIds),
-        inArray(here.confidence, SHOWN_CONFIDENCE),
+        or(inArray(here.confidence, SHOWN_CONFIDENCE), and(eq(here.confidence, "review"), eq(here.reason, TITLE_ONLY_REASON))),
         isNull(here.removedAt),
         notExists(
           db
@@ -750,16 +764,37 @@ async function reusedSoundcloudRows(eventIds: string[]) {
 
   // Narrowed in SQL by case-insensitive name, then matched exactly on the identity key.
   const lowered = [...new Set(unique.map((u) => u.lineupEntry.toLowerCase()))];
-  const historical = await db
-    .select({ artistName: eventSoundcloudLinks.artistName, url: eventSoundcloudLinks.url })
+  const storedLinks = await db
+    .select({ eventId: eventSoundcloudLinks.eventId, artistName: eventSoundcloudLinks.artistName, url: eventSoundcloudLinks.url, sourceId: eventSoundcloudLinks.sourceId })
     .from(eventSoundcloudLinks)
     .where(
       and(
-        inArray(sql`lower(${eventSoundcloudLinks.artistName})`, lowered),
-        ne(eventSoundcloudLinks.sourceId, ADMIN_SOUNDCLOUD_SOURCE_ID), // manual links apply to their own event only
+        or(
+          inArray(sql`lower(${eventSoundcloudLinks.artistName})`, lowered),
+          // A manual link's name may carry a billing note the next event drops: "VICTOR RUIZ (DJ SET) (Drumcode)".
+          and(
+            eq(eventSoundcloudLinks.sourceId, ADMIN_SOUNDCLOUD_SOURCE_ID),
+            sql`exists (select 1 from unnest(${sql.param([...new Set(unique.map((u) => u.nameKey))])}::text[]) as k where starts_with(lower(${eventSoundcloudLinks.artistName}), k))`,
+          ),
+        ),
         soundcloudLinkNotBlocked(),
+        or(
+          ne(eventSoundcloudLinks.sourceId, ADMIN_SOUNDCLOUD_SOURCE_ID),
+          notExists(
+            db
+              .select({ one: sql`1` })
+              .from(eventArtists)
+              .where(and(eq(eventArtists.eventId, eventSoundcloudLinks.eventId), eq(eventArtists.lineupEntry, eventSoundcloudLinks.artistName), eq(eventArtists.confidence, "rejected"))),
+          ),
+        ),
       ),
     );
+  const isManual = (l: { sourceId: string }) => l.sourceId === ADMIN_SOUNDCLOUD_SOURCE_ID;
+  const historical = storedLinks.filter((l) => !isManual(l));
+  // A venue link the reconciler did not accept as documentation (its
+  // appearance is rejected or in review) leaves a title-only appearance
+  // undecided: nothing is shown for it.
+  const shown = unique.filter((u) => SHOWN_CONFIDENCE.includes(u.confidence) || matchStoredLinksByIdentityKey([u], historical).length === 0);
 
   // Discogs-verified profiles (2026-11-07) for the same unique appearances,
   // from the Discogs integration's own cache; blocked URLs excluded.
@@ -776,12 +811,15 @@ async function reusedSoundcloudRows(eventIds: string[]) {
     discogsProfileByKey.size === 0
       ? new Set<string>()
       : new Set((await db.select({ url: soundcloudLinkBlocks.url }).from(soundcloudLinkBlocks).where(inArray(soundcloudLinkBlocks.url, [...discogsProfileByKey.values()]))).map((b) => b.url));
-  const viaDiscogs = unique.flatMap((u) => {
+  const viaDiscogs = shown.flatMap((u) => {
     const url = discogsProfileByKey.get(cacheKeyOf.get(u.lineupEntry)!);
     return url && !blockedDiscogs.has(url) ? [{ eventId: u.eventId, lineupEntry: u.lineupEntry, otherEntry: u.lineupEntry, url }] : [];
   });
 
-  return [...viaAppearances, ...matchStoredLinksByIdentityKey(unique, historical), ...viaDiscogs];
+  // An event's own manual link is not "reused": it wins on its page by itself.
+  const viaManual = shown.flatMap((u) => matchStoredLinksByIdentityKey([u], storedLinks.filter((l) => isManual(l) && l.eventId !== u.eventId)));
+
+  return [...viaAppearances, ...matchStoredLinksByIdentityKey(shown, historical), ...viaDiscogs, ...viaManual];
 }
 
 /**
