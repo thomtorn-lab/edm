@@ -1,5 +1,6 @@
 import { cleanArtistDisplayName, isPlaceholderArtistName, normalizeArtistName } from "./enrichment/genreEnrichment";
 import { cachedVideoMeetsContentRules, isRejectedVideo, type RejectedVideo } from "./enrichment/youtubePreviewMatching";
+import { isApprovedVideo, type VideoReview } from "./enrichment/youtubeVideoReview";
 import { previewLookupNames } from "./enrichment/b2bPair";
 import { headlinersFirst, isHeadlinerName } from "./enrichment/eventVideoChoice";
 import type { YoutubeDataReport } from "./youtubeDataRetention";
@@ -86,6 +87,7 @@ export interface YoutubeCacheState {
   status: string;
   manualBlock: boolean;
   rejectedVideos?: RejectedVideo[];
+  videoReviews?: VideoReview[];
   videoId?: string | null;
   expiresAt: Date;
   videoTitle: string | null;
@@ -134,7 +136,7 @@ export function youtubeCandidateGroups(
       seen.add(key);
       const row = cache.get(key);
       if (row?.manualBlock) continue;
-      const fresh = row && row.expiresAt.getTime() > now.getTime() && (row.status !== "accepted" || (cachedVideoMeetsContentRules(row.videoTitle, row.channelTitle, key) && !isRejectedVideo(row.rejectedVideos, row.videoId ?? null)));
+      const fresh = row && row.expiresAt.getTime() > now.getTime() && (row.status !== "accepted" || ((isApprovedVideo(row.videoReviews, row.videoId ?? null) || cachedVideoMeetsContentRules(row.videoTitle, row.channelTitle, key)) && !isRejectedVideo(row.rejectedVideos, row.videoId ?? null)));
       if (fresh) continue;
       artists.push(name);
     }

@@ -13,7 +13,7 @@ const setEventVideo = vi.fn();
 const hideEventVideo = vi.fn();
 const clearEventOverride = vi.fn();
 const getVideoSnippet = vi.fn();
-const getArtistYoutubePreviewForLineup = vi.fn();
+const getAutomaticEventPreview = vi.fn();
 
 vi.mock("./eventYoutubeOverrides", () => ({ findEvent, getOverride, setEventVideo, hideEventVideo, clearEventOverride }));
 const rejectArtistVideo = vi.fn();
@@ -23,7 +23,7 @@ const enrichArtistYoutubePreviews = vi.fn();
 vi.mock("./youtubeVideoRejection", () => ({ rejectArtistVideo, allowArtistVideo, rejectedVideosForLineup }));
 vi.mock("./youtubePreview", () => ({ enrichArtistYoutubePreviews }));
 vi.mock("@/lib/enrichment/youtubeClient", () => ({ getVideoSnippet }));
-vi.mock("@/lib/queries", () => ({ getArtistYoutubePreviewForLineup }));
+vi.mock("@/lib/queries", () => ({ getAutomaticEventPreview }));
 
 const { getEventYoutubeAdminState, setEventYoutubeVideo, hideEventYoutubeVideo, resetEventYoutubeToAuto, rejectEventYoutubeMatch, allowEventYoutubeVideo, EventYoutubeAdminError } = await import(
   "./eventYoutubeAdmin"
@@ -63,7 +63,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   findEvent.mockImplementation(async (ref: { id: string }) => (ref.id === EVENT.id ? EVENT : null));
   getOverride.mockResolvedValue(null);
-  getArtistYoutubePreviewForLineup.mockResolvedValue(AUTO);
+  getAutomaticEventPreview.mockResolvedValue(AUTO);
   rejectedVideosForLineup.mockResolvedValue([]);
   getVideoSnippet.mockResolvedValue(SNIPPET);
 });
@@ -74,11 +74,11 @@ describe("state — existing overrides read back as they are", () => {
     expect(s.status).toBe("auto");
     expect(s.override).toBeNull();
     expect(s.shown).toEqual({ videoId: "AUTOsteamb1", videoTitle: "Auto video", channelTitle: "Auto channel" });
-    expect(getArtistYoutubePreviewForLineup).toHaveBeenCalledWith(EVENT.artists);
+    expect(getAutomaticEventPreview).toHaveBeenCalledWith(EVENT);
   });
 
   it("no override and no match: automatic, shows nothing", async () => {
-    getArtistYoutubePreviewForLineup.mockResolvedValue(null);
+    getAutomaticEventPreview.mockResolvedValue(null);
     const s = await getEventYoutubeAdminState(EVENT.id);
     expect(s.status).toBe("auto");
     expect(s.shown).toBeNull();
@@ -258,7 +258,7 @@ describe("rejecting the automatic match (2026-12-27)", () => {
   });
   it("refuses anything but the current automatic match, and saves nothing", async () => {
     await expect(rejectEventYoutubeMatch(EVENT.id, "SOMETHINGel")).rejects.toMatchObject({ status: 409 });
-    getArtistYoutubePreviewForLineup.mockResolvedValue(null);
+    getAutomaticEventPreview.mockResolvedValue(null);
     await expect(rejectEventYoutubeMatch(EVENT.id, undefined)).rejects.toMatchObject({ status: 409 });
     expect(rejectArtistVideo).not.toHaveBeenCalled();
   });

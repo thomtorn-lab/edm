@@ -1,9 +1,10 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import { db } from "./client";
-import { b2bLineupColumns } from "./b2bLineupColumns";
-import { artistGenreCache, artistYoutubePreviewCache, events } from "./schema";
+import { artistGenreCache, artistYoutubePreviewCache } from "./schema";
 import { resolveDiscogsSoundcloud } from "./discogsSoundcloud";
 import { drizzleCacheStore as youtubeCacheStore } from "./youtubePreview";
+import { upcomingEvents } from "./upcomingEvents";
+import { maintainVideoReviews } from "./youtubeVideoReviews";
 import { refreshStoredYoutubeData } from "./youtubeDataRetention";
 import { recheckStoredYoutubeSearches } from "./youtubeRecheck";
 import * as youtubeClient from "@/lib/enrichment/youtubeClient";
@@ -11,9 +12,7 @@ import { getOrMatchArtistYoutubePreview } from "@/lib/enrichment/youtubePreviewM
 import { announcedFormat, prioritizedHeadliners } from "@/lib/enrichment/eventVideoChoice";
 import type { PerformanceFormat } from "@/lib/enrichment/youtubeVideoRanking";
 import { discogsCacheKey, needsDiscogsSoundcloudLookup } from "@/lib/soundcloudEvidence/discogsSoundcloud";
-import { getEventYoutubePreview, getPreviewAvailabilityForEvents, getSoundcloudLinksForEvents, readEventOverrides, readHeadlinerInputs, upcomingCandidateCondition } from "@/lib/queries";
-import { lineupEntriesFor } from "@/lib/b2bLineup";
-import { isPastEvent } from "@/lib/datetime";
+import { getEventYoutubePreview, getPreviewAvailabilityForEvents, getSoundcloudLinksForEvents, readEventOverrides, readHeadlinerInputs } from "@/lib/queries";
 import { sendEmail } from "@/lib/email";
 import {
   dailyLinksConfig,
@@ -25,7 +24,6 @@ import {
   youtubeKey,
   youtubeLookupNames,
   type DailyLinksConfig,
-  type DailyLinksEvent,
   type DailyLinksReport,
   type YoutubeCacheState,
 } from "@/lib/dailyLinks";
@@ -80,27 +78,6 @@ export interface DailyLinksResult extends DailyLinksReport {
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-async function upcomingEvents(now: Date): Promise<DailyLinksEvent[]> {
-  const rows = await db
-    .select({
-      id: events.id,
-      title: events.title,
-      startDatetime: events.startDatetime,
-      endDatetime: events.endDatetime,
-      artists: events.artists,
-      ...b2bLineupColumns,
-    })
-    .from(events)
-    .where(and(eq(events.published, true), upcomingCandidateCondition(now)));
-  return rows
-    .filter((r) => !isPastEvent({ startDatetime: r.startDatetime.toISOString(), endDatetime: r.endDatetime?.toISOString() ?? null }, now))
-    .sort((a, b) => a.startDatetime.getTime() - b.startDatetime.getTime() || a.id.localeCompare(b.id))
-    .map((r) => {
-      const lineupEntries = lineupEntriesFor(r);
-      return { id: r.id, title: r.title, startDatetime: r.startDatetime.toISOString(), artists: r.artists, ...(lineupEntries && { lineupEntries }) };
-    });
-}
-
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -128,6 +105,12 @@ export async function runDailyLinks(deps: DailyLinksDeps = {}): Promise<DailyLin
     report.errors.push(...errors);
   } catch (err) {
     report.errors.push(`Opdatering af gemte YouTube-data fejlede: ${message(err)}`);
+  }
+  // Before any matching below, so what is approved and shown now is protected from it.
+  try {
+    report.errors.push(...(await maintainVideoReviews(now)));
+  } catch (err) {
+    report.errors.push(`Vedligeholdelse af videogodkendelser fejlede: ${message(err)}`);
   }
 
   // ---- SoundCloud (Discogs) ----
@@ -228,6 +211,7 @@ export async function runDailyLinks(deps: DailyLinksDeps = {}): Promise<DailyLin
                 status: artistYoutubePreviewCache.status,
                 manualBlock: artistYoutubePreviewCache.manualBlock,
                 rejectedVideos: artistYoutubePreviewCache.rejectedVideos,
+                videoReviews: artistYoutubePreviewCache.videoReviews,
                 videoId: artistYoutubePreviewCache.videoId,
                 expiresAt: artistYoutubePreviewCache.expiresAt,
                 videoTitle: artistYoutubePreviewCache.videoTitle,

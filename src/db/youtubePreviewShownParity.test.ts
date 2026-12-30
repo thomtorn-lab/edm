@@ -32,7 +32,7 @@ const { buildEventSection, shownPreviewArtist } = await import("./youtubePreview
 type CacheRow = import("./youtubePreviewRiskReport").CacheRow;
 type OverrideRow = import("./youtubePreviewRiskReport").OverrideRow;
 
-function row(key: string, videoId: string | null, opts: { status?: string; manualBlock?: boolean } = {}): CacheRow {
+function row(key: string, videoId: string | null, opts: { status?: string; manualBlock?: boolean; approvedOn?: string[] } = {}): CacheRow {
   return {
     artist_name_normalized: key,
     status: opts.status ?? "accepted",
@@ -41,6 +41,7 @@ function row(key: string, videoId: string | null, opts: { status?: string; manua
     channel_title: key,
     manual_block: opts.manualBlock ?? false,
     evidence: {},
+    video_reviews: opts.approvedOn ? [{ videoId: videoId!, verdict: "approved", reviewedAt: "x", confirmedAt: "x", durationSeconds: 3600, events: opts.approvedOn }] : [],
   };
 }
 
@@ -61,6 +62,8 @@ describe("report shownToday matches getEventYoutubePreview", () => {
     ["skips blocked and abstain rows", ["A", "B", "C"], [row("a", "va", { manualBlock: true }), row("b", null, { status: "abstain" }), row("c", "vc")], []],
     ["bracket annotations and case are normalized", ["Oliver Koletzki [Stil vor Talent]", "x"], [row("oliver koletzki", "ok")], []],
     ["duplicate names keep the first position", ["B", "A", "b"], [row("a", "va"), row("b", "vb")], []],
+    ["an approved video the event already shows stays before an unreviewed one", ["A", "B"], [row("a", "va"), row("b", "vb", { approvedOn: ["e-11111111"] })], []],
+    ["approved elsewhere: this event is as before", ["A", "B"], [row("a", "va"), row("b", "vb", { approvedOn: ["e-22222222"] })], []],
     ["no match at all", ["Nobody"], [row("someone", "s")], []],
     ["an available override video wins over the artist match", LINEUP, [row("sarah wild", "sw")], [override()]],
     ["an override without artist name names no artist (never a lineup guess)", LINEUP, [row("dasha", "d")], [override({ artist_name: null })]],
@@ -75,7 +78,7 @@ describe("report shownToday matches getEventYoutubePreview", () => {
     const report = buildEventSection([{ id: "e-11111111", slug: "x", title: "x", description: null, artists: lineup, image_url: null, start_datetime: "2026-11-06T22:00:00Z", canonical_source_id: null, source_ids: [] }], cache, overrides).events[0];
     expect(report.shownToday?.videoId ?? null).toBe(page?.videoId ?? null);
     expect(report.shownToday?.artist ?? null).toBe(page?.artistName ?? null);
-    if (overrides.length === 0) expect(shownPreviewArtist(lineup, new Map(cache.map((r) => [r.artist_name_normalized, r])))?.row.video_id ?? null).toBe(page?.videoId ?? null);
+    if (overrides.length === 0) expect(shownPreviewArtist(lineup, new Map(cache.map((r) => [r.artist_name_normalized, r])), [], "e-11111111")?.row.video_id ?? null).toBe(page?.videoId ?? null);
   });
 
   it("a missing override table: the page fails closed, and so does the report", async () => {

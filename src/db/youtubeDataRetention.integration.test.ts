@@ -40,6 +40,7 @@ let rejection: typeof import("./youtubeVideoRejection");
 let store: typeof import("./youtubePreview").drizzleCacheStore;
 let queries: typeof import("@/lib/queries");
 let recheck: typeof import("./youtubeRecheck");
+let reviews: typeof import("./youtubeVideoReviews");
 
 function run(cmd: string, args: string[]) {
   const r = spawnSync(path.join(PG_BIN!, cmd), args, { encoding: "utf-8" });
@@ -100,6 +101,7 @@ describe.runIf(CAN_RUN)("stored YouTube data against a real PostgreSQL", () => {
     store = (await import("./youtubePreview")).drizzleCacheStore;
     queries = await import("@/lib/queries");
     recheck = await import("./youtubeRecheck");
+    reviews = await import("./youtubeVideoReviews");
     await admin.query("SET session_replication_role = replica"); // fixtures need no venue/source rows
   }, 60_000);
 
@@ -391,4 +393,199 @@ describe.runIf(CAN_RUN)("stored YouTube data against a real PostgreSQL", () => {
     });
   });
 
+  describe("manual video review", () => {
+    const VID = "aaaaaaaaaaa";
+    const NEXT = "bbbbbbbbbbb";
+    const event = (id: string, artists: string[], days = 3) =>
+      admin.query(`INSERT INTO events (id, title, slug, artists, start_datetime, end_datetime, venue_id, primary_genre, canonical_source_id, published) VALUES ($1,$1,$1,$2,$3,$4,'v-a','techno','src-a',true)`, [id, artists, ago(-days), ago(-days - 0.2)]);
+    const shown = async (id: string, artists: string[]) => (await queries.getEventYoutubePreview({ id, artists }))?.videoId ?? null;
+    const titled = (key: string, videoId: string, over: Record<string, unknown> = {}) => artist(key, { video_id: videoId, video_title: `${key} live set`, ...over });
+
+    it("one approval counts on every event, and protects the video only where it is shown", async () => {
+      await event("e-1", ["Support"]);
+      await event("e-2", ["Head", "Support"], 4);
+      await titled("support", VID);
+      await titled("head", NEXT);
+      let queue = await reviews.getReviewQueue(NOW);
+      expect(queue.waiting.map((i) => [i.artistName, i.events.map((e) => e.id)])).toEqual([["Support", ["e-1"]], ["Head", ["e-2"]]]);
+
+      await reviews.decideVideoReview("approve", "Support", VID, NOW, youtube());
+      expect((await row("support")).video_reviews).toEqual([{ videoId: VID, verdict: "approved", reviewedAt: NOW.toISOString(), confirmedAt: NOW.toISOString(), durationSeconds: 3600, events: ["e-1"] }]);
+      // e-2 keeps showing what it showed.
+      expect(await shown("e-2", ["Head", "Support"])).toBe(NEXT);
+      queue = await reviews.getReviewQueue(NOW);
+      expect(queue.waiting.map((i) => i.artistName)).toEqual(["Head"]);
+      expect(queue.counts).toEqual({ withVideo: 2, approved: 1, manual: 0 });
+
+      // A new event gets the approval without another review.
+      await event("e-3", ["Support"], 5);
+      expect((await reviews.getReviewQueue(NOW)).approved[0].events.map((e) => e.id)).toEqual(["e-1", "e-3"]);
+    });
+
+    it("an unreviewed match for another artist does not take over; it is offered, and takes over once approved", async () => {
+      await event("e-1", ["Head", "Support"]);
+      await titled("support", VID);
+      await reviews.decideVideoReview("approve", "Support", VID, NOW, youtube());
+      await titled("head", NEXT);
+      expect(await shown("e-1", ["Head", "Support"])).toBe(VID);
+      expect((await reviews.getReviewQueue(NOW)).waiting).toMatchObject([{ artistName: "Head", videoId: NEXT, kind: "preferred" }]);
+      await reviews.decideVideoReview("approve", "Head", NEXT, NOW, youtube());
+      expect(await shown("e-1", ["Head", "Support"])).toBe(NEXT);
+    });
+
+    it("unresolved changes nothing on the page, and undoes an approval", async () => {
+      await event("e-1", ["Head", "Support"]);
+      await titled("support", VID);
+      await reviews.decideVideoReview("approve", "Support", VID, NOW, youtube());
+      await titled("head", NEXT);
+      await reviews.decideVideoReview("unresolved", "Support", VID, NOW, youtube());
+      expect(await shown("e-1", ["Head", "Support"])).toBe(NEXT);
+      await reviews.decideVideoReview("unresolved", "Head", NEXT, NOW, youtube());
+      expect(await shown("e-1", ["Head", "Support"])).toBe(NEXT);
+      expect((await row("head")).rejected_videos).toEqual([]);
+      expect((await reviews.getReviewQueue(NOW)).waiting).toMatchObject([{ artistName: "Head", unresolved: true }]);
+    });
+
+    it("reject uses the existing rejection and ends the approval; undo does not bring the approval back", async () => {
+      await event("e-1", ["Support"]);
+      await titled("support", VID);
+      await reviews.decideVideoReview("approve", "Support", VID, NOW, youtube());
+      await reviews.decideVideoReview("reject", "Support", VID, NOW); // no API key here: the new lookup fails, as on a quota day
+      expect(await row("support")).toMatchObject({ manual_block: false, rejected_videos: [{ videoId: VID }], video_reviews: [{ videoId: VID, verdict: "unresolved" }] });
+      expect(await shown("e-1", ["Support"])).toBeNull();
+      expect((await reviews.getReviewQueue(NOW)).rejected).toEqual([{ artistName: "Support", videoId: VID }]);
+      await reviews.decideVideoReview("undo-reject", "Support", VID, NOW);
+      expect(await shown("e-1", ["Support"])).toBe(VID);
+      expect((await reviews.getReviewQueue(NOW)).waiting).toMatchObject([{ videoId: VID, unresolved: true }]);
+    });
+
+    it("a newer video of an approved artist waits, and replaces the approved one only when approved", async () => {
+      await event("e-1", ["Head", "Support"]);
+      const candidate = { videoId: NEXT, title: "support live set 2", channelId: "c", channelTitle: "support" };
+      await titled("support", VID, { evidence: { ...searchRecord, reviewCandidate: candidate, primaryAttempt: { verified: [{ videoId: VID, durationSeconds: 3600 }, { videoId: NEXT, durationSeconds: 5400 }] } } });
+      await reviews.decideVideoReview("approve", "Support", VID, NOW, youtube());
+      await titled("head", "ccccccccccc");
+      const queue = await reviews.getReviewQueue(NOW);
+      expect(queue.approved[0].durationSeconds).toBe(3600);
+      expect(queue.waiting.find((i) => i.kind === "newer")).toMatchObject({ videoId: NEXT, durationSeconds: 5400 });
+      await reviews.decideVideoReview("approve", "Support", NEXT, NOW, youtube());
+      expect(await row("support")).toMatchObject({ video_id: NEXT, video_title: `${NEXT} live, new title`, last_verified_at: NOW, status: "accepted" });
+      // The event was protected by the old approval and stays with the artist.
+      expect(await shown("e-1", ["Head", "Support"])).toBe(NEXT);
+    });
+
+    it("refuses a video that is not the artist's current one, a blocked artist and an unknown one", async () => {
+      await titled("support", VID);
+      await titled("blocked", VID, { manual_block: true });
+      await expect(reviews.decideVideoReview("approve", "Support", NEXT, NOW, youtube())).rejects.toMatchObject({ status: 409 });
+      await expect(reviews.decideVideoReview("approve", "Blocked", VID, NOW, youtube())).rejects.toMatchObject({ status: 409 });
+      await expect(reviews.decideVideoReview("approve", "Nobody", VID, NOW, youtube())).rejects.toMatchObject({ status: 404 });
+      expect((await row("support")).video_reviews).toEqual([]);
+    });
+
+    it("saves no verdict when YouTube cannot confirm the video", async () => {
+      await titled("support", VID);
+      for (const [client, status] of [[down, 502], [youtube([VID]), 409], [youtube([], { embeddable: false }), 409]] as const)
+        await expect(reviews.decideVideoReview("approve", "Support", VID, NOW, client)).rejects.toMatchObject({ status });
+      expect((await row("support")).video_reviews).toEqual([]);
+    });
+
+    it("sees a length change after the approval at the very first daily check", async () => {
+      await event("e-1", ["Support"]);
+      await titled("support", VID);
+      await reviews.decideVideoReview("approve", "Support", VID, NOW, youtube([], { durationSeconds: 3000 }));
+      expect((await row("support")).video_reviews[0].durationSeconds).toBe(3000);
+      await reviews.maintainVideoReviews(NOW, youtube([], { durationSeconds: 2000 }));
+      expect((await row("support")).video_reviews[0]).toMatchObject({ verdict: "unresolved", changed: true });
+    });
+
+    it("leaves events with a manual choice out of the queue", async () => {
+      await event("e-1", ["Support"]);
+      await titled("support", VID);
+      await admin.query(`INSERT INTO event_youtube_preview_overrides (event_id, mode, video_id, available) VALUES ('e-1','video',$1,true)`, [NEXT]);
+      expect(await reviews.getReviewQueue(NOW)).toMatchObject({ waiting: [], approved: [], counts: { withVideo: 1, approved: 0, manual: 1 } });
+    });
+
+    it("the matcher's own write and the data refresh never lose a review", async () => {
+      await titled("support", VID, { last_verified_at: ago(25) });
+      await reviews.decideVideoReview("approve", "Support", VID, NOW, youtube());
+      const entry = (await store.get("support"))!;
+      await store.set({ ...entry, videoReviews: [] });
+      await retention.refreshStoredYoutubeData(NOW, youtube([], { categoryId: "20" }));
+      expect(await row("support")).toMatchObject({ status: "accepted", video_id: VID, video_reviews: [{ videoId: VID, verdict: "approved" }] });
+    });
+
+    describe("daily upkeep", () => {
+      const review = (over: object = {}) => ({ videoId: VID, verdict: "approved", reviewedAt: "x", confirmedAt: ago(1).toISOString(), durationSeconds: 3600, events: [], ...over });
+      const withReview = async (key: string, r: object) => {
+        await titled(key, VID);
+        await admin.query("UPDATE artist_youtube_preview_cache SET video_reviews = $2 WHERE artist_name_normalized = $1", [key, JSON.stringify([r])]);
+      };
+
+      it("confirms a review; without YouTube it is kept for 29 days and then deleted", async () => {
+        await withReview("a", review());
+        await reviews.maintainVideoReviews(NOW, youtube());
+        expect((await row("a")).video_reviews[0]).toMatchObject({ verdict: "approved", confirmedAt: NOW.toISOString() });
+        for (const client of [youtube([VID]), down]) {
+          await withReview(`young-${client === down}`, review({ confirmedAt: ago(28).toISOString() }));
+          await withReview(`old-${client === down}`, review({ confirmedAt: ago(29).toISOString() }));
+          const errors = await reviews.maintainVideoReviews(NOW, client);
+          expect(errors).toHaveLength(client === down ? 1 : 0);
+          expect((await row(`young-${client === down}`)).video_reviews).toHaveLength(1);
+          expect((await row(`old-${client === down}`)).video_reviews).toEqual([]);
+          await admin.query("DELETE FROM artist_youtube_preview_cache");
+        }
+      });
+
+      it("asks for a new look when the length has changed", async () => {
+        await event("e-1", ["A"]);
+        await withReview("a", review({ durationSeconds: 3000 }));
+        await reviews.maintainVideoReviews(NOW, youtube());
+        expect((await row("a")).video_reviews[0]).toMatchObject({ verdict: "unresolved", changed: true });
+        expect((await reviews.getReviewQueue(NOW)).waiting).toMatchObject([{ changed: true, unresolved: false }]);
+        expect(await shown("e-1", ["A"])).toBe(VID);
+      });
+
+      it("registers the four videos approved before the queue once, never over a later decision", async () => {
+        const known = [["mohajer", "hiuJmIksfYQ"], ["selderv", "Ixn_5HRewmI"], ["matriark", "6e_qFaEO_7w"], ["jake mckay", "x24OIBeQPLQ"]];
+        for (const [key, id] of known) await titled(key, id);
+        await event("e-1", ["Matriark"]);
+        const yt = youtube();
+        await reviews.maintainVideoReviews(NOW, yt);
+        expect(yt.getVideoDetails).toHaveBeenCalledTimes(1);
+        for (const [key, id] of known) expect((await row(key)).video_reviews).toMatchObject([{ videoId: id, verdict: "approved" }]);
+        expect((await row("matriark")).video_reviews[0].events).toEqual(["e-1"]);
+        await reviews.decideVideoReview("unresolved", "Matriark", "6e_qFaEO_7w", NOW, youtube());
+        await reviews.decideVideoReview("reject", "Selderv", "Ixn_5HRewmI", NOW);
+        await reviews.decideVideoReview("undo-reject", "Selderv", "Ixn_5HRewmI", NOW);
+        await reviews.maintainVideoReviews(NOW, youtube());
+        expect((await row("matriark")).video_reviews).toMatchObject([{ verdict: "unresolved" }]);
+        expect((await row("selderv")).video_reviews).toMatchObject([{ verdict: "unresolved" }]);
+      });
+
+      it("an expired approval from before the queue never comes back, though the video does", async () => {
+        const day = (n: number) => ago(-n);
+        await titled("matriark", "6e_qFaEO_7w");
+        await reviews.maintainVideoReviews(day(4), youtube());
+        expect((await row("matriark")).video_reviews).toHaveLength(1);
+        await reviews.maintainVideoReviews(day(33), youtube(["6e_qFaEO_7w"]));
+        expect((await row("matriark")).video_reviews).toEqual([]);
+        await reviews.maintainVideoReviews(day(34), youtube());
+        expect((await row("matriark")).video_reviews).toEqual([]);
+      });
+
+      it("an earlier approval is compared with the length stored with the match", async () => {
+        await titled("matriark", "6e_qFaEO_7w", { evidence: { primaryAttempt: { verified: [{ videoId: "6e_qFaEO_7w", durationSeconds: 3000 }] } } });
+        await reviews.maintainVideoReviews(NOW, youtube());
+        expect((await row("matriark")).video_reviews).toMatchObject([{ verdict: "unresolved", changed: true, durationSeconds: 3600 }]);
+      });
+
+      it("asks YouTube nothing when there is nothing to confirm", async () => {
+        await titled("a", VID);
+        const yt = youtube();
+        expect(await reviews.maintainVideoReviews(NOW, yt)).toEqual([]);
+        expect(yt.getVideoDetails).not.toHaveBeenCalled();
+      });
+    });
+  });
 });
