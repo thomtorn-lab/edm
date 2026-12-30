@@ -225,20 +225,29 @@ export async function requestManageLink(emailInput: string, now: Date = new Date
   return { manageToken: manageTokenFor(sub.id) };
 }
 
-/** Double opt-in (POST from the confirm page only). Activates every follow still waiting. Idempotent. */
-export async function confirmArtistAlerts(confirmToken: string, now: Date = new Date()): Promise<{ manageToken: string; newRequests: NewRequestNotice[] } | null> {
+/**
+ * Double opt-in (POST from the confirm page only). Activates every follow
+ * still waiting. Works once per signup: afterwards every confirmation link of
+ * that signup is "used", changes nothing and gives no manage access.
+ */
+export async function confirmArtistAlerts(confirmToken: string, now: Date = new Date()): Promise<{ manageToken: string; newRequests: NewRequestNotice[] } | "used" | null> {
   const [sub] = await db.select().from(alertSubscribers).where(eq(alertSubscribers.confirmTokenHash, hashToken(confirmToken))).limit(1);
   if (!sub) return null;
   const activated = await db.transaction(async (tx) => {
-    if (sub.status !== "confirmed") {
-      await tx.update(alertSubscribers).set({ status: "confirmed", confirmedAt: now, consentVersion: ARTIST_ALERTS_CONSENT_VERSION }).where(eq(alertSubscribers.id, sub.id));
-    }
+    // Conditional, so of two simultaneous presses only one confirms.
+    const confirmed = await tx
+      .update(alertSubscribers)
+      .set({ status: "confirmed", confirmedAt: now, consentVersion: ARTIST_ALERTS_CONSENT_VERSION })
+      .where(and(eq(alertSubscribers.id, sub.id), ne(alertSubscribers.status, "confirmed")))
+      .returning({ id: alertSubscribers.id });
+    if (confirmed.length === 0) return null;
     return tx
       .update(alertFollows)
       .set({ activeSince: now })
       .where(and(eq(alertFollows.subscriberId, sub.id), isNull(alertFollows.activeSince)))
       .returning({ artistId: alertFollows.artistId });
   });
+  if (!activated) return "used";
   return { manageToken: manageTokenFor(sub.id), newRequests: await freshlyActiveRequests(activated.map((a) => a.artistId)) };
 }
 

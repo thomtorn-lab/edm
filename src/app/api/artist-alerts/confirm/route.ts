@@ -11,6 +11,8 @@ export async function POST(request: NextRequest) {
   const token = form.get("token");
   const result = isWellFormedToken(token) ? await confirmArtistAlerts(token) : null;
   if (!result) return NextResponse.redirect(new URL("/artists/confirm?invalid=1", request.url), 303);
+  // Already confirmed: no manage access from here, only the manage page's "This link no longer works" and its form that emails a manage link.
+  if (result === "used") return NextResponse.redirect(new URL("/artists/manage?token=used", request.url), 303);
   await notifyAdminOfRequests(result.newRequests);
   return NextResponse.redirect(new URL(`/artists/manage?token=${result.manageToken}&confirmed=1`, request.url), 303);
 }

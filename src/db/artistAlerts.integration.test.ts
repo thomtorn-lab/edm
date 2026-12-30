@@ -146,7 +146,11 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     const ids = await Promise.all(keys.map(artistId));
     const r = await alerts.requestArtistAlerts({ email, artistIds: ids, requests }, at(hours));
     const c = await alerts.confirmArtistAlerts(confirmTokenOf(r), at(hours));
-    return c!.manageToken;
+    return confirmedBy(c).manageToken;
+  }
+  function confirmedBy(c: Awaited<ReturnType<typeof alerts.confirmArtistAlerts>>) {
+    if (!c || c === "used") throw new Error(`expected a fresh confirmation, got ${c}`);
+    return c;
   }
   function confirmTokenOf(r: Awaited<ReturnType<typeof alerts.requestArtistAlerts>>): string {
     if (r.outcome !== "confirm") throw new Error(`expected a confirmation, got ${r.outcome}`);
@@ -344,14 +348,13 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     await addEvent("r1", "Request Night", ["Small Horse", "Host"], { start: evStart(300) });
     await runAt(0);
     const r = await alerts.requestArtistAlerts({ email: "fan4@example.test", artistIds: [], requests: [{ name: "Small Horse" }] }, at(0.5));
-    await alerts.confirmArtistAlerts(confirmTokenOf(r), at(0.5));
-    const view = await alerts.getManageView((await alerts.confirmArtistAlerts(confirmTokenOf(r), at(0.5)))!.manageToken);
+    const { manageToken: m2 } = confirmedBy(await alerts.confirmArtistAlerts(confirmTokenOf(r), at(0.5)));
+    const view = await alerts.getManageView(m2);
     // "Small Horse" already exists from the lineup, so a request without a profile link follows it directly.
     expect(view!.follows.map((f) => [f.displayName, f.state])).toEqual([["Small Horse", "active"]]);
 
     // A name that does not exist yet becomes a requested artist and waits for verification.
     // Already confirmed: further artists are requested from the manage page.
-    const m2 = (await alerts.confirmArtistAlerts(confirmTokenOf(r), at(0.5)))!.manageToken;
     expect(await alerts.updateFollowsByManageToken(m2, { add: [], remove: [], requests: [{ name: "Brand New DJ", profileUrl: "https://example.com/x" }] }, at(1))).toMatchObject({ ok: true });
     const v2 = await alerts.getManageView(m2);
     expect(v2!.follows.find((f) => f.displayName === "Brand New DJ")!.state).toBe("awaiting_verification");
@@ -476,8 +479,7 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     expect((await row()).confirm_token_hash).not.toBe(confirmTokenOf(first)); // only the hash is stored
 
     // The link from the FIRST email confirms everything pending.
-    const confirmed = await alerts.confirmArtistAlerts(confirmTokenOf(first), at(2));
-    const manageToken = confirmed!.manageToken;
+    const { manageToken } = confirmedBy(await alerts.confirmArtistAlerts(confirmTokenOf(first), at(2)));
     expect(await states(manageToken)).toEqual([["Daria Kolosova", "active"], ["Gerd Janson", "active"]]);
 
     // One kind of token never works as the other, and a changed one is refused.
@@ -487,10 +489,11 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     const t = confirmTokenOf(first);
     expect(await alerts.confirmArtistAlerts((t[0] === "A" ? "B" : "A") + t.slice(1), at(2))).toBeNull();
 
-    // Used again after confirmation: changes nothing, and never brings back a removed artist.
+    // Used again after confirmation, from any of the emails: no manage access, no change, no removed artist back.
     const before = await row();
     await alerts.updateFollowsByManageToken(manageToken, { add: [], remove: [gerd], requests: [] }, at(3));
-    expect((await alerts.confirmArtistAlerts(confirmTokenOf(second), at(4)))!.newRequests).toEqual([]);
+    expect(await alerts.confirmArtistAlerts(confirmTokenOf(first), at(4))).toBe("used");
+    expect(await alerts.confirmArtistAlerts(confirmTokenOf(second), at(4))).toBe("used");
     expect(await row()).toEqual(before);
     expect(await states(manageToken)).toEqual([["Daria Kolosova", "active"]]);
 
@@ -514,7 +517,7 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     await sign([daria], 1);
     await sign([daria], 2);
     expect(await sign([gerd], 3)).toEqual({ outcome: "limited" });
-    const { manageToken } = (await alerts.confirmArtistAlerts(confirmTokenOf(first), at(4)))!;
+    const { manageToken } = confirmedBy(await alerts.confirmArtistAlerts(confirmTokenOf(first), at(4)));
     expect((await alerts.getManageView(manageToken))!.follows.map((f) => f.displayName)).toEqual(["Daria Kolosova"]);
   });
 
@@ -541,12 +544,12 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     const a = await alerts.requestArtistAlerts({ email: "req-a@example.test", artistIds: [], requests: [{ name: "Kölsch", profileUrl: sc }] }, at(0));
     expect((await admin.query("SELECT count(*)::int n FROM artists WHERE status='requested'")).rows[0].n).toBe(1);
     const ca = await alerts.confirmArtistAlerts(confirmTokenOf(a), at(0));
-    expect(ca!.newRequests.map((r) => [r.displayName, r.profileUrl])).toEqual([["Kölsch", sc]]); // first confirmed requester: admin notice
-    expect((await alerts.confirmArtistAlerts(confirmTokenOf(a), at(0)))!.newRequests).toEqual([]); // confirming again: none
+    expect(confirmedBy(ca).newRequests.map((r) => [r.displayName, r.profileUrl])).toEqual([["Kölsch", sc]]); // first confirmed requester: admin notice
+    expect(await alerts.confirmArtistAlerts(confirmTokenOf(a), at(0))).toBe("used"); // confirming again: no second notice
 
     // A second person asks for the same artist (no link): same request, no second notice.
     const b = await alerts.requestArtistAlerts({ email: "req-b@example.test", artistIds: [], requests: [{ name: "KÖLSCH" }] }, at(1));
-    expect((await alerts.confirmArtistAlerts(confirmTokenOf(b), at(1)))!.newRequests).toEqual([]);
+    expect(confirmedBy(await alerts.confirmArtistAlerts(confirmTokenOf(b), at(1))).newRequests).toEqual([]);
     // Someone who never confirms is kept but gets no result email.
     await alerts.requestArtistAlerts({ email: "req-c@example.test", artistIds: [], requests: [{ name: "Kölsch" }] }, at(1));
     expect((await admin.query("SELECT count(*)::int n FROM artists WHERE status='requested'")).rows[0].n).toBe(1);

@@ -168,6 +168,19 @@ describe("POST /api/artist-alerts/manage-link", () => {
   });
 });
 
+describe("POST /api/artist-alerts/confirm", () => {
+  it("a used link gives no manage token and notifies nobody; it leads to the form that emails a manage link", async () => {
+    process.env.ARTIST_ALERTS_MODE = "live";
+    confirmArtistAlerts.mockResolvedValue("used");
+    const form = new FormData();
+    form.set("token", "t".repeat(43));
+    const res = await (await import("./confirm/route")).POST(new NextRequest("https://x.test/c", { method: "POST", body: form }));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("https://x.test/artists/manage?token=used");
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+});
+
 describe("artist request admin notice", () => {
   it("confirming a signup with a new request emails the site inbox once; manage changes email no subscriber", async () => {
     process.env.ARTIST_ALERTS_MODE = "live";

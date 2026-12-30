@@ -20,7 +20,8 @@ export function manageTokenFor(subscriberId: string, secret: string | undefined 
 
 /**
  * The double opt-in token, derived the same way, so every confirmation email
- * to one pending signup carries the same working link. The subscriber id is
+ * to one pending signup carries the same link, which works until one of them
+ * has been used to confirm. The subscriber id is
  * random per signup: once the row is deleted (expired after 7 days, or
  * unsubscribed) the link is dead, and a new signup gets a different one.
  */
