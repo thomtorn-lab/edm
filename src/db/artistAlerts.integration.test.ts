@@ -457,6 +457,67 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
       ["Gerd Janson", "active"],
     ]);
   });
+
+  it("every confirmation link of one pending signup works, lists all pending artists, and stops at expiry or unsubscribe", async () => {
+    await admin.query("DELETE FROM event_artists; DELETE FROM events; DELETE FROM alert_subscribers");
+    await addEvent("c1", "Confirm Night", ["Daria Kolosova", "Gerd Janson"], { start: evStart(100) });
+    await alerts.runArtistAlerts("observe", (async () => ({ status: "sent", resendEmailId: "x" })) as never, at(0));
+    const [daria, gerd] = [await artistId("daria kolosova"), await artistId("gerd janson")];
+    const email = "twice@example.test";
+    const sign = (ids: string[], t: number) => alerts.requestArtistAlerts({ email, artistIds: ids, requests: [] }, at(t));
+    const row = async () => (await admin.query("SELECT status, confirmed_at, confirm_token_hash FROM alert_subscribers WHERE email=$1", [email])).rows[0];
+    const states = async (manageToken: string) => (await alerts.getManageView(manageToken))!.follows.map((f) => [f.displayName, f.state]);
+
+    const first = await sign([daria], 0);
+    const second = await sign([gerd], 1);
+    expect(first).toMatchObject({ outcome: "confirm", artistNames: ["Daria Kolosova"] });
+    expect(second).toMatchObject({ outcome: "confirm", artistNames: ["Daria Kolosova", "Gerd Janson"] });
+    expect((await row()).status).toBe("pending"); // nothing active before the inbox is proven
+    expect((await row()).confirm_token_hash).not.toBe(confirmTokenOf(first)); // only the hash is stored
+
+    // The link from the FIRST email confirms everything pending.
+    const confirmed = await alerts.confirmArtistAlerts(confirmTokenOf(first), at(2));
+    const manageToken = confirmed!.manageToken;
+    expect(await states(manageToken)).toEqual([["Daria Kolosova", "active"], ["Gerd Janson", "active"]]);
+
+    // One kind of token never works as the other, and a changed one is refused.
+    expect(manageToken).not.toBe(confirmTokenOf(first));
+    expect(await alerts.confirmArtistAlerts(manageToken, at(2))).toBeNull();
+    expect(await alerts.getManageView(confirmTokenOf(first))).toBeNull();
+    const t = confirmTokenOf(first);
+    expect(await alerts.confirmArtistAlerts((t[0] === "A" ? "B" : "A") + t.slice(1), at(2))).toBeNull();
+
+    // Used again after confirmation: changes nothing, and never brings back a removed artist.
+    const before = await row();
+    await alerts.updateFollowsByManageToken(manageToken, { add: [], remove: [gerd], requests: [] }, at(3));
+    expect((await alerts.confirmArtistAlerts(confirmTokenOf(second), at(4)))!.newRequests).toEqual([]);
+    expect(await row()).toEqual(before);
+    expect(await states(manageToken)).toEqual([["Daria Kolosova", "active"]]);
+
+    // Unsubscribed: the old links are dead, also after signing up again.
+    expect(await alerts.unsubscribeArtistAlerts(manageToken)).toBe(true);
+    expect(await alerts.confirmArtistAlerts(confirmTokenOf(first), at(5))).toBeNull();
+    const again = await sign([daria], 6);
+    expect(confirmTokenOf(again)).not.toBe(confirmTokenOf(first));
+    expect(await alerts.confirmArtistAlerts(confirmTokenOf(first), at(6))).toBeNull();
+
+    // Never confirmed: expired with the signup after 7 days.
+    await alerts.sweepArtistAlertsRetention(at(6 + 7 * 24 + 1));
+    expect(await alerts.confirmArtistAlerts(confirmTokenOf(again), at(6 + 7 * 24 + 2))).toBeNull();
+  });
+
+  it("the fourth signup in a day is refused and stores nothing; the emailed link still works", async () => {
+    await admin.query("DELETE FROM alert_subscribers");
+    const [daria, gerd] = [await artistId("daria kolosova"), await artistId("gerd janson")];
+    const sign = (ids: string[], t: number) => alerts.requestArtistAlerts({ email: "cap@example.test", artistIds: ids, requests: [] }, at(t));
+    const first = await sign([daria], 0);
+    await sign([daria], 1);
+    await sign([daria], 2);
+    expect(await sign([gerd], 3)).toEqual({ outcome: "limited" });
+    const { manageToken } = (await alerts.confirmArtistAlerts(confirmTokenOf(first), at(4)))!;
+    expect((await alerts.getManageView(manageToken))!.follows.map((f) => f.displayName)).toEqual(["Daria Kolosova"]);
+  });
+
   it("manage link: only a confirmed address gets one, and each counts toward the daily email limit", async () => {
     await admin.query("DELETE FROM event_artists; DELETE FROM events; DELETE FROM alert_subscribers");
     await addEvent("l1", "Link Night", ["Daria Kolosova"], { start: evStart(100) });

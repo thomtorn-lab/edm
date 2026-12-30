@@ -73,6 +73,7 @@ describe("POST /api/artist-alerts/subscribe", () => {
     let res = await POST(post("https://x.test/api/artist-alerts/subscribe", { email: "a@example.test", artistIds: [ARTIST] }));
     expect(res.status).toBe(429);
     expect(await res.json()).toEqual({ error: ADDRESS_LIMIT_MESSAGE });
+    expect(ADDRESS_LIMIT_MESSAGE).toContain("at most 3 emails a day");
     requestArtistAlerts.mockResolvedValue({ outcome: "busy" });
     res = await POST(post("https://x.test/api/artist-alerts/subscribe", { email: "a@example.test", artistIds: [ARTIST] }));
     expect(await res.json()).toEqual({ error: BUSY_MESSAGE });

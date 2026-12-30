@@ -155,11 +155,21 @@ export default function ArtistAlertsForm(
       setMessage("Enter a valid email address.");
       return;
     }
-    await submit(
+    const ok = await submit(
       "/api/artist-alerts/subscribe",
       { email, company, artistIds: selected.map((s) => s.id), requests },
-      "Check your inbox. If you're new, confirm your email to start your alerts. If you already get Artist Alerts, use the link in the email to add these artists.",
+      "Check your inbox to confirm or update your Artist Alerts.",
     );
+    if (!ok) return;
+    // Ready for more artists: clear what was sent (the email stays filled in),
+    // but keep anything the visitor picked while the request was under way.
+    setSelected((now) => now.filter((a) => !selected.includes(a)));
+    setRequests((now) => now.filter((r) => !requests.includes(r)));
+    setQuery("");
+    setRequestName("");
+    setRequestUrl("");
+    setRequestError(null);
+    setRequestOpen(false);
   }
 
   async function saveManage(change: { add?: string[]; remove?: string[]; requests?: RequestPick[] }) {
@@ -172,16 +182,14 @@ export default function ArtistAlertsForm(
   const picks = props.mode === "manage" ? props.picks : undefined;
   const pickCount = (picks?.artists.length ?? 0) + (picks?.requests.length ?? 0);
 
-  if (props.mode === "signup" && status === "success") {
-    return (
-      <p role="status" className="mt-6 text-sm text-text-secondary">
-        {message}
-      </p>
-    );
-  }
-
   return (
     <div className="mt-6 space-y-6">
+      {props.mode === "signup" && status === "success" && (
+        <p role="status" className="text-sm text-accent">
+          {message}
+        </p>
+      )}
+
       {picks && pickCount > 0 && (
         <section className="rounded border border-accent p-3">
           <h2 className="text-[11px] font-semibold uppercase tracking-wide text-text-tertiary">Artists you picked</h2>

@@ -102,7 +102,7 @@ export function buildAlertEmail(input: { events: AlertEmailEvent[]; manageToken:
 
 export function buildConfirmEmail(input: { confirmToken: string; artistNames: string[] }): EmailContent {
   const url = confirmUrl(input.confirmToken);
-  const names = input.artistNames.slice(0, 10).join(", ") + (input.artistNames.length > 10 ? ", …" : "");
+  const names = input.artistNames.join(", ");
   const text = [
     ARTIST_ALERTS_CONSENT_PURPOSE,
     "",

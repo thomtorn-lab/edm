@@ -58,6 +58,14 @@ describe("artist request and manage emails (2026-11-06)", () => {
     expect(buildManageLinkEmail({ manageToken: token }).text).toContain(`/artists/manage?token=${token}\n`);
   });
 
+  it("the confirmation email names every pending artist", async () => {
+    const { buildConfirmEmail } = await import("./emailContent");
+    const names = Array.from({ length: 14 }, (_, i) => `Artist ${i + 1}`);
+    const e = buildConfirmEmail({ confirmToken: "c".repeat(43), artistNames: names });
+    expect(e.text).toContain(`Artists: ${names.join(", ")}\n`);
+    expect(e.html).toContain(`Artists: ${names.join(", ")}</p>`);
+  });
+
   it("the confirmation email has no manage link", async () => {
     const { buildConfirmEmail } = await import("./emailContent");
     expect(buildConfirmEmail({ confirmToken: "c".repeat(43), artistNames: ["Ayla"] }).text).not.toContain("/artists/manage");
