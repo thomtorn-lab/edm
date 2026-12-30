@@ -858,7 +858,7 @@ export const alertEmails = pgTable("alert_emails", {
   subscriberId: text("subscriber_id")
     .notNull()
     .references(() => alertSubscribers.id, { onDelete: "cascade" }),
-  /** "pending" | "sent" | "stale_unconfirmed". */
+  /** "pending" | "sent" | "stale_unconfirmed", or "manage_link": an empty log row for the manage form's daily limit, not an alert. */
   status: text("status").notNull().default("pending"),
   recipientEmail: text("recipient_email").notNull(),
   subject: text("subject").notNull(),

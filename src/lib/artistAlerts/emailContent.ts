@@ -100,6 +100,8 @@ export function buildAlertEmail(input: { events: AlertEmailEvent[]; manageToken:
   return { subject, html, text };
 }
 
+const CONFIRM_COVERS_LATER = "You can keep choosing artists on the site until you confirm. This link covers them all, and shows you the full list first.";
+
 export function buildConfirmEmail(input: { confirmToken: string; artistNames: string[] }): EmailContent {
   const url = confirmUrl(input.confirmToken);
   const names = input.artistNames.join(", ");
@@ -107,6 +109,8 @@ export function buildConfirmEmail(input: { confirmToken: string; artistNames: st
     ARTIST_ALERTS_CONSENT_PURPOSE,
     "",
     names ? `Artists: ${names}` : "",
+    "",
+    CONFIRM_COVERS_LATER,
     "",
     "Confirm your artist alerts:",
     url,
@@ -116,6 +120,7 @@ export function buildConfirmEmail(input: { confirmToken: string; artistNames: st
   const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
 <p>${escapeHtml(ARTIST_ALERTS_CONSENT_PURPOSE)}</p>
 ${names ? `<p>Artists: ${escapeHtml(names)}</p>` : ""}
+<p>${escapeHtml(CONFIRM_COVERS_LATER)}</p>
 <p><a href="${escapeHtml(url)}">Confirm your artist alerts</a></p>
 <p style="color:#666;font-size:12px;">If you didn't request this, ignore this email — nothing happens unless you confirm.</p>
 ${EMAIL_SIGNATURE_HTML}
@@ -123,29 +128,7 @@ ${EMAIL_SIGNATURE_HTML}
   return { subject: "Confirm your Electronic CPH artist alerts", html, text };
 }
 
-export interface ManagePicks {
-  artistIds: string[];
-  requests: { name: string; profileUrl?: string | null }[];
-}
-
-/**
- * Manage link carrying a visitor's not-yet-applied picks (from the public
- * form). Nothing is stored: the picks travel in the link, and the manage page
- * only adds them when the subscriber presses the button there.
- */
-export function manageUrlWithPicks(token: string, picks?: ManagePicks): string {
-  const base = manageUrl(token);
-  if (!picks || (picks.artistIds.length === 0 && picks.requests.length === 0)) return base;
-  const parts = [base];
-  if (picks.artistIds.length) parts.push(`add=${picks.artistIds.map(encodeURIComponent).join(",")}`);
-  if (picks.requests.length) {
-    const json = JSON.stringify(picks.requests.map((r) => ({ name: r.name, profileUrl: r.profileUrl ?? null })));
-    parts.push(`req=${Buffer.from(json, "utf8").toString("base64url")}`);
-  }
-  return parts.join("&");
-}
-
-/** Reads the picks back on the manage page; anything malformed is ignored. */
+/** Manage links emailed before 2026-12-30 carry the picks themselves (`add`/`req`) and keep working. Anything malformed is ignored. */
 export function decodeRequestPicks(raw: string | undefined): unknown {
   if (!raw || raw.length > 4000) return [];
   try {
@@ -156,10 +139,9 @@ export function decodeRequestPicks(raw: string | undefined): unknown {
 }
 
 /** Manage link for a confirmed subscriber (public form used again, or "Manage Artist Alerts"). */
-export function buildManageLinkEmail(input: { manageToken: string; picks?: ManagePicks }): EmailContent {
-  const url = manageUrlWithPicks(input.manageToken, input.picks);
-  const withPicks = !!input.picks && input.picks.artistIds.length + input.picks.requests.length > 0;
-  const lead = withPicks ? "Open your artist alerts to add the artists you just picked:" : "Manage the artists you follow on Electronic CPH:";
+export function buildManageLinkEmail(input: { manageToken: string; hasSuggestions?: boolean }): EmailContent {
+  const url = manageUrl(input.manageToken);
+  const lead = input.hasSuggestions ? "Open your artist alerts to add the artists you picked. If you pick more on the site, they'll be there too:" : "Manage the artists you follow on Electronic CPH:";
   const text = [lead, url, "", "If you didn't ask for this, you can ignore this email."].join("\n");
   const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
 <p>${escapeHtml(lead)}</p>

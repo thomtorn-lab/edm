@@ -46,16 +46,15 @@ describe("artist request and manage emails (2026-11-06)", () => {
     expect(e.html).toContain("Thanks for suggesting Teskey Brothers!");
   });
 
-  it("manage link carries picks that the manage page can read back", async () => {
+  it("manage link holds only the token; picks in links emailed earlier can still be read", async () => {
     const { buildManageLinkEmail, decodeRequestPicks } = await import("./emailContent");
-    const e = buildManageLinkEmail({ manageToken: token, picks: { artistIds: ["art_00000000-0001"], requests: [{ name: "Kölsch", profileUrl: null }] } });
-    const url = e.text.split("\n").find((l) => l.includes("/artists/manage"))!;
-    const params = new URL(url).searchParams;
-    expect(params.get("token")).toBe(token);
-    expect(params.get("add")).toBe("art_00000000-0001");
-    expect(decodeRequestPicks(params.get("req") ?? undefined)).toEqual([{ name: "Kölsch", profileUrl: null }]);
+    const e = buildManageLinkEmail({ manageToken: token, hasSuggestions: true });
+    expect(e.text).toContain("add the artists you picked");
+    expect(e.text).toContain(`/artists/manage?token=${token}\n`);
+    expect(buildManageLinkEmail({ manageToken: token }).text).not.toContain("you picked");
+    const old = Buffer.from(JSON.stringify([{ name: "Kölsch", profileUrl: null }]), "utf8").toString("base64url");
+    expect(decodeRequestPicks(old)).toEqual([{ name: "Kölsch", profileUrl: null }]);
     expect(decodeRequestPicks("not base64 json")).toEqual([]);
-    expect(buildManageLinkEmail({ manageToken: token }).text).toContain(`/artists/manage?token=${token}\n`);
   });
 
   it("the confirmation email names every pending artist", async () => {
@@ -64,6 +63,7 @@ describe("artist request and manage emails (2026-11-06)", () => {
     const e = buildConfirmEmail({ confirmToken: "c".repeat(43), artistNames: names });
     expect(e.text).toContain(`Artists: ${names.join(", ")}\n`);
     expect(e.html).toContain(`Artists: ${names.join(", ")}</p>`);
+    expect(e.text).toContain("This link covers them all"); // later picks send no new email
   });
 
   it("the confirmation email has no manage link", async () => {
@@ -88,7 +88,7 @@ describe("HTML link text (2026-11-11)", () => {
     const { buildManageLinkEmail, buildRequestResultEmail } = await import("./emailContent");
     const emails = [
       buildManageLinkEmail({ manageToken: token }),
-      buildManageLinkEmail({ manageToken: token, picks: { artistIds: ["art_00000000-0001"], requests: [] } }),
+      buildManageLinkEmail({ manageToken: token, hasSuggestions: true }),
       buildRequestResultEmail({ artistName: "Kölsch", approved: true, manageToken: token }),
       buildRequestResultEmail({ artistName: "Kölsch", approved: false, manageToken: token }),
     ];
