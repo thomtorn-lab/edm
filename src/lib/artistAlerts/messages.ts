@@ -6,7 +6,7 @@ import { LIMITS } from "./config";
 export const CLOSED_TEST_MESSAGE = "Artist Alerts is in a closed test, and this email address can't sign up yet.";
 /** The public form's answers. They depend on earlier use of the form for the address, never on whether it is signed up. */
 export const SAVED_EMAIL_SENT_MESSAGE = "Check your inbox for a link to confirm or update your Artist Alerts.";
-export const SAVED_NO_EMAIL_MESSAGE = "Artist saved. Use the link in our latest email to review your selections.";
+export const SAVED_NO_EMAIL_MESSAGE = "Selection saved. Use the link in our latest email to review your selections.";
 export const EMAIL_RESENT_MESSAGE = "Email sent again. Check your inbox or spam folder.";
 export const RESEND_LIMIT_MESSAGE = `No new email sent. We send up to ${LIMITS.maxConfirmEmailsPerAddressPerDay} a day. Use the link in our latest email.`;
 export const NOTHING_TO_RESEND_MESSAGE = "No recent email to send again. Choose your artists and save them.";
