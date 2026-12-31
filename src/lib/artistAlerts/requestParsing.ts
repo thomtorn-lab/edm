@@ -1,12 +1,13 @@
 import type { ArtistRequestInput } from "@/db/artistAlerts";
+import { LIMITS } from "./config";
 
 /** Defensive parsing of the public JSON bodies: unknown shapes become empty lists, never errors. */
-export function parseIdList(value: unknown, max = 50): string[] {
+export function parseIdList(value: unknown, max: number = LIMITS.maxFollowsPerSubscriber): string[] {
   if (!Array.isArray(value)) return [];
   return [...new Set(value.filter((v): v is string => typeof v === "string" && /^art_[A-Za-z0-9-]{8,64}$/.test(v)))].slice(0, max);
 }
 
-export function parseRequests(value: unknown, max = 10): ArtistRequestInput[] {
+export function parseRequests(value: unknown, max: number = LIMITS.maxPendingRequestsPerSubscriber): ArtistRequestInput[] {
   if (!Array.isArray(value)) return [];
   const out: ArtistRequestInput[] = [];
   for (const v of value) {

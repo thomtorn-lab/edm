@@ -132,25 +132,27 @@ async function addFollows(subscriberId: string, artistIds: string[], requests: A
   let requestRoom = LIMITS.maxPendingRequestsPerSubscriber - sameKind.filter((f) => f.requested).length;
   const addedIds: string[] = [];
 
-  async function add(artistId: string, requested: boolean) {
-    const current = mine.get(artistId);
-    if (current?.active) return;
-    if (current && !activate) {
+  // In one statement each, since a save can hold up to LIMITS.maxFollowsPerSubscriber artists.
+  async function add(artistIdsToAdd: string[], requested: boolean) {
+    const open = [...new Set(artistIdsToAdd)].filter((id) => !mine.get(id)?.active);
+    const again = activate ? [] : open.filter((id) => mine.has(id));
+    if (again.length) {
       // Picked again: kept for a new 7 days.
-      await db.update(alertFollows).set({ createdAt: now }).where(and(eq(alertFollows.subscriberId, subscriberId), eq(alertFollows.artistId, artistId), isNull(alertFollows.activeSince)));
-      return;
+      await db.update(alertFollows).set({ createdAt: now }).where(and(eq(alertFollows.subscriberId, subscriberId), inArray(alertFollows.artistId, again), isNull(alertFollows.activeSince)));
     }
-    if (room <= 0 || (requested && requestRoom <= 0)) return;
-    const insert = db.insert(alertFollows).values({ subscriberId, artistId, activeSince, createdAt: now });
+    const fresh = open.filter((id) => activate || !mine.has(id)).slice(0, Math.max(0, requested ? Math.min(room, requestRoom) : room));
+    if (fresh.length === 0) return;
+    const insert = db.insert(alertFollows).values(fresh.map((artistId) => ({ subscriberId, artistId, activeSince, createdAt: now })));
     const inserted = await (activate
       ? insert.onConflictDoUpdate({ target: [alertFollows.subscriberId, alertFollows.artistId], set: { activeSince }, setWhere: isNull(alertFollows.activeSince) })
       : insert.onConflictDoNothing()
     ).returning({ artistId: alertFollows.artistId });
-    if (inserted.length === 0) return;
-    room--;
-    if (requested) requestRoom--;
-    mine.set(artistId, { active: activate, requested });
-    addedIds.push(artistId);
+    room -= inserted.length;
+    if (requested) requestRoom -= inserted.length;
+    for (const { artistId } of inserted) {
+      mine.set(artistId, { active: activate, requested });
+      addedIds.push(artistId);
+    }
   }
 
   const ids = artistIds.slice(0, LIMITS.maxFollowsPerSubscriber);
@@ -160,12 +162,12 @@ async function addFollows(subscriberId: string, artistIds: string[], requests: A
         .from(artists)
         .where(and(inArray(artists.id, ids), isNull(artists.mergedIntoId), inArray(artists.status, [...FOLLOWABLE])))
     : [];
-  for (const a of followable) await add(a.id, false);
+  await add(followable.map((a) => a.id), false);
   // A requested artist can be named by id only when it is already waiting on this subscriber's own list.
-  for (const id of ids) if (mine.get(id)?.requested) await add(id, true);
+  await add(ids.filter((id) => mine.get(id)?.requested), true);
   for (const req of requests.slice(0, LIMITS.maxPendingRequestsPerSubscriber)) {
     const resolved = await resolveRequestedArtist(req, now, room > 0 && requestRoom > 0);
-    if (resolved) await add(resolved.id, resolved.requested);
+    if (resolved) await add([resolved.id], resolved.requested);
   }
   return { addedIds };
 }

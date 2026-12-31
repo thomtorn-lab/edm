@@ -109,7 +109,7 @@ describe("POST /api/artist-alerts/subscribe", () => {
     for (let i = 0; i < 20; i++) expect((await send()).status).toBe(200);
     const res = await send();
     expect(res.status).toBe(429);
-    expect((await res.json()).error).toContain("nothing was saved");
+    expect((await res.json()).error).toContain("Nothing was saved");
   });
 
   it("test mode: an address outside the allowlist is told the test is closed; nothing is stored or sent", async () => {
@@ -132,7 +132,7 @@ describe("POST /api/artist-alerts/subscribe", () => {
     sendEmail.mockRejectedValue(new Error("Resend error"));
     const res = await (await route()).POST(post("https://x.test/api/artist-alerts/subscribe", { email: "a@example.test", artistIds: [ARTIST] }, { "x-forwarded-for": "192.0.2.50" }));
     expect(res.status).toBe(502);
-    expect((await res.json()).error).toBe("Your artists are saved, but we couldn't send the email. Please try again in a moment.");
+    expect((await res.json()).error).toBe("Artists saved, but the email couldn't be sent. Please try again in a moment.");
     expect(undoEmailCount).toHaveBeenCalledWith(EMAIL_COUNT); // the next try sends one
   });
 

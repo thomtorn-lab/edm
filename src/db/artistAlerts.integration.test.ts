@@ -593,29 +593,29 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     for (const email of ["fan@example.test", "pending@example.test", "unknown@example.test"]) expect([email, await answers(email)]).toEqual([email, expected]);
   });
 
-  it("someone who only knows the address can't change a subscription, use up its 50 artists or fill the request list", async () => {
+  it("someone who only knows the address can't change a subscription, use up its 200 artists or fill the request list", async () => {
     await wipe();
-    const own = await addArtists(50, "Own");
-    const other = await addArtists(60, "Other");
+    const own = await addArtists(200, "Own");
+    const other = await addArtists(210, "Other");
     const email = "full@example.test";
     const token = await subscribe(email, ["own 1000"], [], 0);
     const before = (await admin.query("SELECT artist_id, active_since FROM alert_follows WHERE active_since IS NOT NULL ORDER BY 1")).rows;
-    await alerts.requestArtistAlerts({ email, artistIds: [own[0], ...other.slice(0, 40)], requests: Array.from({ length: 10 }, (_, i) => ({ name: `Junk ${i}` })) }, at(1));
-    await alerts.requestArtistAlerts({ email, artistIds: other.slice(40), requests: Array.from({ length: 10 }, (_, i) => ({ name: `More Junk ${i}` })) }, at(1));
+    await alerts.requestArtistAlerts({ email, artistIds: [own[0], ...other.slice(0, 150)], requests: Array.from({ length: 10 }, (_, i) => ({ name: `Junk ${i}` })) }, at(1));
+    await alerts.requestArtistAlerts({ email, artistIds: other.slice(150), requests: Array.from({ length: 10 }, (_, i) => ({ name: `More Junk ${i}` })) }, at(1));
     expect((await admin.query("SELECT artist_id, active_since FROM alert_follows WHERE active_since IS NOT NULL ORDER BY 1")).rows).toEqual(before);
     expect((await admin.query("SELECT count(*)::int n FROM artists WHERE status='requested'")).rows[0].n).toBe(10); // no request rows past the cap
-    expect((await alerts.getManageView(token))!.suggestions).toHaveLength(50); // their own cap
+    expect((await alerts.getManageView(token))!.suggestions).toHaveLength(200); // their own cap
 
-    // The subscriber still has room for all 50 of their own, and no more.
+    // The subscriber still has room for all 200 of their own, and no more.
     await alerts.updateFollowsByManageToken(token, { add: own, remove: [], requests: [] }, at(2));
     expect((await alerts.getManageView(token))!.follows.map((f) => f.artistId).sort()).toEqual([...own].sort());
     await alerts.updateFollowsByManageToken(token, { add: [other[0]], remove: [], requests: [] }, at(2));
-    expect((await alerts.getManageView(token))!.follows).toHaveLength(50);
+    expect((await alerts.getManageView(token))!.follows).toHaveLength(200);
 
     // Never added: gone after 7 days; the subscription is untouched.
     await alerts.sweepArtistAlertsRetention(at(1 + 7 * 24 + 1));
     const view = (await alerts.getManageView(token))!;
-    expect([view.suggestions.length, view.follows.length]).toEqual([0, 50]);
+    expect([view.suggestions.length, view.follows.length]).toEqual([0, 200]);
   });
 
   it("suggestions never alert, a requested one is followed only once added, and a failed email isn't counted", async () => {

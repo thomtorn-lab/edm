@@ -5,6 +5,7 @@ import { useId, useState, type FormEvent } from "react";
 import { BUTTON, INPUT } from "./ArtistAlertsForm";
 import ResendArtistAlertsEmail from "./ResendArtistAlertsEmail";
 import { isValidEmail } from "@/lib/validation";
+import { SAVED_EMAIL_SENT_MESSAGE, SAVED_NO_EMAIL_MESSAGE } from "@/lib/artistAlerts/messages";
 
 type Props =
   /** A known artist (`/artists?follow=<id>`): only the email is left. */
@@ -33,7 +34,7 @@ export default function ArtistAlertsFocusedForm(props: Props) {
   const [company, setCompany] = useState("");
   const [status, setStatus] = useState<"idle" | "submitting" | "success" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
-  const [emailSent, setEmailSent] = useState(true);
+  const [result, setResult] = useState({ ok: true, text: "" });
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -50,7 +51,7 @@ export default function ArtistAlertsFocusedForm(props: Props) {
       const res = await fetch("/api/artist-alerts/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; emailSent?: boolean } | null;
       if (!res.ok || !data?.ok) return fail(data?.error ?? "Something went wrong. Please try again in a moment.");
-      setEmailSent(data.emailSent !== false);
+      setResult({ ok: true, text: data.emailSent === false ? SAVED_NO_EMAIL_MESSAGE : SAVED_EMAIL_SENT_MESSAGE });
       setStatus("success");
     } catch {
       fail("Something went wrong. Please try again in a moment.");
@@ -64,19 +65,13 @@ export default function ArtistAlertsFocusedForm(props: Props) {
 
   if (status === "success") {
     return (
-      <div className="space-y-5" role="status">
-        <div className="space-y-2.5">
-          <p className={EYEBROW}>Artist Alerts</p>
-          <h1 className={H1}>Check your inbox</h1>
-        </div>
-        <div className="space-y-2">
-          <p className="text-sm text-text-secondary">
-            {emailSent
-              ? "Your artist is saved, and we’ve sent you an email. Follow the link to get started."
-              : "Your artist is saved. We haven’t sent a new email: use the link in our latest one."}
+      <div className="space-y-5">
+        <h1 className={H1}>Artist Alerts</h1>
+        <div className="space-y-1">
+          <p role={result.ok ? "status" : "alert"} className={`text-sm ${result.ok ? "text-accent" : "text-status-bad"}`}>
+            {result.text}
           </p>
-          <p className={FOOTNOTE}>Can&rsquo;t find the email? Check your spam folder.</p>
-          <ResendArtistAlertsEmail email={email.trim()} />
+          <ResendArtistAlertsEmail email={email.trim()} onResult={setResult} />
         </div>
         <Link href="/artists" className={`${BUTTON} inline-flex min-h-11 items-center gap-1`}>
           Find more artists <span aria-hidden="true">→</span>
@@ -96,7 +91,7 @@ export default function ArtistAlertsFocusedForm(props: Props) {
       <p className="text-sm text-text-secondary">
         {props.kind === "follow"
           ? `Get notified by email when a new Copenhagen event featuring ${props.artist.displayName} is added.`
-          : "This artist isn’t in our database yet. Help us identify the artist and we’ll email you once the artist has been added."}
+          : "This artist isn’t on the site yet. Alerts start once we’ve added them."}
       </p>
       <form onSubmit={onSubmit} noValidate className="space-y-3.5">
         {props.kind === "request" && (
@@ -154,13 +149,12 @@ export default function ArtistAlertsFocusedForm(props: Props) {
       </form>
       {props.kind === "follow" && (
         <div className="space-y-2">
-          <p className={FOOTNOTE}>Every email includes a link to manage your artists or unsubscribe.</p>
+          <p className={FOOTNOTE}>Only Artist Alerts, no newsletter. Unsubscribe anytime.</p>
           <p className={FOOTNOTE}>
             Already getting Artist Alerts?{" "}
             <Link href="/artists/manage" className="underline hover:text-text-secondary">
-              Manage your artists
+              Add or manage your artists
             </Link>
-            .
           </p>
         </div>
       )}

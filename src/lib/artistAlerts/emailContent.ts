@@ -100,7 +100,7 @@ export function buildAlertEmail(input: { events: AlertEmailEvent[]; manageToken:
   return { subject, html, text };
 }
 
-const CONFIRM_COVERS_LATER = "You can keep choosing artists on the site until you confirm. This link covers them all, and shows you the full list first.";
+const CONFIRM_COVERS_LATER = "This link also covers artists you choose later, until you confirm.";
 
 export function buildConfirmEmail(input: { confirmToken: string; artistNames: string[] }): EmailContent {
   const url = confirmUrl(input.confirmToken);

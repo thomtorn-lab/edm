@@ -34,7 +34,6 @@ describe("ArtistAlertsForm (signup)", () => {
   it("shows no artist list until the visitor searches", () => {
     render(<ArtistAlertsForm mode="signup" artists={artists} />);
     expect(screen.queryByText("Aaron Able")).toBeNull();
-    expect(screen.getByText(/Type an artist.s name to find them/)).toBeTruthy();
   });
 
   it("shows matching artists when typing", () => {
@@ -102,22 +101,22 @@ describe("ArtistAlertsForm (signup)", () => {
 
 describe("ArtistAlertsForm (signup, from the homepage's empty search)", () => {
   it("starts with the search text in the artist search and shows its matches", () => {
-    render(<ArtistAlertsForm mode="signup" artists={artists} initialQuery="kolo" />);
-    expect((screen.getByLabelText("Find artists") as HTMLInputElement).value).toBe("kolo");
+    render(<ArtistAlertsForm mode="signup" artists={artists} initialQuery="dar" />);
+    expect((screen.getByLabelText("Find artists") as HTMLInputElement).value).toBe("dar");
     expect(screen.getByText("Daria Kolosova")).toBeTruthy();
   });
 
   it("with followLinks, Follow opens the focused signup for that artist", () => {
     render(<ArtistAlertsForm mode="signup" artists={artists} initialQuery="a" followLinks />);
     const links = screen.getAllByRole("link", { name: "Follow" }).map((l) => l.getAttribute("href"));
-    expect(links).toEqual(["/artists?follow=art_00000000-0001", "/artists?follow=art_00000000-0002"]);
+    expect(links).toEqual(["/artists?follow=art_00000000-0001"]);
   });
 
   it("with followLinks, shows no email form and sends Request an artist to the focused request", () => {
     render(<ArtistAlertsForm mode="signup" artists={artists} initialQuery=" kolo " followLinks />);
     expect(screen.queryByLabelText("Email address")).toBeNull();
     expect(screen.queryByRole("button", { name: /Get alerts/ })).toBeNull();
-    expect(screen.queryByText(/Every email has a link/)).toBeNull();
+    expect(screen.queryByText(/no newsletter/)).toBeNull();
     expect(screen.getByRole("link", { name: /Request an artist/ }).getAttribute("href")).toBe("/artists?request=kolo");
     expect(screen.queryByRole("button", { name: /Request an artist/ })).toBeNull();
   });
@@ -134,16 +133,16 @@ describe("ArtistAlertsForm (signup, from the homepage's empty search)", () => {
 });
 
 describe("ArtistAlertsForm (signup, after submitting)", () => {
-  const CONFIRMATION = "Your artists are saved, and we've sent you an email. Check your inbox to confirm or update your Artist Alerts.";
-  const NO_NEW_EMAIL = "Your artists are saved. We haven't sent a new email: use the link in our latest one to confirm or update your Artist Alerts.";
-  const search = () => screen.getByLabelText("Find artists") as HTMLInputElement;
+  const CONFIRMATION = "Check your inbox to review your Artist Alerts.";
+  const NO_NEW_EMAIL = "Artists saved. Use the link in our latest email to review your selections.";
+  const search = () => screen.getByLabelText(/Find artists|Add more artists/) as HTMLInputElement;
   const follow = (query: string) => {
     fireEvent.change(search(), { target: { value: query } });
     fireEvent.click(screen.getByRole("button", { name: "Follow" }));
   };
   const submit = () =>
     act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Get alerts/ }));
+      fireEvent.click(screen.getByRole("button", { name: /Get alerts|Save artists/ }));
     });
   const stubAnswer = (body: object, status = 200) => {
     const fetchMock = vi.fn<(path: string, init: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify(body), { status }));
@@ -169,9 +168,13 @@ describe("ArtistAlertsForm (signup, after submitting)", () => {
     expect(search().value).toBe("");
     expect(screen.queryByLabelText("Chosen artists")).toBeNull();
     expect(screen.queryByLabelText("Artist name")).toBeNull();
-    expect(screen.getByRole("button", { name: "Get alerts" })).toBeTruthy();
+    // The email is only shown, and there is nothing to save yet.
+    expect(screen.queryByLabelText("Email address")).toBeNull();
+    expect(screen.getByText(/^Email: a@example\.test/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Get alerts|Save artists/ })).toBeNull();
 
     follow("aaron");
+    expect(screen.getByRole("button", { name: "Save artists (1)" })).toBeTruthy();
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, emailSent: false })));
     await submit();
     expect(screen.getByRole("status").textContent).toBe(NO_NEW_EMAIL);
@@ -191,48 +194,92 @@ describe("ArtistAlertsForm (signup, after submitting)", () => {
     expect(screen.getByRole("button", { name: "Remove Daria Kolosova" })).toBeTruthy();
   });
 
-  it("sends nothing when nothing new is chosen after a signup", async () => {
-    const fetchMock = stubAnswer({ ok: true, emailSent: true });
-    render(<ArtistAlertsForm mode="signup" artists={artists} />);
-    follow("daria");
-    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "a@example.test" } });
-    await submit();
-    await submit();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("alert").textContent).toBe("Choose at least one artist.");
-  });
-
-  it("sends the email again to the address that was submitted, also if the field has changed since", async () => {
-    const fetchMock = stubAnswer({ ok: true, emailSent: true });
+  const signUp = async (emailSent = true) => {
+    const fetchMock = stubAnswer({ ok: true, emailSent });
     render(<ArtistAlertsForm mode="signup" artists={artists} />);
     follow("daria");
     fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "A@example.test" } });
     await submit();
-    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "other@example.test" } });
-    const again = () => act(async () => void fireEvent.click(screen.getByRole("button", { name: "Send the email again" })));
-    await again();
-    expect(sent(fetchMock, 1)).toEqual({ email: "a@example.test", resend: true });
-    expect(screen.getByText(/We've sent the email again/)).toBeTruthy();
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "No more today." }), { status: 429 }));
-    await again();
-    expect(screen.getByRole("alert").textContent).toBe("No more today.");
-    expect(screen.queryByText(/We've sent the email again/)).toBeNull();
+    return fetchMock;
+  };
+  const click = (name: string) => act(async () => void fireEvent.click(screen.getByRole("button", { name })));
+
+  it("asks for an artist and a valid address before sending anything", async () => {
+    const fetchMock = stubAnswer({ ok: true, emailSent: true });
+    render(<ArtistAlertsForm mode="signup" artists={artists} />);
+    await submit();
+    expect(screen.getByRole("alert").textContent).toBe("Choose at least one artist.");
+    follow("daria");
+    await submit();
+    expect(screen.getByRole("alert").textContent).toBe("Enter a valid email address.");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("says that artists past the limit of 50 weren't saved, counted over the whole visit for one address", async () => {
+  it("Request a new email: the messages replace each other", async () => {
+    const fetchMock = await signUp();
+    const messages = () => [...screen.queryAllByRole("status"), ...screen.queryAllByRole("alert")].map((e) => e.textContent);
+    await click("Request a new email");
+    expect(sent(fetchMock, 1)).toEqual({ email: "a@example.test", resend: true });
+    expect(messages()).toEqual(["Email sent again. Check your inbox or spam folder."]);
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "No more today." }), { status: 429 }));
+    await click("Request a new email");
+    expect(messages()).toEqual(["No more today."]);
+    follow("aaron");
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, emailSent: false })));
+    await submit();
+    expect(messages()).toEqual([NO_NEW_EMAIL]);
+    follow("aaron");
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "Nope." }), { status: 502 }));
+    await submit();
+    expect(messages()).toEqual(["Nope."]);
+  });
+
+  it("Change: the saved artists go to the new address only when the visitor saves them", async () => {
+    const fetchMock = await signUp();
+    await click("Change");
+    expect(fetchMock).toHaveBeenCalledTimes(1); // nothing sent by Change itself
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Request a new email" })).toBeNull();
+    expect((screen.getByLabelText("Email address") as HTMLInputElement).value).toBe("A@example.test");
+    expect(screen.getByRole("button", { name: "Remove Daria Kolosova" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "new@example.test" } });
+    follow("aaron");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await submit();
+    expect(sent(fetchMock, 1)).toEqual({ email: "new@example.test", company: "", artistIds: [artists[1].id, artists[0].id], requests: [] });
+    expect(screen.getByText(/^Email: new@example\.test/)).toBeTruthy();
+  });
+
+  it("says that artists past the limit of 200 weren't saved, counted over the whole visit for one address", async () => {
     const fetchMock = stubAnswer({ ok: true, emailSent: false });
-    const many = Array.from({ length: 51 }, (_, i) => ({ id: `art_00000000-${1000 + i}`, displayName: `Artist ${1000 + i}`, disambiguation: null, upcomingEvents: 0 }));
+    const many = Array.from({ length: 201 }, (_, i) => ({ id: `art_00000000-${1000 + i}`, displayName: `Artist ${1000 + i}`, disambiguation: null, upcomingEvents: 0 }));
     render(<ArtistAlertsForm mode="signup" artists={many} />);
-    for (let i = 0; i < 50; i++) follow(`Artist ${1000 + i}`);
+    expect(document.body.textContent).not.toContain("200");
+    for (let i = 0; i < 200; i++) follow(`Artist ${1000 + i}`);
     fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "a@example.test" } });
     await submit();
-    follow("Artist 1050");
+    expect(sent(fetchMock, 0).artistIds).toHaveLength(200);
+    follow("Artist 1200");
     await submit();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("alert").textContent).toBe("You can follow up to 50 artists, so these weren't saved.");
-    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "b@example.test" } });
-    await submit();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("alert").textContent).toBe("You can follow up to 200 artists. These weren't saved.");
+  }, 30_000);
+});
+
+describe("ArtistAlertsForm (search)", () => {
+  it("lists only names that begin with the text, in alphabetical order whatever the case", () => {
+    const names = ["ben Klock", "Adrenalize", "Bella Sarris", "Kölsch", "BAMBOUNOU", "Rebekah"];
+    render(<ArtistAlertsForm mode="signup" artists={names.map((displayName, i) => ({ id: `art_${i}`, displayName, disambiguation: null, upcomingEvents: 0 }))} />);
+    const search = (value: string) => {
+      fireEvent.change(screen.getByLabelText("Find artists"), { target: { value } });
+      return screen.queryAllByRole("button", { name: "Follow" }).map((b) => b.closest("li")!.querySelector("span")!.textContent);
+    };
+    expect(search("B")).toEqual(["BAMBOUNOU", "Bella Sarris", "ben Klock"]);
+    expect(search("kol")).toEqual(["Kölsch"]);
+    // A surname lists nothing, but doesn't suggest requesting an artist who is on the site.
+    expect(search("klock")).toEqual([]);
+    expect(screen.queryByLabelText("Artist name")).toBeNull();
+    expect(screen.getByRole("button", { name: /Request an artist/ })).toBeTruthy();
   });
 });
 
@@ -267,10 +314,10 @@ describe("ArtistAlertsForm (manage, artists picked on the public form)", () => {
     expect(body(f)).toMatchObject({ add: [], remove: ["art_00000000-0009"] });
   });
 
-  it("say so when there is no room among the 50", async () => {
-    const f = setup(49);
+  it("say so when there is no room among the 200", async () => {
+    const f = setup(199);
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Add these 2 artists" })));
     expect(f).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert").textContent).toContain("nothing was added");
+    expect(screen.getByRole("alert").textContent).toContain("Nothing was added");
   });
 });
