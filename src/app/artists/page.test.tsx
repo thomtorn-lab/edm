@@ -31,6 +31,7 @@ describe("/artists", () => {
   it("without parameters (the homepage banner): the Artists page as before", async () => {
     await renderPage({});
     expect(screen.getByRole("heading", { level: 1, name: "Artists" })).toBeTruthy();
+    expect(screen.getByText("Follow your favourite artists and get an email whenever a new event featuring them is listed.")).toBeTruthy();
     expect((screen.getByLabelText("Find artists") as HTMLInputElement).value).toBe("");
     expect(screen.getByLabelText("Email address")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Get alerts/ })).toBeTruthy();

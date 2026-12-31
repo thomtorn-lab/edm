@@ -59,7 +59,7 @@ describe("ArtistAlertsFocusedForm: known artist", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/artist-alerts/subscribe", expect.objectContaining({ method: "POST" }));
     expect(sentBody()).toEqual({ email: "a@example.test", company: "", artistIds: [artist.id], requests: [] });
     expect(screen.getByRole("heading", { level: 1, name: "Artist Alerts" })).toBeTruthy();
-    expect(screen.getByText("Check your inbox to review your Artist Alerts.")).toBeTruthy();
+    expect(screen.getByText("Check your inbox for a link to confirm or update your Artist Alerts.")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Find more artists/ }).getAttribute("href")).toBe("/artists");
     expect(screen.queryByLabelText("Your email address")).toBeNull();
   });
@@ -69,8 +69,9 @@ describe("ArtistAlertsFocusedForm: known artist", () => {
     fireEvent.change(screen.getByLabelText("Your email address"), { target: { value: "a@example.test" } });
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true, emailSent: false })));
     await submit("Get notified");
-    expect(screen.getByRole("status").textContent).toBe("Artists saved. Use the link in our latest email to review your selections.");
+    expect(screen.getByRole("status").textContent).toBe("Artist saved. Use the link in our latest email to review your selections.");
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true, emailSent: true })));
+    expect(screen.getByRole("button", { name: "Request a new email" }).parentElement?.textContent).toBe("Didn't receive the email? Request a new email");
     await submit("Request a new email");
     expect(screen.getAllByRole("status").map((e) => e.textContent)).toEqual(["Email sent again. Check your inbox or spam folder."]);
   });
@@ -130,7 +131,7 @@ describe("ArtistAlertsFocusedForm: unknown artist", () => {
       requests: [{ name: "Klockwerk DK", profileUrl: "https://soundcloud.com/klockwerk" }],
     });
     expect(screen.getByRole("heading", { level: 1, name: "Artist Alerts" })).toBeTruthy();
-    expect(screen.getByText("Check your inbox to review your Artist Alerts.")).toBeTruthy();
+    expect(screen.getByText("Check your inbox for a link to confirm or update your Artist Alerts.")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Find more artists/ }).getAttribute("href")).toBe("/artists");
   });
 
