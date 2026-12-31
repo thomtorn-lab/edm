@@ -61,7 +61,7 @@ export default async function ManageArtistAlertsPage({ searchParams }: { searchP
         </p>
       )}
       <ArtistAlertsForm mode="manage" token={token} artists={artists} followed={view.follows} suggestions={view.suggestions} picks={picks} />
-      <form method="POST" action={`/api/artist-alerts/unsubscribe?token=${token}`} className="mt-10 border-t border-border pt-6">
+      <form id="unsubscribe" method="POST" action={`/api/artist-alerts/unsubscribe?token=${token}`} className="mt-10 border-t border-border pt-6">
         <input type="hidden" name="from" value="manage" />
         <button type="submit" className="text-xs uppercase tracking-wide text-text-tertiary underline hover:text-text-secondary">
           Unsubscribe and delete my data

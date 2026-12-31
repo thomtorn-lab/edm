@@ -179,20 +179,26 @@ describe("POST /api/artist-alerts/manage-link", () => {
     expect(sendEmail).toHaveBeenCalledTimes(1);
   });
 
-  it("takes a refused email out of the count, but not one that may have been sent", async () => {
+  it("a failed email gets the usual answer and is logged without the address; only a refused one is taken out of the count", async () => {
     process.env.ARTIST_ALERTS_MODE = "live";
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const { EmailNotSentError } = await import("@/lib/email");
+    const { MANAGE_LINK_SENT_MESSAGE } = await import("@/lib/artistAlerts/messages");
+    const usual = { ok: true, message: MANAGE_LINK_SENT_MESSAGE };
     const { POST } = await route();
     const ask = () => POST(post("https://x.test/m", { email: "a@example.test" }, { "x-forwarded-for": "192.0.2.70" }));
     requestManageLink.mockResolvedValue({ manageToken: "m".repeat(43), logId: "aem_1" });
     forgetManageLinkEmail.mockResolvedValue(undefined);
     sendEmail.mockRejectedValueOnce(new Error("timeout"));
-    expect((await ask()).status).toBe(502);
+    const failed = await ask();
+    expect([failed.status, await failed.json()]).toEqual([200, usual]);
     expect(forgetManageLinkEmail).not.toHaveBeenCalled();
     sendEmail.mockRejectedValueOnce(new EmailNotSentError("refused"));
-    expect((await ask()).status).toBe(502);
+    expect((await ask()).status).toBe(200);
     expect(forgetManageLinkEmail).toHaveBeenCalledExactlyOnceWith("aem_1");
+    requestManageLink.mockRejectedValueOnce(new Error("database"));
+    expect(await (await ask()).json()).toEqual(usual);
+    expect(error.mock.calls).toEqual(["timeout", "refused", "database"].map((m) => ["artist alerts manage-link failed:", m]));
     error.mockRestore();
   });
 

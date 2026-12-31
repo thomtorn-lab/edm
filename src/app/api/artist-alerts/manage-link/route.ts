@@ -45,8 +45,8 @@ export async function POST(request: NextRequest) {
       console.info("artist alerts manage-link: no email (not a confirmed subscriber, or limit reached)");
     }
   } catch (err) {
+    // Same answer as always: only a confirmed subscriber's email can fail, so an error here would reveal one.
     console.error("artist alerts manage-link failed:", err instanceof Error ? err.message : err);
-    return NextResponse.json({ error: "Something went wrong. Please try again later." }, { status: 502 });
   }
   return NextResponse.json({ ok: true, message: MANAGE_LINK_SENT_MESSAGE });
 }

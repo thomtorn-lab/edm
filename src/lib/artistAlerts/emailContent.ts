@@ -31,6 +31,21 @@ function escapeHtml(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+/**
+ * Last in every email to a confirmed subscriber, below the signature. It opens
+ * the manage page at its unsubscribe button: a link in the body is followed
+ * with GET, which never unsubscribes (link scanners).
+ */
+const UNSUBSCRIBE_LABEL = "Unsubscribe and delete my data";
+const unsubscribePageUrl = (manageToken: string) => `${manageUrl(manageToken)}#unsubscribe`;
+const unsubscribeText = (manageToken: string) => `${UNSUBSCRIBE_LABEL}: ${unsubscribePageUrl(manageToken)}`;
+const unsubscribeAnchor = (manageToken: string, color: string) => `<a href="${escapeHtml(unsubscribePageUrl(manageToken))}" style="color:${color};font-size:12px;">${UNSUBSCRIBE_LABEL}</a>`;
+/** For the plain white emails. */
+const unsubscribeHtml = (manageToken: string) => `<p style="margin:16px 0 0;">${unsubscribeAnchor(manageToken, "#666666")}</p>`;
+/** For the dark alert email: in line with its 560px column. */
+const unsubscribeColumnHtml = (manageToken: string) =>
+  `<table role="presentation" width="100%" style="max-width:560px;margin:0 auto;padding:0 16px 24px;"><tr><td>${unsubscribeAnchor(manageToken, "#999999")}</td></tr></table>`;
+
 export interface AlertEmailEvent {
   artistName: string;
   title: string;
@@ -65,10 +80,9 @@ export function buildAlertEmail(input: { events: AlertEmailEvent[]; manageToken:
     "",
     ...lines.flatMap(({ e, url, when }) => [`${e.artistName}: ${e.title}`, `${when} · ${e.venueName}`, url, ""]),
     `Change your artists: ${manageUrl(manageToken)}`,
-    // A link in the body is followed with GET, which never unsubscribes (link
-    // scanners); the manage page has the unsubscribe button. One-click
-    // unsubscribe stays in the List-Unsubscribe header (POST).
-    `Unsubscribe: ${manageUrl(manageToken)}`,
+    "",
+    // One-click unsubscribe stays in the List-Unsubscribe header (POST).
+    unsubscribeText(manageToken),
   ].join("\n");
 
   const rows = lines
@@ -89,11 +103,11 @@ export function buildAlertEmail(input: { events: AlertEmailEvent[]; manageToken:
     <tr><td style="font-size:15px;padding-bottom:8px;">New on ElectronicCPH for an artist you follow:</td></tr>
     ${rows}
     <tr><td style="padding-top:20px;color:#999999;font-size:12px;">
-      <a href="${escapeHtml(manageUrl(manageToken))}" style="color:#999999;">Change your artists</a> &middot;
-      <a href="${escapeHtml(manageUrl(manageToken))}" style="color:#999999;">Unsubscribe</a>
+      <a href="${escapeHtml(manageUrl(manageToken))}" style="color:#999999;">Change your artists</a>
     </td></tr>
   </table>
   ${EMAIL_SIGNATURE_COLUMN_HTML}
+  ${unsubscribeColumnHtml(manageToken)}
 </body>
 </html>`;
 
@@ -146,12 +160,13 @@ export function decodeRequestPicks(raw: string | undefined): unknown {
 export function buildManageLinkEmail(input: { manageToken: string; hasSuggestions?: boolean }): EmailContent {
   const url = manageUrl(input.manageToken);
   const lead = input.hasSuggestions ? "Open your Artist Alerts to add the artists you picked. If you pick more on the site, they'll be there too:" : "Manage the artists you follow on ElectronicCPH:";
-  const text = [lead, url, "", "If you didn't ask for this, you can ignore this email."].join("\n");
+  const text = [lead, url, "", "If you didn't ask for this, you can ignore this email.", "", unsubscribeText(input.manageToken)].join("\n");
   const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
 <p>${escapeHtml(lead)}</p>
 <p><a href="${escapeHtml(url)}">Manage your Artist Alerts</a></p>
 <p style="color:#666;font-size:12px;">If you didn't ask for this, you can ignore this email.</p>
 ${EMAIL_SIGNATURE_HTML}
+${unsubscribeHtml(input.manageToken)}
 </body></html>`;
   return { subject: "Your ElectronicCPH Artist Alerts", html, text };
 }
@@ -160,20 +175,22 @@ ${EMAIL_SIGNATURE_HTML}
 export function buildRequestResultEmail(input: { artistName: string; approved: boolean; manageToken: string }): EmailContent {
   const url = manageUrl(input.manageToken);
   const name = input.artistName;
-  if (!input.approved) return buildRequestRejectedEmail(name, url);
+  if (!input.approved) return buildRequestRejectedEmail(name, input.manageToken);
   const subject = `You're now following ${name}`;
   const body = [`Your artist request has been approved. You're now following ${name} on Electronic CPH.`, "", `We'll email you when new events featuring ${name} are added.`];
-  const text = [...body, "", `Manage your artist alerts: ${url}`].join("\n");
+  const text = [...body, "", `Manage your artist alerts: ${url}`, "", unsubscribeText(input.manageToken)].join("\n");
   const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
 ${body.filter(Boolean).map((l) => `<p>${escapeHtml(l)}</p>`).join("\n")}
 <p><a href="${escapeHtml(url)}">Manage your artist alerts</a></p>
 ${EMAIL_SIGNATURE_HTML}
+${unsubscribeHtml(input.manageToken)}
 </body></html>`;
   return { subject, html, text };
 }
 
 /** Rejected artist request: the agreed wording (2026-11-11), manage link mid-body. */
-function buildRequestRejectedEmail(name: string, url: string): EmailContent {
+function buildRequestRejectedEmail(name: string, manageToken: string): EmailContent {
+  const url = manageUrl(manageToken);
   const intro = [
     "Hi,",
     `Thanks for suggesting ${name}!`,
@@ -181,13 +198,14 @@ function buildRequestRejectedEmail(name: string, url: string): EmailContent {
     `You won\u2019t receive event alerts for ${name}, but you can still follow other artists on ElectronicCPH.`,
   ];
   const contact = `If you think we\u2019ve missed something or have a question, feel free to contact us at ${CONTACT_EMAIL}.`;
-  const text = [...intro, `Manage your artist alerts: ${url}`, contact, "Best regards,\nElectronicCPH"].join("\n\n");
+  const text = [...intro, `Manage your artist alerts: ${url}`, contact, "Best regards,\nElectronicCPH", unsubscribeText(manageToken)].join("\n\n");
   const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
 ${intro.map((l) => `<p>${escapeHtml(l)}</p>`).join("\n")}
 <p><a href="${escapeHtml(url)}">Manage your artist alerts</a></p>
 <p>${escapeHtml(contact)}</p>
 <p>Best regards,<br>ElectronicCPH</p>
 ${EMAIL_SIGNATURE_HTML}
+${unsubscribeHtml(manageToken)}
 </body></html>`;
   return { subject: `We couldn't add ${name}`, html, text };
 }
