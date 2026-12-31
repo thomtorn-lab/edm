@@ -101,7 +101,7 @@ export function buildAlertEmail(input: { events: AlertEmailEvent[]; manageToken:
 }
 
 const CONFIRM_LEAD = "Once confirmed, you'll receive an email whenever a new event featuring an artist you follow is listed on ElectronicCPH.";
-const CONFIRM_COVERS_LATER = "If you select more artists before confirming, this link will confirm them too.";
+const CONFIRM_COVERS_LATER = "You can add more artists now and confirm all your selections using the same link.";
 
 export function buildConfirmEmail(input: { confirmToken: string; artistNames: string[] }): EmailContent {
   const url = confirmUrl(input.confirmToken);

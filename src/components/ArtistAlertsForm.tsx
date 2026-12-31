@@ -183,26 +183,8 @@ export default function ArtistAlertsForm(
       setMessage("Enter a valid email address.");
       return;
     }
-    const address = email.trim().toLowerCase();
-    const earlier = saved?.email === address ? saved : { artists: [], requests: [] };
-    const total = {
-      email: address,
-      artists: [...earlier.artists.filter((a) => !selected.some((s) => s.id === a.id)), ...selected],
-      requests: [...earlier.requests.filter((r) => !requests.some((s) => requestKey(s) === requestKey(r))), ...requests],
-    };
-    const tooMany = total.requests.length > LIMITS.maxPendingRequestsPerSubscriber ? MAX_REQUESTS_MESSAGE : total.artists.length + total.requests.length > LIMITS.maxFollowsPerSubscriber ? MAX_ARTISTS_MESSAGE : null;
-    if (tooMany) {
-      setStatus("error");
-      setMessage(tooMany);
-      return;
-    }
-    const ok = await submit(
-      "/api/artist-alerts/subscribe",
-      { email, company, artistIds: selected.map((s) => s.id), requests },
-      (data) => (data.emailSent === false ? SAVED_NO_EMAIL_MESSAGE : SAVED_EMAIL_SENT_MESSAGE),
-    );
+    const ok = await saveSignup(selected, requests);
     if (!ok) return;
-    setSaved(total);
     setEditingEmail(false);
     // Ready for more artists: clear what was sent,
     // but keep anything the visitor picked while the request was under way.
@@ -213,6 +195,36 @@ export default function ArtistAlertsForm(
     setRequestUrl("");
     setRequestError(null);
     setRequestOpen(false);
+  }
+
+  /** After the first save, Follow saves the artist at once. One that couldn't be saved stays chosen, with "Save artists" to try again. */
+  async function followNow(artist: ArtistOption) {
+    const ok = await saveSignup([artist], []);
+    if (!ok) setSelected((now) => [...now, artist]);
+  }
+
+  /** Saves for the address in the form. A visit's earlier saves count towards the limits. */
+  async function saveSignup(newArtists: ArtistOption[], newRequests: { name: string; profileUrl: string }[]): Promise<boolean> {
+    const address = email.trim().toLowerCase();
+    const earlier = saved?.email === address ? saved : { artists: [], requests: [] };
+    const total = {
+      email: address,
+      artists: [...earlier.artists.filter((a) => !newArtists.some((s) => s.id === a.id)), ...newArtists],
+      requests: [...earlier.requests.filter((r) => !newRequests.some((s) => requestKey(s) === requestKey(r))), ...newRequests],
+    };
+    const tooMany = total.requests.length > LIMITS.maxPendingRequestsPerSubscriber ? MAX_REQUESTS_MESSAGE : total.artists.length + total.requests.length > LIMITS.maxFollowsPerSubscriber ? MAX_ARTISTS_MESSAGE : null;
+    if (tooMany) {
+      setStatus("error");
+      setMessage(tooMany);
+      return false;
+    }
+    const ok = await submit(
+      "/api/artist-alerts/subscribe",
+      { email, company, artistIds: newArtists.map((a) => a.id), requests: newRequests },
+      (data) => (data.emailSent === false ? SAVED_NO_EMAIL_MESSAGE : SAVED_EMAIL_SENT_MESSAGE),
+    );
+    if (ok) setSaved(total);
+    return ok;
   }
 
   async function saveManage(change: { add?: string[]; remove?: string[]; requests?: RequestPick[] }) {
@@ -229,6 +241,8 @@ export default function ArtistAlertsForm(
 
   const picks = (props.mode === "manage" && props.picks) || { artists: [], requests: [] };
   const suggestions = props.mode === "manage" ? (props.suggestions ?? []) : [];
+  // Not while the address is being changed (those artists wait for "Save artists"), nor while an artist that couldn't be saved is waiting.
+  const savesAtOnce = props.mode === "signup" && saved !== null && !editingEmail && selected.length === 0;
   const pickCount = picks.artists.length + picks.requests.length + suggestions.length;
 
   return (
@@ -382,14 +396,16 @@ export default function ArtistAlertsForm(
                 <button
                   type="button"
                   className={QUIET_BUTTON}
+                  disabled={savesAtOnce && status === "submitting"}
                   onClick={() => {
                     if (props.mode === "manage") {
                       void saveManage({ add: [a.id] });
                       return;
                     }
-                    setSelected([...selected, a]);
                     setQuery("");
                     setRequestError(null);
+                    if (savesAtOnce) void followNow(a);
+                    else setSelected([...selected, a]);
                   }}
                 >
                   Follow
