@@ -1,7 +1,7 @@
 import { formatRowDateLabel, formatStartTimeLabel } from "../format";
 import { CONTACT_EMAIL, EMAIL_SIGNATURE_COLUMN_HTML, EMAIL_SIGNATURE_HTML } from "../emailSignature";
 import { SITE_URL } from "../siteUrl";
-import { ARTIST_ALERTS_CONSENT_PURPOSE } from "./config";
+import { ARTIST_ALERTS_CONSENT_TERMS } from "./config";
 
 /**
  * Artist Alerts email bodies. Plain and short on purpose: the email names
@@ -100,15 +100,18 @@ export function buildAlertEmail(input: { events: AlertEmailEvent[]; manageToken:
   return { subject, html, text };
 }
 
-const CONFIRM_COVERS_LATER = "This link also covers artists you choose later, until you confirm.";
+const CONFIRM_LEAD = "Once confirmed, you'll receive an email whenever a new event featuring an artist you follow is listed on ElectronicCPH.";
+const CONFIRM_COVERS_LATER = "If you select more artists before confirming, this link will confirm them too.";
 
 export function buildConfirmEmail(input: { confirmToken: string; artistNames: string[] }): EmailContent {
   const url = confirmUrl(input.confirmToken);
   const names = input.artistNames.join(", ");
   const text = [
-    ARTIST_ALERTS_CONSENT_PURPOSE,
+    CONFIRM_LEAD,
     "",
-    names ? `Artists: ${names}` : "",
+    ARTIST_ALERTS_CONSENT_TERMS,
+    "",
+    names ? `Your selected artists: ${names}` : "",
     "",
     CONFIRM_COVERS_LATER,
     "",
@@ -118,8 +121,9 @@ export function buildConfirmEmail(input: { confirmToken: string; artistNames: st
     "If you didn't request this, ignore this email — nothing happens unless you confirm.",
   ].join("\n");
   const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
-<p>${escapeHtml(ARTIST_ALERTS_CONSENT_PURPOSE)}</p>
-${names ? `<p>Artists: ${escapeHtml(names)}</p>` : ""}
+<p>${escapeHtml(CONFIRM_LEAD)}</p>
+<p>${escapeHtml(ARTIST_ALERTS_CONSENT_TERMS)}</p>
+${names ? `<p>Your selected artists: ${escapeHtml(names)}</p>` : ""}
 <p>${escapeHtml(CONFIRM_COVERS_LATER)}</p>
 <p><a href="${escapeHtml(url)}">Confirm your artist alerts</a></p>
 <p style="color:#666;font-size:12px;">If you didn't request this, ignore this email — nothing happens unless you confirm.</p>
