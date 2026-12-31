@@ -292,16 +292,22 @@ async function hourlyCapReached(now: Date): Promise<boolean> {
 /**
  * "Manage Artist Alerts" form: a confirmed address gets its manage link.
  * Unknown and unconfirmed addresses get nothing and are not counted, so the
- * route answers every address the same way.
+ * route answers every address the same way. Up to 3 per address in any 24
+ * hours, whatever the public form has sent.
  */
-export async function requestManageLink(emailInput: string, now: Date = new Date()): Promise<{ manageToken: string } | null> {
+export async function requestManageLink(emailInput: string, now: Date = new Date()): Promise<{ manageToken: string; logId: string } | null> {
   const [sub] = await db.select().from(alertSubscribers).where(eq(alertSubscribers.email, normalizeEmail(emailInput))).limit(1);
   if (!sub || sub.status !== "confirmed") return null;
-  const today = signupEmailsToday(sub, now) + (await manageLinkEmailsSince(new Date(now.getTime() - DAY_MS), sub.id));
+  const today = await manageLinkEmailsSince(new Date(now.getTime() - DAY_MS), sub.id);
   if (today >= LIMITS.maxConfirmEmailsPerAddressPerDay || (await hourlyCapReached(now))) return null;
   const id = `aem_${randomUUID()}`;
   await db.insert(alertEmails).values({ id, subscriberId: sub.id, status: MANAGE_LINK_EMAIL, recipientEmail: "", subject: "", html: "", textBody: "", idempotencyKey: id, createdAt: now });
-  return { manageToken: manageTokenFor(sub.id) };
+  return { manageToken: manageTokenFor(sub.id), logId: id };
+}
+
+/** The management email was certainly not sent: take it out of the log, so it doesn't count. */
+export async function forgetManageLinkEmail(logId: string): Promise<void> {
+  await db.delete(alertEmails).where(and(eq(alertEmails.id, logId), eq(alertEmails.status, MANAGE_LINK_EMAIL)));
 }
 
 /** What the confirm page shows before the button: every artist waiting, or null when the link can't confirm anything (invalid, expired or used). */

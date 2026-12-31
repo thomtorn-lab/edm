@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requestManageLink } from "@/db/artistAlerts";
+import { forgetManageLinkEmail, requestManageLink } from "@/db/artistAlerts";
 import { ARTIST_ALERTS_REPLY_TO, artistAlertsMode, emailAllowed, subscriptionsEnabled } from "@/lib/artistAlerts/config";
 import { buildManageLinkEmail } from "@/lib/artistAlerts/emailContent";
 import { CLOSED_TEST_MESSAGE, MANAGE_LINK_SENT_MESSAGE } from "@/lib/artistAlerts/messages";
-import { sendEmail } from "@/lib/email";
+import { EmailNotSentError, sendEmail } from "@/lib/email";
 import { getClientIp, isRateLimited } from "@/lib/rateLimit";
 import { isValidEmail } from "@/lib/validation";
 
@@ -34,7 +34,12 @@ export async function POST(request: NextRequest) {
     const result = await requestManageLink(email);
     if (result) {
       const content = buildManageLinkEmail({ manageToken: result.manageToken });
-      await sendEmail({ to: email, subject: content.subject, text: content.text, html: content.html, replyTo: ARTIST_ALERTS_REPLY_TO });
+      try {
+        await sendEmail({ to: email, subject: content.subject, text: content.text, html: content.html, replyTo: ARTIST_ALERTS_REPLY_TO });
+      } catch (err) {
+        if (err instanceof EmailNotSentError) await forgetManageLinkEmail(result.logId).catch(() => {});
+        throw err;
+      }
       console.info("artist alerts manage-link: sent");
     } else {
       console.info("artist alerts manage-link: no email (not a confirmed subscriber, or limit reached)");

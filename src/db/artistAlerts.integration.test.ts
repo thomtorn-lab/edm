@@ -576,7 +576,7 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     const manageToken = await subscribe("fan@example.test", ["act 1000"], [], -72);
     await alerts.requestArtistAlerts({ email: "pending@example.test", artistIds: [a], requests: [] }, at(-72));
     // The manage form emails only the subscriber; the public form must not show it.
-    expect(await alerts.requestManageLink("fan@example.test", at(0))).toEqual({ manageToken });
+    expect(await alerts.requestManageLink("fan@example.test", at(0))).toMatchObject({ manageToken });
     expect(await alerts.requestManageLink("pending@example.test", at(0))).toBeNull();
     const answers = async (email: string) => {
       const said: string[] = [];
@@ -656,11 +656,19 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     const pending = await alerts.requestArtistAlerts({ email: "pending@example.test", artistIds: [await artistId("daria kolosova")], requests: [] }, at(1));
     expect(pending.outcome).toBe("confirm");
     expect(await alerts.requestManageLink("pending@example.test", at(1))).toBeNull(); // not confirmed: no manage link
-    const token = await subscribe("linked@example.test", ["daria kolosova"], [], 1); // email 1 of 3 today
-    expect(await alerts.requestManageLink(" Linked@Example.test ", at(2))).toEqual({ manageToken: token }); // 2
-    expect(await alerts.requestManageLink("linked@example.test", at(3))).toEqual({ manageToken: token }); // 3
+    const token = await subscribe("linked@example.test", ["daria kolosova"], [], 1); // a signup email doesn't count
+    await alerts.requestEmailAgain("linked@example.test", at(1));
+    await alerts.requestEmailAgain("linked@example.test", at(1));
+    expect(await alerts.requestEmailAgain("linked@example.test", at(1))).toEqual({ outcome: "limited" }); // all 3 signup emails used
+    expect(await alerts.requestManageLink(" Linked@Example.test ", at(2))).toMatchObject({ manageToken: token }); // 1 of 3
+    expect(await alerts.requestManageLink("linked@example.test", at(3))).toMatchObject({ manageToken: token }); // 2
+    const refused = await alerts.requestManageLink("linked@example.test", at(3));
+    await alerts.forgetManageLinkEmail(refused!.logId); // Resend refused it: not counted
+    expect(await alerts.requestManageLink("linked@example.test", at(3.5))).toMatchObject({ manageToken: token }); // 3
     expect(await alerts.requestManageLink("linked@example.test", at(4))).toBeNull(); // limit reached
-    expect(await alerts.requestManageLink("linked@example.test", at(28))).toEqual({ manageToken: token }); // a day after the last one
+    expect(await alerts.requestManageLink("linked@example.test", at(25.9))).toBeNull();
+    expect(await alerts.requestManageLink("linked@example.test", at(26.1))).toMatchObject({ manageToken: token }); // 24 hours after the first
+    expect(await alerts.requestManageLink("linked@example.test", at(28))).toMatchObject({ manageToken: token });
   });
 
   it("artist requests: one shared request, one admin notice, approval makes every confirmed requester follow", async () => {
