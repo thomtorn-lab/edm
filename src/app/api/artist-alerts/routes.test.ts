@@ -280,4 +280,40 @@ describe("POST /api/artist-alerts/unsubscribe", () => {
     await POST(post("https://x.test/u?token=short"));
     expect(unsubscribeArtistAlerts).toHaveBeenCalledTimes(1);
   });
+
+  it("confirms by email once, after the deletion, with a link to sign up again and no token", async () => {
+    process.env.ARTIST_ALERTS_MODE = "live";
+    const { POST } = await import("./unsubscribe/route");
+    const url = `https://x.test/u?token=${"a".repeat(43)}`;
+    unsubscribeArtistAlerts.mockResolvedValueOnce({ email: "a@example.test" }).mockResolvedValue(null);
+    const form = new FormData();
+    form.set("from", "manage");
+    const res = await POST(new NextRequest(url, { method: "POST", body: form }));
+    expect(res.headers.get("location")).toBe("https://x.test/artists?unsubscribed=1");
+    await POST(post(url)); // clicked again: nothing left to delete
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    const sent = sendEmail.mock.calls[0][0];
+    expect(sent).toMatchObject({ to: "a@example.test", subject: "You're unsubscribed from Artist Alerts", replyTo: "hello@electroniccph.com" });
+    expect(sent.text).toMatch(/\/artists$/);
+    expect(sent.text + sent.html).not.toContain("token=");
+    expect(sendEmail.mock.invocationCallOrder[0]).toBeGreaterThan(unsubscribeArtistAlerts.mock.invocationCallOrder[0]);
+  });
+
+  it("a failed confirmation email doesn't affect the unsubscribe, and the address isn't logged", async () => {
+    process.env.ARTIST_ALERTS_MODE = "live";
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    unsubscribeArtistAlerts.mockResolvedValue({ email: "a@example.test" });
+    sendEmail.mockRejectedValue(new Error("rejected a@example.test"));
+    const { POST } = await import("./unsubscribe/route");
+    expect((await POST(post(`https://x.test/u?token=${"a".repeat(43)}`))).status).toBe(200);
+    expect(JSON.stringify(error.mock.calls)).not.toContain("example.test");
+    error.mockRestore();
+  });
+
+  it("while Artist Alerts is off, unsubscribing works but sends nothing", async () => {
+    unsubscribeArtistAlerts.mockResolvedValue({ email: "a@example.test" });
+    const { POST } = await import("./unsubscribe/route");
+    expect((await POST(post(`https://x.test/u?token=${"a".repeat(43)}`))).status).toBe(200);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
 });
