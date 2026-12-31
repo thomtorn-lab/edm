@@ -63,7 +63,7 @@ describe("artist request and manage emails (2026-11-06)", () => {
     const e = buildConfirmEmail({ confirmToken: "c".repeat(43), artistNames: names });
     expect(e.text).toContain(`Artists: ${names.join(", ")}\n`);
     expect(e.html).toContain(`Artists: ${names.join(", ")}</p>`);
-    expect(e.text).toContain("This link covers them all"); // later picks send no new email
+    expect(e.text).toContain("This link also covers artists you choose later"); // later picks send no new email
   });
 
   it("the confirmation email has no manage link", async () => {

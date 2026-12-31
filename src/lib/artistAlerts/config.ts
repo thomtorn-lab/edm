@@ -87,7 +87,7 @@ export const ARTIST_ALERTS_CONSENT_PURPOSE =
 
 /** Limits against abuse of the public signup. */
 export const LIMITS = {
-  maxFollowsPerSubscriber: 50,
+  maxFollowsPerSubscriber: 200,
   maxPendingRequestsPerSubscriber: 10,
   maxConfirmEmailsPerAddressPerDay: 3,
   maxConfirmEmailsPerHourGlobal: 30,

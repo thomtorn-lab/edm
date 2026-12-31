@@ -3,7 +3,7 @@ import ArtistAlertsForm from "@/components/ArtistAlertsForm";
 import ManageLinkForm from "@/components/ManageLinkForm";
 import { getManageView } from "@/db/artistAlerts";
 import { listFollowableArtists } from "@/db/artistAppearances";
-import { artistAlertsMode, subscriptionsEnabled } from "@/lib/artistAlerts/config";
+import { artistAlertsMode, LIMITS, subscriptionsEnabled } from "@/lib/artistAlerts/config";
 import { decodeRequestPicks } from "@/lib/artistAlerts/emailContent";
 import { artistIdentityKey } from "@/lib/artistIdentity/lineupIdentity";
 import { parseRequests } from "@/lib/artistAlerts/requestParsing";
@@ -38,7 +38,7 @@ export default async function ManageArtistAlertsPage({ searchParams }: { searchP
       <div className="mx-auto max-w-2xl px-4 py-8 sm:px-6 sm:py-12">
         <h1 className={H1}>Manage your artist alerts</h1>
         {token && <p className="mt-3 text-sm text-text-secondary">This link no longer works. You can get a new one below.</p>}
-        <p className="mt-2 max-w-xl text-sm text-text-secondary">Enter your email address and we&rsquo;ll send you a link to manage the artists you follow.</p>
+        <p className="mt-2 max-w-xl text-sm text-text-secondary">Enter your email address and we&rsquo;ll send you a link.</p>
         <ManageLinkForm />
       </div>
     );
@@ -46,7 +46,7 @@ export default async function ManageArtistAlertsPage({ searchParams }: { searchP
   const artists = await listFollowableArtists();
   const followedIds = new Set([...view.follows, ...view.suggestions].map((f) => f.artistId));
   const followedNames = new Set([...view.follows, ...view.suggestions].map((f) => artistIdentityKey(f.displayName)));
-  const addIds = new Set((add ?? "").split(",").slice(0, 50));
+  const addIds = new Set((add ?? "").split(",").slice(0, LIMITS.maxFollowsPerSubscriber));
   const picks = {
     artists: artists.filter((a) => addIds.has(a.id) && !followedIds.has(a.id)),
     requests: parseRequests(decodeRequestPicks(req)).filter((r) => !followedNames.has(artistIdentityKey(r.name))),
@@ -57,7 +57,7 @@ export default async function ManageArtistAlertsPage({ searchParams }: { searchP
       <p className="mt-2 text-sm text-text-secondary">Alerts go to {view.email}.</p>
       {confirmed && (
         <p role="status" className="mt-3 text-sm text-text-secondary">
-          You&rsquo;re all set. We&rsquo;ll email you when a new event with one of your artists is listed.
+          You&rsquo;re all set.
         </p>
       )}
       <ArtistAlertsForm mode="manage" token={token} artists={artists} followed={view.follows} suggestions={view.suggestions} picks={picks} />

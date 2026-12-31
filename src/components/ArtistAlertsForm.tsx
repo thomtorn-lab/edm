@@ -6,7 +6,7 @@ import ResendArtistAlertsEmail from "./ResendArtistAlertsEmail";
 import { isValidEmail } from "@/lib/validation";
 import { LIMITS } from "@/lib/artistAlerts/config";
 import { MAX_ARTISTS_MANAGE_MESSAGE, MAX_ARTISTS_MESSAGE, MAX_REQUESTS_MESSAGE, SAVED_EMAIL_SENT_MESSAGE, SAVED_NO_EMAIL_MESSAGE } from "@/lib/artistAlerts/messages";
-import { artistSearchKey, artistsMatching } from "@/lib/artistAlerts/artistSearch";
+import { artistSearchKey, artistsMatching, artistsStartingWith } from "@/lib/artistAlerts/artistSearch";
 
 export interface ArtistOption {
   id: string;
@@ -42,6 +42,7 @@ const STATE_LABEL: Record<FollowedArtist["state"], string> = {
 };
 
 const normalize = artistSearchKey;
+const requestKey = (r: { name: string; profileUrl: string }) => `${normalize(r.name)} ${r.profileUrl}`;
 
 /**
  * The Artists page and the manage page share this one component (no new
@@ -74,17 +75,23 @@ export default function ArtistAlertsForm(
   const [message, setMessage] = useState<string | null>(null);
   const [requestOpen, setRequestOpen] = useState(false);
   /** What this visit has saved, and for which address: the server can't say that a list is full without revealing something about the address. */
-  const [saved, setSaved] = useState<{ email: string; artists: string[]; requests: string[] } | null>(null);
+  const [saved, setSaved] = useState<{ email: string; artists: ArtistOption[]; requests: { name: string; profileUrl: string }[] } | null>(null);
+  /** The email field: before the first save, and again after "Change". */
+  const [editingEmail, setEditingEmail] = useState(true);
+  /** Where the one message is shown: above the search (saves and new emails) or by the button (what stopped a save). */
+  const [messageOnTop, setMessageOnTop] = useState(false);
 
   const matches = useMemo(() => {
     const pool = artists.filter((a) => !followedIds.has(a.id) && !selected.some((s) => s.id === a.id));
     // Search-only: no default list, so the page works however many artists exist.
-    return artistsMatching(pool, query).slice(0, 24);
+    return artistsStartingWith(pool, query).slice(0, 24);
     // followedIds is derived from props and stable for this render
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [artists, query, selected]);
 
-  // "Nothing found" means no artist on the site matches, not that every match
+  // "Nothing found" means no artist on the site has the text anywhere in its
+  // name (so searching a surname doesn't suggest requesting a listed artist),
+  // not that every match
   // is already chosen or followed: otherwise picking the last match with
   // Follow would open the request form as if the artist did not exist.
   const nothingFound = useMemo(() => query.trim().length >= 2 && artistsMatching(artists, query).length === 0, [artists, query]);
@@ -114,6 +121,7 @@ export default function ArtistAlertsForm(
     const profileUrl = requestUrl.trim();
     const problem = requestProblem(name, profileUrl);
     setRequestError(problem);
+    setMessage(null); // one message at a time
     if (problem) return;
     if (props.mode === "manage") {
       void saveManage({ requests: [{ name, profileUrl }] });
@@ -130,6 +138,8 @@ export default function ArtistAlertsForm(
   async function submit(path: string, body: Record<string, unknown>, successMessage: (data: { emailSent?: boolean }) => string) {
     setStatus("submitting");
     setMessage(null);
+    setMessageOnTop(false);
+    setRequestError(null);
     try {
       const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; emailSent?: boolean } | null;
@@ -140,6 +150,7 @@ export default function ArtistAlertsForm(
       }
       setStatus("success");
       setMessage(successMessage(data));
+      setMessageOnTop(props.mode === "signup");
       return true;
     } catch {
       setStatus("error");
@@ -148,8 +159,20 @@ export default function ArtistAlertsForm(
     }
   }
 
+  /** Another address: what this visit saved is chosen again, and goes to the new address only when the visitor saves. */
+  function changeEmail() {
+    if (!saved) return;
+    setSelected((now) => [...saved.artists, ...now.filter((a) => !saved.artists.some((s) => s.id === a.id))]);
+    setRequests((now) => [...saved.requests, ...now.filter((r) => !saved.requests.some((s) => requestKey(s) === requestKey(r)))]);
+    setEditingEmail(true);
+    setStatus("idle");
+    setMessage(null);
+  }
+
   async function handleSignup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setMessageOnTop(false);
+    setRequestError(null);
     if (chosenCount === 0) {
       setStatus("error");
       setMessage("Choose at least one artist.");
@@ -164,8 +187,8 @@ export default function ArtistAlertsForm(
     const earlier = saved?.email === address ? saved : { artists: [], requests: [] };
     const total = {
       email: address,
-      artists: [...new Set([...earlier.artists, ...selected.map((a) => a.id)])],
-      requests: [...new Set([...earlier.requests, ...requests.map((r) => `${normalize(r.name)} ${r.profileUrl}`)])],
+      artists: [...earlier.artists.filter((a) => !selected.some((s) => s.id === a.id)), ...selected],
+      requests: [...earlier.requests.filter((r) => !requests.some((s) => requestKey(s) === requestKey(r))), ...requests],
     };
     const tooMany = total.requests.length > LIMITS.maxPendingRequestsPerSubscriber ? MAX_REQUESTS_MESSAGE : total.artists.length + total.requests.length > LIMITS.maxFollowsPerSubscriber ? MAX_ARTISTS_MESSAGE : null;
     if (tooMany) {
@@ -180,7 +203,8 @@ export default function ArtistAlertsForm(
     );
     if (!ok) return;
     setSaved(total);
-    // Ready for more artists: clear what was sent (the email stays filled in),
+    setEditingEmail(false);
+    // Ready for more artists: clear what was sent,
     // but keep anything the visitor picked while the request was under way.
     setSelected((now) => now.filter((a) => !selected.includes(a)));
     setRequests((now) => now.filter((r) => !requests.includes(r)));
@@ -209,12 +233,22 @@ export default function ArtistAlertsForm(
 
   return (
     <div className="mt-6 space-y-6">
-      {props.mode === "signup" && status === "success" && (
-        <div>
-          <p role="status" className="text-sm text-accent">
-            {message}
-          </p>
-          {saved && <ResendArtistAlertsEmail email={saved.email} />}
+      {saved && !editingEmail && (
+        <div className="space-y-1">
+          {message && messageOnTop && (
+            <p role={status === "error" ? "alert" : "status"} className={`text-sm ${status === "error" ? "text-status-bad" : "text-accent"}`}>
+              {message}
+            </p>
+          )}
+          <ResendArtistAlertsEmail
+            email={saved.email}
+            onResult={({ ok, text }) => {
+              setStatus(ok ? "success" : "error");
+              setMessage(text);
+              setMessageOnTop(true);
+              setRequestError(null);
+            }}
+          />
         </div>
       )}
 
@@ -250,8 +284,7 @@ export default function ArtistAlertsForm(
             {pickCount === 1 ? "Add this artist" : `Add these ${pickCount} artists`}
           </button>
           <p className="mt-2 text-xs text-text-tertiary">
-            They&rsquo;re added to the artists you already follow.
-            {suggestions.length > 0 && " Until you add them, you don’t follow them, and they’re deleted after 7 days."}
+            Not followed until you add them.{suggestions.length > 0 && " Deleted after 7 days."}
           </p>
         </section>
       )}
@@ -280,7 +313,7 @@ export default function ArtistAlertsForm(
 
       <section>
         <label htmlFor="artist-search" className="text-[11px] font-semibold uppercase tracking-wide text-text-tertiary">
-          {props.mode === "manage" ? "Add artists" : "Find artists"}
+          {props.mode === "manage" ? "Add artists" : saved ? "Add more artists" : "Find artists"}
         </label>
         <input
           id="artist-search"
@@ -295,7 +328,6 @@ export default function ArtistAlertsForm(
           className={`${INPUT} mt-2`}
         />
         <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          {!query && <p className="text-xs text-text-tertiary">Type an artist&rsquo;s name to find them.</p>}
           {query.trim() !== "" && props.mode === "signup" && props.followLinks && (
             <Link href={`/artists?request=${encodeURIComponent(query.trim())}`} className="text-xs text-text-secondary underline hover:text-text-primary">
               Can&rsquo;t find them? Request an artist
@@ -310,7 +342,7 @@ export default function ArtistAlertsForm(
         {showRequest && (
           <div className="mt-3 rounded border border-border p-3">
             <p className="text-sm text-text-secondary">
-              Ask us to add an artist. A Spotify or SoundCloud link helps us find the right one.
+              Request an artist. Alerts start once we&rsquo;ve added them.
             </p>
             <div className="mt-2 flex flex-col gap-2 sm:flex-row">
               <input aria-label="Artist name" placeholder="Artist name" value={requestName || query} onChange={(e) => setRequestName(e.target.value)} className={`${INPUT} sm:w-44 sm:flex-none`} maxLength={80} />
@@ -328,7 +360,6 @@ export default function ArtistAlertsForm(
                 {requestError}
               </p>
             )}
-            <p className="mt-2 text-xs text-text-tertiary">Requests show as Pending. Alerts start once we&rsquo;ve added the artist, and we&rsquo;ll email you when that happens.</p>
           </div>
         )}
         <ul className="mt-2">
@@ -391,31 +422,42 @@ export default function ArtistAlertsForm(
             </ul>
           )}
           <div className="flex gap-2">
-            <input
-              type="email"
-              inputMode="email"
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              aria-label="Email address"
-              className={`${INPUT} sm:w-72`}
-            />
+            {editingEmail && (
+              <input
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                aria-label="Email address"
+                className={`${INPUT} sm:w-72`}
+              />
+            )}
             {/* Spam trap: not rendered (display:none), so browsers and password managers don't autofill it; simple bots still fill it. */}
             <div hidden aria-hidden="true">
               <input type="text" name="company" value={company} onChange={(e) => setCompany(e.target.value)} tabIndex={-1} autoComplete="off" />
             </div>
-            <button type="submit" disabled={status === "submitting"} className={BUTTON}>
-              {status === "submitting" ? "…" : `Get alerts${chosenCount ? ` (${chosenCount})` : ""}`}
-            </button>
+            {(!saved || chosenCount > 0) && (
+              <button type="submit" disabled={status === "submitting"} className={BUTTON}>
+                {status === "submitting" ? "…" : `${saved ? "Save artists" : "Get alerts"}${chosenCount ? ` (${chosenCount})` : ""}`}
+              </button>
+            )}
           </div>
-          <p className="text-xs text-text-tertiary">
-            We only email you when a new event with one of your artists is listed. Every email has a link to change your artists or unsubscribe. You can follow up to {LIMITS.maxFollowsPerSubscriber} artists.
-          </p>
+          {editingEmail ? (
+            <p className="text-xs text-text-tertiary">Only Artist Alerts, no newsletter. Unsubscribe anytime.</p>
+          ) : (
+            <p className="break-words text-xs text-text-tertiary">
+              Email: {saved?.email} ·{" "}
+              <button type="button" onClick={changeEmail} className="underline hover:text-text-secondary">
+                Change
+              </button>
+            </p>
+          )}
         </form>
       )}
 
-      {message && status !== "success" && (
+      {message && status === "error" && !messageOnTop && (
         <p role="alert" className="text-xs text-status-bad">
           {message}
         </p>

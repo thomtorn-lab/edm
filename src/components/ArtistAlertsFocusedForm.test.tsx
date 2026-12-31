@@ -34,8 +34,8 @@ describe("ArtistAlertsFocusedForm: known artist", () => {
       "Get notified by email when a new Copenhagen event featuring Adrenalize is added.",
       "Your email address",
       "Get notified",
-      "Every email includes a link to manage your artists or unsubscribe.",
-      "Already getting Artist Alerts? Manage your artists.",
+      "Only Artist Alerts, no newsletter. Unsubscribe anytime.",
+      "Already getting Artist Alerts? Add or manage your artists",
     ];
     const t = texts();
     order.reduce((at, part) => {
@@ -47,7 +47,7 @@ describe("ArtistAlertsFocusedForm: known artist", () => {
     expect((screen.getByLabelText("Your email address") as HTMLInputElement).placeholder).toBe("you@example.com");
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(screen.getAllByRole("button")).toHaveLength(1);
-    expect(screen.getByRole("link", { name: "Manage your artists" }).getAttribute("href")).toBe("/artists/manage");
+    expect(screen.getByRole("link", { name: "Add or manage your artists" }).getAttribute("href")).toBe("/artists/manage");
     expect(screen.queryByText(/Find more artists/)).toBeNull();
     expect(screen.queryByText(/Check your spam folder/)).toBeNull();
   });
@@ -58,15 +58,21 @@ describe("ArtistAlertsFocusedForm: known artist", () => {
     await submit("Get notified");
     expect(fetchMock).toHaveBeenCalledWith("/api/artist-alerts/subscribe", expect.objectContaining({ method: "POST" }));
     expect(sentBody()).toEqual({ email: "a@example.test", company: "", artistIds: [artist.id], requests: [] });
-    expect(screen.getByRole("heading", { level: 1, name: "Check your inbox" })).toBeTruthy();
-    expect(screen.getByText("Your artist is saved, and we’ve sent you an email. Follow the link to get started.")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Artist Alerts" })).toBeTruthy();
+    expect(screen.getByText("Check your inbox to review your Artist Alerts.")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Find more artists/ }).getAttribute("href")).toBe("/artists");
-    const hint = screen.getByText("Can’t find the email? Check your spam folder.");
-    expect(hint.className).toBe("text-xs text-text-tertiary");
-    const all = document.body.textContent ?? "";
-    expect(all.indexOf("Follow the link to get started.")).toBeLessThan(all.indexOf("Can’t find the email?"));
-    expect(all.indexOf("Can’t find the email?")).toBeLessThan(all.indexOf("Find more artists"));
     expect(screen.queryByLabelText("Your email address")).toBeNull();
+  });
+
+  it("a new email replaces the status message", async () => {
+    render(<ArtistAlertsFocusedForm kind="follow" artist={artist} />);
+    fireEvent.change(screen.getByLabelText("Your email address"), { target: { value: "a@example.test" } });
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true, emailSent: false })));
+    await submit("Get notified");
+    expect(screen.getByRole("status").textContent).toBe("Artists saved. Use the link in our latest email to review your selections.");
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true, emailSent: true })));
+    await submit("Request a new email");
+    expect(screen.getAllByRole("status").map((e) => e.textContent)).toEqual(["Email sent again. Check your inbox or spam folder."]);
   });
 
   it("checks the email address first and shows the server's error without a confirmation", async () => {
@@ -80,7 +86,7 @@ describe("ArtistAlertsFocusedForm: known artist", () => {
     fireEvent.change(screen.getByLabelText("Your email address"), { target: { value: "a@example.test" } });
     await submit("Get notified");
     expect(screen.getByRole("alert").textContent).toContain("closed test");
-    expect(screen.queryByText("Check your inbox")).toBeNull();
+    expect(screen.queryByText(/Check your inbox/)).toBeNull();
     expect(screen.queryByText(/Find more artists/)).toBeNull();
   });
 });
@@ -91,7 +97,7 @@ describe("ArtistAlertsFocusedForm: unknown artist", () => {
     const order = [
       "Artist Alerts",
       "Klockwerk",
-      "This artist isn’t in our database yet. Help us identify the artist and we’ll email you once the artist has been added.",
+      "This artist isn’t on the site yet. Alerts start once we’ve added them.",
       "Artist name",
       "Spotify or SoundCloud URL (optional)",
       "Your email address",
@@ -123,14 +129,9 @@ describe("ArtistAlertsFocusedForm: unknown artist", () => {
       artistIds: [],
       requests: [{ name: "Klockwerk DK", profileUrl: "https://soundcloud.com/klockwerk" }],
     });
-    expect(screen.getByRole("heading", { level: 1, name: "Check your inbox" })).toBeTruthy();
-    expect(screen.getByText("Your artist is saved, and we’ve sent you an email. Follow the link to get started.")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Artist Alerts" })).toBeTruthy();
+    expect(screen.getByText("Check your inbox to review your Artist Alerts.")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Find more artists/ }).getAttribute("href")).toBe("/artists");
-    const hint = screen.getByText("Can’t find the email? Check your spam folder.");
-    expect(hint.className).toBe("text-xs text-text-tertiary");
-    const all = document.body.textContent ?? "";
-    expect(all.indexOf("Follow the link to get started.")).toBeLessThan(all.indexOf("Can’t find the email?"));
-    expect(all.indexOf("Can’t find the email?")).toBeLessThan(all.indexOf("Find more artists"));
   });
 
   it("needs an artist name", async () => {
