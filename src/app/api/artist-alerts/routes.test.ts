@@ -50,7 +50,7 @@ describe("POST /api/artist-alerts/subscribe", () => {
     expect(await res.json()).toEqual({ ok: true, emailSent: true });
     expect(requestArtistAlerts).toHaveBeenCalledWith({ email: "a@example.test", artistIds: [ARTIST], requests: [] });
     expect(sendEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ to: "a@example.test", subject: "Confirm your Electronic CPH artist alerts", replyTo: "hello@electroniccph.com" }),
+      expect.objectContaining({ to: "a@example.test", subject: "Confirm your ElectronicCPH Artist Alerts", replyTo: "hello@electroniccph.com" }),
     );
     expect(sendEmail.mock.calls[0][0].text).not.toContain("/artists/manage"); // first signup: no manage link
   });

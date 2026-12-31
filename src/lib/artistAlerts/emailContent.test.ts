@@ -69,6 +69,9 @@ describe("artist request and manage emails (2026-11-06)", () => {
     ];
     expect(e.text.startsWith(`${paragraphs.join("\n\n")}\n\n`)).toBe(true);
     expect(e.html).toContain(paragraphs.map((p) => `<p>${p}</p>`).join("\n"));
+    expect(e.subject).toBe("Confirm your ElectronicCPH Artist Alerts");
+    expect(e.text).toContain("Confirm your Artist Alerts:\nhttp");
+    expect(e.html).toContain(">Confirm your Artist Alerts</a>");
   });
 
   it("the confirmation email has no manage link", async () => {

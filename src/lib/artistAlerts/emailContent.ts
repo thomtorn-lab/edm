@@ -115,7 +115,7 @@ export function buildConfirmEmail(input: { confirmToken: string; artistNames: st
     "",
     CONFIRM_COVERS_LATER,
     "",
-    "Confirm your artist alerts:",
+    "Confirm your Artist Alerts:",
     url,
     "",
     "If you didn't request this, ignore this email — nothing happens unless you confirm.",
@@ -125,11 +125,11 @@ export function buildConfirmEmail(input: { confirmToken: string; artistNames: st
 <p>${escapeHtml(ARTIST_ALERTS_CONSENT_TERMS)}</p>
 ${names ? `<p>Your selected artists: ${escapeHtml(names)}</p>` : ""}
 <p>${escapeHtml(CONFIRM_COVERS_LATER)}</p>
-<p><a href="${escapeHtml(url)}">Confirm your artist alerts</a></p>
+<p><a href="${escapeHtml(url)}">Confirm your Artist Alerts</a></p>
 <p style="color:#666;font-size:12px;">If you didn't request this, ignore this email — nothing happens unless you confirm.</p>
 ${EMAIL_SIGNATURE_HTML}
 </body></html>`;
-  return { subject: "Confirm your Electronic CPH artist alerts", html, text };
+  return { subject: "Confirm your ElectronicCPH Artist Alerts", html, text };
 }
 
 /** Manage links emailed before 2026-12-30 carry the picks themselves (`add`/`req`) and keep working. Anything malformed is ignored. */
