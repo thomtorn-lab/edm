@@ -386,10 +386,10 @@ export async function updateFollowsByManageToken(
   return { ok: true, newRequests: await freshlyActiveRequests(addedIds) };
 }
 
-/** Immediate erasure: follows, deliveries and emails cascade with the row. */
-export async function unsubscribeArtistAlerts(manageToken: string): Promise<boolean> {
-  const rows = await db.delete(alertSubscribers).where(eq(alertSubscribers.manageTokenHash, hashToken(manageToken))).returning({ id: alertSubscribers.id });
-  return rows.length > 0;
+/** Immediate erasure: follows, deliveries and emails cascade with the row. Returns the address for one last confirmation; null when there was nothing (left) to delete. */
+export async function unsubscribeArtistAlerts(manageToken: string): Promise<{ email: string } | null> {
+  const rows = await db.delete(alertSubscribers).where(eq(alertSubscribers.manageTokenHash, hashToken(manageToken))).returning({ email: alertSubscribers.email });
+  return rows[0] ?? null;
 }
 
 export interface ResolvedRequest {

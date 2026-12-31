@@ -193,8 +193,8 @@ export default function PrivacyPage() {
               artists or unsubscribe at any time from the link in every Artist Alerts email.
             </p>
             <p>
-              Unsubscribing deletes your email address and your followed artists immediately. A signup that is
-              never confirmed is deleted after 7 days, and so are artists picked with your address that you never
+              Unsubscribing deletes your email address and your followed artists immediately, and we send you one
+              last email to confirm it. A signup that is never confirmed is deleted after 7 days, and so are artists picked with your address that you never
               add. We keep a short record of each alert sent for 30 days, or until
               the event has taken place if that is later, to avoid duplicate alerts and troubleshoot delivery, then
               delete it automatically.

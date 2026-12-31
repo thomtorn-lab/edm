@@ -195,7 +195,7 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     expect(sent).toHaveLength(2);
 
     // Unsubscribe removes everything for that address.
-    expect(await alerts.unsubscribeArtistAlerts(token)).toBe(true);
+    expect(await alerts.unsubscribeArtistAlerts(token)).not.toBeNull();
     const left = await admin.query("SELECT (SELECT count(*) FROM alert_subscribers)::int s, (SELECT count(*) FROM alert_follows)::int f, (SELECT count(*) FROM alert_deliveries)::int d, (SELECT count(*) FROM alert_emails)::int e");
     expect(left.rows[0]).toEqual({ s: 0, f: 0, d: 0, e: 0 });
   });
@@ -505,7 +505,8 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     expect(await states(manageToken)).toEqual([["Daria Kolosova", "active"]]);
 
     // Unsubscribed: the old links are dead, also after signing up again.
-    expect(await alerts.unsubscribeArtistAlerts(manageToken)).toBe(true);
+    expect(await alerts.unsubscribeArtistAlerts(manageToken)).toEqual({ email });
+    expect(await alerts.unsubscribeArtistAlerts(manageToken)).toBeNull(); // a second click: nothing left, no second email
     expect(await alerts.confirmArtistAlerts(confirmTokenOf(first), at(5))).toBeNull();
     const again = await sign([daria], 6);
     expect(confirmTokenOf(again)).not.toBe(confirmTokenOf(first));

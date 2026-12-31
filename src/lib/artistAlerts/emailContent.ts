@@ -218,3 +218,16 @@ export function normalizeProfileUrl(raw: unknown): string | null {
   if (sp) return `https://open.spotify.com/artist/${sp[1]}`;
   return null;
 }
+
+/** The last email: sent once, after an unsubscribe has deleted everything. The link is the public signup, with no token. */
+export function buildUnsubscribedEmail(): EmailContent {
+  const lead = "You're unsubscribed from Artist Alerts, and your data has been deleted.";
+  const url = `${SITE_URL}/artists`;
+  const text = [lead, "", "You can sign up again at any time:", url].join("\n");
+  const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
+<p>${escapeHtml(lead)}</p>
+<p>You can <a href="${escapeHtml(url)}">sign up again</a> at any time.</p>
+${EMAIL_SIGNATURE_HTML}
+</body></html>`;
+  return { subject: "You're unsubscribed from Artist Alerts", html, text };
+}
