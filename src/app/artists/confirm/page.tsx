@@ -27,7 +27,16 @@ export default async function ConfirmArtistAlertsPage({ searchParams }: { search
       <h1 className="font-display text-2xl font-extrabold uppercase tracking-tight text-text-primary">Confirm your Artist Alerts</h1>
       <p className="mt-3 text-sm text-text-secondary">{ARTIST_ALERTS_CONSENT_PURPOSE}</p>
       <p className="mt-3 text-sm text-text-secondary">{ARTIST_ALERTS_CONSENT_TERMS}</p>
-      {waiting && waiting.length > 0 && <p className="mt-3 break-words text-sm text-text-primary">Artists: {waiting.map((a) => a.displayName).join(", ")}</p>}
+      {waiting && waiting.length > 0 && (
+        <div className="mt-3 break-words text-sm text-text-primary">
+          <p id="waiting-artists">Artists:</p>
+          <ul aria-labelledby="waiting-artists">
+            {waiting.map((a) => (
+              <li key={a.id}>{a.displayName}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <form method="POST" action="/api/artist-alerts/confirm" className="mt-6">
         <input type="hidden" name="token" value={token} />
         {waiting && <input type="hidden" name="artists" value={waiting.map((a) => a.id).join(",")} />}

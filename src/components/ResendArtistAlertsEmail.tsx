@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { EMAIL_RESENT_MESSAGE, RESEND_FAILED_MESSAGE } from "@/lib/artistAlerts/messages";
 
-/** "Request a new email" under a signup's status message, for the address it was made with. The parent shows the result in place of that message. */
+/** "Didn't receive the email? Request a new email" under a signup's status message, for the address it was made with. The parent shows the result in place of that message. */
 export default function ResendArtistAlertsEmail({ email, onResult }: { email: string; onResult: (result: { ok: boolean; text: string }) => void }) {
   const [busy, setBusy] = useState(false);
 
@@ -22,8 +22,11 @@ export default function ResendArtistAlertsEmail({ email, onResult }: { email: st
   }
 
   return (
-    <button type="button" disabled={busy} onClick={resend} className="text-xs text-text-secondary underline hover:text-text-primary disabled:opacity-50">
-      Request a new email
-    </button>
+    <p className="text-xs text-text-secondary">
+      Didn&#39;t receive the email?{" "}
+      <button type="button" disabled={busy} onClick={resend} className="underline hover:text-text-primary disabled:opacity-50">
+        Request a new email
+      </button>
+    </p>
   );
 }
