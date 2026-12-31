@@ -140,6 +140,8 @@ describe("ArtistAlertsForm (signup, after submitting)", () => {
     fireEvent.change(search(), { target: { value: query } });
     fireEvent.click(screen.getByRole("button", { name: "Follow" }));
   };
+  /** After the first save, Follow sends at once. */
+  const followSaves = (query: string) => act(async () => follow(query));
   const submit = () =>
     act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /Get alerts|Save artists/ }));
@@ -151,7 +153,7 @@ describe("ArtistAlertsForm (signup, after submitting)", () => {
   };
   const sent = (fetchMock: ReturnType<typeof stubAnswer>, call: number) => JSON.parse(fetchMock.mock.calls[call][1].body as string);
 
-  it("confirms above an empty artist search, and a second submit sends only the new artist", async () => {
+  it("confirms above an empty artist search, and Follow then saves only the new artist, at once", async () => {
     const fetchMock = stubAnswer({ ok: true, emailSent: true });
     render(<ArtistAlertsForm mode="signup" artists={artists} />);
     follow("daria");
@@ -173,10 +175,10 @@ describe("ArtistAlertsForm (signup, after submitting)", () => {
     expect(screen.getByText(/^Email: a@example\.test/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Get alerts|Save artists/ })).toBeNull();
 
-    follow("aaron");
-    expect(screen.getByRole("button", { name: "Save artists (1)" })).toBeTruthy();
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, emailSent: false })));
-    await submit();
+    await followSaves("aaron");
+    expect(screen.queryByRole("button", { name: /Save artists/ })).toBeNull();
+    expect(search().value).toBe("");
     expect(screen.getByRole("status").textContent).toBe(NO_NEW_EMAIL);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(sent(fetchMock, 0)).toEqual({ email: "a@example.test", company: "", artistIds: [artists[1].id], requests: [{ name: "Nobody Known", profileUrl: "" }] });
@@ -224,14 +226,50 @@ describe("ArtistAlertsForm (signup, after submitting)", () => {
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "No more today." }), { status: 429 }));
     await click("Request a new email");
     expect(messages()).toEqual(["No more today."]);
-    follow("aaron");
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, emailSent: false })));
-    await submit();
+    await followSaves("aaron");
     expect(messages()).toEqual([NO_NEW_EMAIL]);
-    follow("aaron");
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "Nope." }), { status: 502 }));
-    await submit();
+    await followSaves("aaron");
     expect(messages()).toEqual(["Nope."]);
+  });
+
+  it("an artist Follow couldn't save stays chosen, more can be added, and Save artists sends them together", async () => {
+    const fetchMock = await signUp();
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "Too many requests." }), { status: 429 }));
+    await followSaves("aaron");
+    expect(screen.getByRole("alert").textContent).toBe("Too many requests.");
+    expect(screen.getByRole("button", { name: "Remove Aaron Able" })).toBeTruthy();
+    await followSaves("daria"); // waits with it instead of sending again
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await submit();
+    expect(sent(fetchMock, 2).artistIds).toEqual([artists[0].id, artists[1].id]);
+    expect(screen.queryByRole("button", { name: /Save artists/ })).toBeNull();
+    await followSaves("aaron"); // and Follow saves at once again
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("Follow is disabled while it saves, so a double click sends once", async () => {
+    const fetchMock = await signUp();
+    let answer = (_: Response) => {};
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
+    await followSaves("aaron");
+    fireEvent.change(search(), { target: { value: "daria" } });
+    expect((screen.getByRole("button", { name: "Follow" }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => answer(new Response(JSON.stringify({ ok: true, emailSent: false }))));
+    expect((screen.getByRole("button", { name: "Follow" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("artist requests still wait for Save artists, and Follow leaves them there", async () => {
+    const fetchMock = await signUp();
+    fireEvent.change(search(), { target: { value: "Nobody Known" } });
+    fireEvent.click(screen.getByRole("button", { name: "Request" }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await followSaves("aaron");
+    expect(sent(fetchMock, 1)).toMatchObject({ artistIds: [artists[0].id], requests: [] });
+    await submit();
+    expect(sent(fetchMock, 2)).toMatchObject({ artistIds: [], requests: [{ name: "Nobody Known", profileUrl: "" }] });
   });
 
   it("Change: the saved artists go to the new address only when the visitor saves them", async () => {
@@ -259,8 +297,7 @@ describe("ArtistAlertsForm (signup, after submitting)", () => {
     fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "a@example.test" } });
     await submit();
     expect(sent(fetchMock, 0).artistIds).toHaveLength(200);
-    follow("Artist 1200");
-    await submit();
+    await followSaves("Artist 1200");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert").textContent).toBe("You can follow up to 200 artists. These weren't saved.");
   }, 30_000);
