@@ -133,8 +133,8 @@ describe("ArtistAlertsForm (signup, from the homepage's empty search)", () => {
 });
 
 describe("ArtistAlertsForm (signup, after submitting)", () => {
-  const CONFIRMATION = "Check your inbox to review your Artist Alerts.";
-  const NO_NEW_EMAIL = "Artists saved. Use the link in our latest email to review your selections.";
+  const CONFIRMATION = "Check your inbox for a link to confirm or update your Artist Alerts.";
+  const NO_NEW_EMAIL = "Artist saved. Use the link in our latest email to review your selections.";
   const search = () => screen.getByLabelText(/Find artists|Add more artists/) as HTMLInputElement;
   const follow = (query: string) => {
     fireEvent.change(search(), { target: { value: query } });
