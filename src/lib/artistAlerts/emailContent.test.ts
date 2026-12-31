@@ -92,7 +92,7 @@ describe("HTML link text (2026-11-11)", () => {
     expect(e.html).toMatch(/<a href="[^"]*\/events\/night\?utm_source=artist-alert&amp;utm_medium=email" style="color:#ab9be0;text-decoration:underline;">Night<\/a>/);
   });
 
-  it("manage-link and request-result emails show 'Manage your artist alerts', never the bare URL", async () => {
+  it("manage-link and request-result emails show a link text, never the bare URL", async () => {
     const { buildManageLinkEmail, buildRequestResultEmail } = await import("./emailContent");
     const emails = [
       buildManageLinkEmail({ manageToken: token }),
@@ -100,11 +100,21 @@ describe("HTML link text (2026-11-11)", () => {
       buildRequestResultEmail({ artistName: "Kölsch", approved: true, manageToken: token }),
       buildRequestResultEmail({ artistName: "Kölsch", approved: false, manageToken: token }),
     ];
+    expect(emails.map((e) => linkTexts(e.html).join())).toEqual(["Manage your Artist Alerts", "Manage your Artist Alerts", "Manage your artist alerts", "Manage your artist alerts"]);
     for (const e of emails) {
-      expect(linkTexts(e.html)).toEqual(["Manage your artist alerts"]);
       expect(e.html).toContain(`/artists/manage?token=${token}`); // same destination, in the href
       expect(e.html.replace(/href="[^"]*"/g, "")).not.toContain("token="); // not visible
       expect(e.text).toContain(`/artists/manage?token=${token}`); // plain-text fallback keeps the URL
     }
+  });
+
+  it("the confirmation, manage-link and alert emails write ElectronicCPH and Artist Alerts throughout", async () => {
+    const { buildAlertEmail, buildConfirmEmail, buildManageLinkEmail } = await import("./emailContent");
+    const event = { artistName: "Kölsch", title: "Night", slug: "night", startDatetime: new Date("2027-02-05T22:00:00Z"), venueName: "Culture Box" };
+    const alert = buildAlertEmail({ events: [event], manageToken: token });
+    for (const part of [alert.text, alert.html]) expect(part).toContain("New on ElectronicCPH for an artist you follow:");
+    const emails = [alert, buildConfirmEmail({ confirmToken: token, artistNames: ["Kölsch"] }), buildManageLinkEmail({ manageToken: token }), buildManageLinkEmail({ manageToken: token, hasSuggestions: true })];
+    // The shared signature image's alt text is not part of this.
+    for (const e of emails) expect(e.subject + e.text + e.html.replace(/<img [^>]*>/g, "")).not.toMatch(/Electronic CPH|artist alerts/);
   });
 });

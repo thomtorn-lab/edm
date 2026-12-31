@@ -62,8 +62,8 @@ describe("POST /api/artist-alerts/subscribe", () => {
     expect(await res.json()).toEqual({ ok: true, emailSent: true });
     expect(sendEmail).toHaveBeenCalledTimes(1);
     const sent = sendEmail.mock.calls[0][0];
-    expect(sent.subject).toBe("Your Electronic CPH artist alerts");
-    expect(sent.html).toContain(">Manage your artist alerts</a>"); // HTML part is sent too
+    expect(sent.subject).toBe("Your ElectronicCPH Artist Alerts");
+    expect(sent.html).toContain(">Manage your Artist Alerts</a>"); // HTML part is sent too
     expect(sent.text).toContain(`/artists/manage?token=${"m".repeat(43)}\n`);
     expect(sent.replyTo).toBe("hello@electroniccph.com");
   });
@@ -169,7 +169,7 @@ describe("POST /api/artist-alerts/manage-link", () => {
     requestManageLink.mockResolvedValue({ manageToken: "m".repeat(43) });
     const known = await POST(post("https://x.test/m", { email: "a@example.test" }));
     expect(await known.json()).toEqual({ ok: true, message: MANAGE_LINK_SENT_MESSAGE });
-    expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: "a@example.test", subject: "Your Electronic CPH artist alerts", replyTo: "hello@electroniccph.com" }));
+    expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: "a@example.test", subject: "Your ElectronicCPH Artist Alerts", replyTo: "hello@electroniccph.com" }));
     expect(sendEmail.mock.calls[0][0].text).toContain(`/artists/manage?token=${"m".repeat(43)}`);
 
     requestManageLink.mockResolvedValue(null);

@@ -61,7 +61,7 @@ export function buildAlertEmail(input: { events: AlertEmailEvent[]; manageToken:
   }));
 
   const text = [
-    "New on Electronic CPH for an artist you follow:",
+    "New on ElectronicCPH for an artist you follow:",
     "",
     ...lines.flatMap(({ e, url, when }) => [`${e.artistName}: ${e.title}`, `${when} · ${e.venueName}`, url, ""]),
     `Change your artists: ${manageUrl(manageToken)}`,
@@ -86,7 +86,7 @@ export function buildAlertEmail(input: { events: AlertEmailEvent[]; manageToken:
 <html>
 <body style="margin:0;padding:0;background:#0a0a0a;color:#f5f5f5;font-family:-apple-system,Helvetica,Arial,sans-serif;">
   <table role="presentation" width="100%" style="max-width:560px;margin:0 auto;padding:24px 16px;">
-    <tr><td style="font-size:15px;padding-bottom:8px;">New on Electronic CPH for an artist you follow:</td></tr>
+    <tr><td style="font-size:15px;padding-bottom:8px;">New on ElectronicCPH for an artist you follow:</td></tr>
     ${rows}
     <tr><td style="padding-top:20px;color:#999999;font-size:12px;">
       <a href="${escapeHtml(manageUrl(manageToken))}" style="color:#999999;">Change your artists</a> &middot;
@@ -145,15 +145,15 @@ export function decodeRequestPicks(raw: string | undefined): unknown {
 /** Manage link for a confirmed subscriber (public form used again, or "Manage Artist Alerts"). */
 export function buildManageLinkEmail(input: { manageToken: string; hasSuggestions?: boolean }): EmailContent {
   const url = manageUrl(input.manageToken);
-  const lead = input.hasSuggestions ? "Open your artist alerts to add the artists you picked. If you pick more on the site, they'll be there too:" : "Manage the artists you follow on Electronic CPH:";
+  const lead = input.hasSuggestions ? "Open your Artist Alerts to add the artists you picked. If you pick more on the site, they'll be there too:" : "Manage the artists you follow on ElectronicCPH:";
   const text = [lead, url, "", "If you didn't ask for this, you can ignore this email."].join("\n");
   const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
 <p>${escapeHtml(lead)}</p>
-<p><a href="${escapeHtml(url)}">Manage your artist alerts</a></p>
+<p><a href="${escapeHtml(url)}">Manage your Artist Alerts</a></p>
 <p style="color:#666;font-size:12px;">If you didn't ask for this, you can ignore this email.</p>
 ${EMAIL_SIGNATURE_HTML}
 </body></html>`;
-  return { subject: "Your Electronic CPH artist alerts", html, text };
+  return { subject: "Your ElectronicCPH Artist Alerts", html, text };
 }
 
 /** One result email per requester when an admin approves or rejects a requested artist. */
