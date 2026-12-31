@@ -61,9 +61,14 @@ describe("artist request and manage emails (2026-11-06)", () => {
     const { buildConfirmEmail } = await import("./emailContent");
     const names = Array.from({ length: 14 }, (_, i) => `Artist ${i + 1}`);
     const e = buildConfirmEmail({ confirmToken: "c".repeat(43), artistNames: names });
-    expect(e.text).toContain(`Artists: ${names.join(", ")}\n`);
-    expect(e.html).toContain(`Artists: ${names.join(", ")}</p>`);
-    expect(e.text).toContain("This link also covers artists you choose later"); // later picks send no new email
+    const paragraphs = [
+      "Once confirmed, you'll receive an email whenever a new event featuring an artist you follow is listed on ElectronicCPH.",
+      "No newsletters. You can manage the artists you follow or unsubscribe at any time.",
+      `Your selected artists: ${names.join(", ")}`,
+      "If you select more artists before confirming, this link will confirm them too.",
+    ];
+    expect(e.text.startsWith(`${paragraphs.join("\n\n")}\n\n`)).toBe(true);
+    expect(e.html).toContain(paragraphs.map((p) => `<p>${p}</p>`).join("\n"));
   });
 
   it("the confirmation email has no manage link", async () => {

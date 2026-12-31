@@ -77,13 +77,15 @@ export function alertTiming(env: Record<string, string | undefined> = process.en
   };
 }
 
-export const ARTIST_ALERTS_CONSENT_VERSION = "2026-11-02";
+/** Identifies the wording below; stored with each confirmation. Change it whenever the wording changes. */
+export const ARTIST_ALERTS_CONSENT_VERSION = "2026-12-31";
 
 /** Replies to any Artist Alerts email go to the site's ordinary inbox; the sending address itself stays send.electroniccph.com. */
 export const ARTIST_ALERTS_REPLY_TO = CONTACT_EMAIL;
 
 export const ARTIST_ALERTS_CONSENT_PURPOSE =
-  "To email you when a new event with an artist you follow is listed on Electronic CPH. Only for the artists you choose; no newsletter. You can change your artists or unsubscribe at any time from the link in every email.";
+  "Receive an email whenever a new event featuring an artist you follow is listed on ElectronicCPH.";
+export const ARTIST_ALERTS_CONSENT_TERMS = "No newsletters. You can manage the artists you follow or unsubscribe at any time.";
 
 /** Limits against abuse of the public signup. */
 export const LIMITS = {

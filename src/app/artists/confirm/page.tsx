@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getPendingConfirmation } from "@/db/artistAlerts";
-import { ARTIST_ALERTS_CONSENT_PURPOSE } from "@/lib/artistAlerts/config";
+import { ARTIST_ALERTS_CONSENT_PURPOSE, ARTIST_ALERTS_CONSENT_TERMS } from "@/lib/artistAlerts/config";
 import { isWellFormedToken } from "@/lib/artistAlerts/tokens";
 
 export const metadata: Metadata = { title: "Confirm artist alerts", robots: { index: false } };
@@ -24,14 +24,15 @@ export default async function ConfirmArtistAlertsPage({ searchParams }: { search
   const waiting = isWellFormedToken(token) ? await getPendingConfirmation(token) : null;
   return (
     <div className="mx-auto max-w-md px-4 py-12 text-center sm:px-6">
-      <h1 className="font-display text-2xl font-extrabold uppercase tracking-tight text-text-primary">Confirm your artist alerts</h1>
+      <h1 className="font-display text-2xl font-extrabold uppercase tracking-tight text-text-primary">Confirm your Artist Alerts</h1>
       <p className="mt-3 text-sm text-text-secondary">{ARTIST_ALERTS_CONSENT_PURPOSE}</p>
+      <p className="mt-3 text-sm text-text-secondary">{ARTIST_ALERTS_CONSENT_TERMS}</p>
       {waiting && waiting.length > 0 && <p className="mt-3 break-words text-sm text-text-primary">Artists: {waiting.map((a) => a.displayName).join(", ")}</p>}
       <form method="POST" action="/api/artist-alerts/confirm" className="mt-6">
         <input type="hidden" name="token" value={token} />
         {waiting && <input type="hidden" name="artists" value={waiting.map((a) => a.id).join(",")} />}
         <button type="submit" className="rounded border border-accent bg-accent/10 px-5 py-2 text-sm font-semibold uppercase tracking-wide text-accent-strong hover:bg-accent/20">
-          Confirm
+          Confirm Artist Alerts
         </button>
       </form>
     </div>
