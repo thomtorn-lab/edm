@@ -69,7 +69,7 @@ describe("ArtistAlertsFocusedForm: known artist", () => {
     fireEvent.change(screen.getByLabelText("Your email address"), { target: { value: "a@example.test" } });
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true, emailSent: false })));
     await submit("Get notified");
-    expect(screen.getByRole("status").textContent).toBe("Artist saved. Use the link in our latest email to review your selections.");
+    expect(screen.getByRole("status").textContent).toBe("Selection saved. Use the link in our latest email to review your selections.");
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true, emailSent: true })));
     expect(screen.getByRole("button", { name: "Request a new email" }).parentElement?.textContent).toBe("Didn't receive the email? Request a new email");
     await submit("Request a new email");
