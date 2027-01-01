@@ -42,9 +42,9 @@ export default function ManageLinkForm() {
 
   if (status === "done") {
     return (
-      <p role="status" className="mt-6 text-sm text-text-secondary">
-        {message}
-      </p>
+      <div role="status" className="mt-6 space-y-3 text-sm text-text-secondary">
+        {message?.split("\n").map((line) => <p key={line}>{line}</p>)}
+      </div>
     );
   }
   return (

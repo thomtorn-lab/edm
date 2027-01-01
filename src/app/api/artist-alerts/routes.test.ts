@@ -5,13 +5,14 @@ const requestArtistAlerts = vi.fn();
 const requestEmailAgain = vi.fn();
 const undoEmailCount = vi.fn();
 const requestManageLink = vi.fn();
+const forgetManageLinkEmail = vi.fn();
 const confirmArtistAlerts = vi.fn();
 const updateFollowsByManageToken = vi.fn();
 const runArtistAlerts = vi.fn();
 const unsubscribeArtistAlerts = vi.fn();
 const sendEmail = vi.fn();
-vi.mock("@/db/artistAlerts", () => ({ requestArtistAlerts, requestEmailAgain, undoEmailCount, requestManageLink, runArtistAlerts, unsubscribeArtistAlerts, confirmArtistAlerts, updateFollowsByManageToken }));
-vi.mock("@/lib/email", () => ({ sendEmail, sendListEmail: vi.fn() }));
+vi.mock("@/db/artistAlerts", () => ({ requestArtistAlerts, requestEmailAgain, undoEmailCount, requestManageLink, forgetManageLinkEmail, runArtistAlerts, unsubscribeArtistAlerts, confirmArtistAlerts, updateFollowsByManageToken }));
+vi.mock("@/lib/email", () => ({ sendEmail, sendListEmail: vi.fn(), EmailNotSentError: class extends Error {} }));
 
 const EMAIL_COUNT = { subscriberId: "sub_1", countedAt: new Date(0), previousSent: 0, previousAt: null };
 const ARTIST = "art_0123456789abcdef";
@@ -176,6 +177,29 @@ describe("POST /api/artist-alerts/manage-link", () => {
     const unknown = await POST(post("https://x.test/m", { email: "b@example.test" }));
     expect(await unknown.json()).toEqual({ ok: true, message: MANAGE_LINK_SENT_MESSAGE });
     expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed email gets the usual answer and is logged without the address; only a refused one is taken out of the count", async () => {
+    process.env.ARTIST_ALERTS_MODE = "live";
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { EmailNotSentError } = await import("@/lib/email");
+    const { MANAGE_LINK_SENT_MESSAGE } = await import("@/lib/artistAlerts/messages");
+    const usual = { ok: true, message: MANAGE_LINK_SENT_MESSAGE };
+    const { POST } = await route();
+    const ask = () => POST(post("https://x.test/m", { email: "a@example.test" }, { "x-forwarded-for": "192.0.2.70" }));
+    requestManageLink.mockResolvedValue({ manageToken: "m".repeat(43), logId: "aem_1" });
+    forgetManageLinkEmail.mockResolvedValue(undefined);
+    sendEmail.mockRejectedValueOnce(new Error("timeout"));
+    const failed = await ask();
+    expect([failed.status, await failed.json()]).toEqual([200, usual]);
+    expect(forgetManageLinkEmail).not.toHaveBeenCalled();
+    sendEmail.mockRejectedValueOnce(new EmailNotSentError("refused"));
+    expect((await ask()).status).toBe(200);
+    expect(forgetManageLinkEmail).toHaveBeenCalledExactlyOnceWith("aem_1");
+    requestManageLink.mockRejectedValueOnce(new Error("database"));
+    expect(await (await ask()).json()).toEqual(usual);
+    expect(error.mock.calls).toEqual(["timeout", "refused", "database"].map((m) => ["artist alerts manage-link failed:", m]));
+    error.mockRestore();
   });
 
   it("is off outside test/live, validates the address, and keeps the test allowlist", async () => {

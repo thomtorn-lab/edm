@@ -19,9 +19,9 @@ const emails = {
 };
 
 describe("email signature", () => {
-  it.each(Object.entries(emails))("%s: once, last in the body, linked to the site, not in the text part", (_name, { html, text }) => {
+  it.each(Object.entries(emails))("%s: once, last in the body (only an unsubscribe link below it), linked to the site, not in the text part", (_name, { html, text }) => {
     expect(html.split(EMAIL_SIGNATURE_IMAGE_URL)).toHaveLength(2);
-    expect(html).toMatch(/<a href="https:\/\/www\.electroniccph\.com" [^>]*><img [^>]*width="600"[^>]*max-width:600px[^>]*><\/a>(<\/div>|<\/td><\/tr><\/table>)\n<\/body>/);
+    expect(html).toMatch(/<a href="https:\/\/www\.electroniccph\.com" [^>]*><img [^>]*width="600"[^>]*max-width:600px[^>]*><\/a>(<\/div>|<\/td><\/tr><\/table>)\n(\s*<(p|table)[^\n]*>Unsubscribe and delete my data<\/a>[^\n]*\n)?<\/body>/);
     expect(text).not.toContain(EMAIL_SIGNATURE_IMAGE_URL);
   });
 

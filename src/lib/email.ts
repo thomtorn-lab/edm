@@ -19,6 +19,9 @@ export type SendEmailInput = {
   html?: string;
 };
 
+/** The email was certainly not sent: Resend answered with a refusal (4xx), or sending isn't configured. Any other failure may still have been delivered. */
+export class EmailNotSentError extends Error {}
+
 export async function sendEmail({ subject, text, to, replyTo, html }: SendEmailInput): Promise<void> {
   const apiKey = process.env.RESEND_API_KEY;
   // An explicit `to` (e.g. the Discovery Queue notification's own dedicated
@@ -39,7 +42,7 @@ export async function sendEmail({ subject, text, to, replyTo, html }: SendEmailI
     if (!apiKey) missing.push("RESEND_API_KEY");
     if (!recipient) missing.push(to === undefined ? "CONTACT_RECIPIENT_EMAIL (or pass `to` explicitly)" : "CONTACT_RECIPIENT_EMAIL");
     if (!from) missing.push("CONTACT_FROM_EMAIL");
-    throw new Error(`Email is not configured: set ${missing.join(", ")}.`);
+    throw new EmailNotSentError(`Email is not configured: set ${missing.join(", ")}.`);
   }
 
   const resend = new Resend(apiKey);
@@ -53,7 +56,9 @@ export async function sendEmail({ subject, text, to, replyTo, html }: SendEmailI
   });
 
   if (error) {
-    throw new Error(`Resend rejected the message: ${error.message}`);
+    const message = `Resend rejected the message: ${error.message}`;
+    const refused = error.statusCode != null && error.statusCode >= 400 && error.statusCode < 500;
+    throw refused ? new EmailNotSentError(message) : new Error(message);
   }
 }
 

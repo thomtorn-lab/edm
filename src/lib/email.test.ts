@@ -8,7 +8,7 @@ vi.mock("resend", () => ({
   },
 }));
 
-import { sendEmail } from "./email";
+import { EmailNotSentError, sendEmail } from "./email";
 
 const ORIGINAL_ENV = process.env;
 
@@ -40,6 +40,19 @@ describe("sendEmail", () => {
       text: "Test body",
       replyTo: "someone@example.com",
     });
+  });
+
+  it("tells a refusal from a failure where the email may still have been sent", async () => {
+    const failWith = async (statusCode: number | null) => {
+      sendMock.mockResolvedValue({ data: null, error: { name: "x", message: "m", statusCode } });
+      return sendEmail({ subject: "s", text: "t" }).catch((e: unknown) => e);
+    };
+    for (const code of [403, 422, 429]) expect(await failWith(code)).toBeInstanceOf(EmailNotSentError);
+    for (const code of [null, 500]) {
+      const error = await failWith(code);
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(EmailNotSentError);
+    }
   });
 
   it("throws when Resend returns an error", async () => {

@@ -1,3 +1,4 @@
+import { CONTACT_EMAIL } from "../emailSignature";
 import { LIMITS } from "./config";
 
 /** Public Artist Alerts answers. None of them says whether an address is signed up. */
@@ -20,4 +21,8 @@ export const MAX_ARTISTS_MANAGE_MESSAGE = `You can follow up to ${LIMITS.maxFoll
 export const MAX_REQUESTS_MESSAGE = `You can have up to ${LIMITS.maxPendingRequestsPerSubscriber} open artist requests. These weren't saved.`;
 
 /** Worded so it is true for every address: it never says whether the address is signed up. */
-export const MANAGE_LINK_SENT_MESSAGE = "If this address gets Artist Alerts, we've sent it a link. It can take a few minutes. We send up to 3 a day.";
+export const MANAGE_LINK_SENT_MESSAGE = [
+  "If this address has a confirmed Artist Alerts subscription and the email limit has not been reached, we'll send you a management link.",
+  `We send up to ${LIMITS.maxConfirmEmailsPerAddressPerDay} management emails per address within 24 hours. You can also use the link in an earlier event alert or management email.`,
+  `If you cannot access your subscription, contact ${CONTACT_EMAIL}.`,
+].join("\n");
