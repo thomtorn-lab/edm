@@ -28,7 +28,7 @@ describe("artist request and manage emails (2026-11-06)", () => {
     const { buildRequestResultEmail } = await import("./emailContent");
     const e = buildRequestResultEmail({ artistName: "Kölsch", approved: true, manageToken: token });
     expect(e.subject).toBe("You're now following Kölsch");
-    expect(e.text).toContain("Your artist request has been approved. You're now following Kölsch on Electronic CPH.");
+    expect(e.text).toContain("Your artist request has been approved. You're now following Kölsch on ElectronicCPH.");
     expect(e.text).toContain("We'll email you when new events featuring Kölsch are added.");
     expect(e.text).toContain(`/artists/manage?token=${token}`);
   });
@@ -39,7 +39,7 @@ describe("artist request and manage emails (2026-11-06)", () => {
     expect(e.subject).toBe("We couldn't add the artist you suggested");
     expect(e.text.startsWith("Hi,\n\nThanks for suggesting an artist!")).toBe(true);
     expect(e.text).toContain("You won\u2019t receive event alerts for this artist, but you can still follow other artists on ElectronicCPH.");
-    expect(e.text).toContain(`Manage your artist alerts: ${manageUrl(token)}`);
+    expect(e.text).toContain(`Manage your Artist Alerts: ${manageUrl(token)}`);
     expect(e.text).toContain("contact us at hello@electroniccph.com.");
     expect(e.text).toContain("Best regards,\nElectronicCPH\n\nUnsubscribe and delete my data: ");
     expect(e.html).toContain("contact us at hello@electroniccph.com.");
@@ -113,7 +113,7 @@ describe("HTML link text (2026-11-11)", () => {
       buildRequestResultEmail({ artistName: "Kölsch", approved: true, manageToken: token }),
       buildRequestResultEmail({ artistName: "Kölsch", approved: false, manageToken: token }),
     ];
-    expect(emails.map((e) => linkTexts(e.html).join())).toEqual(["Manage your Artist Alerts", "Manage your Artist Alerts", "Manage your artist alerts", "Manage your artist alerts"].map((label) => `${label},Unsubscribe and delete my data`));
+    expect(emails.map((e) => linkTexts(e.html).join())).toEqual(emails.map(() => "Manage your Artist Alerts,Unsubscribe and delete my data"));
     for (const e of emails) {
       expect(e.html).toContain(`/artists/manage?token=${token}`); // same destination, in the href
       expect(e.html.replace(/href="[^"]*"/g, "")).not.toContain("token="); // not visible
@@ -121,12 +121,12 @@ describe("HTML link text (2026-11-11)", () => {
     }
   });
 
-  it("the confirmation, manage-link and alert emails write ElectronicCPH and Artist Alerts throughout", async () => {
-    const { buildAlertEmail, buildConfirmEmail, buildManageLinkEmail } = await import("./emailContent");
+  it("every subscriber email writes ElectronicCPH and Artist Alerts throughout", async () => {
+    const { buildAlertEmail, buildConfirmEmail, buildManageLinkEmail, buildRequestResultEmail } = await import("./emailContent");
     const event = { artistName: "Kölsch", title: "Night", slug: "night", startDatetime: new Date("2027-02-05T22:00:00Z"), venueName: "Culture Box" };
     const alert = buildAlertEmail({ events: [event], manageToken: token });
     for (const part of [alert.text, alert.html]) expect(part).toContain("New on ElectronicCPH for an artist you follow:");
-    const emails = [alert, buildConfirmEmail({ confirmToken: token, artistNames: ["Kölsch"], hasRequests: false }), buildManageLinkEmail({ manageToken: token }), buildManageLinkEmail({ manageToken: token, hasSuggestions: true })];
+    const emails = [alert, buildConfirmEmail({ confirmToken: token, artistNames: ["Kölsch"], hasRequests: false }), buildManageLinkEmail({ manageToken: token }), buildManageLinkEmail({ manageToken: token, hasSuggestions: true }), ...[true, false].map((approved) => buildRequestResultEmail({ artistName: "Kölsch", approved, manageToken: token }))];
     // The shared signature image's alt text is not part of this.
     for (const e of emails) expect(e.subject + e.text + e.html.replace(/<img [^>]*>/g, "")).not.toMatch(/Electronic CPH|artist alerts/);
   });

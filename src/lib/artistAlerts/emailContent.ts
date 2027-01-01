@@ -179,11 +179,11 @@ export function buildRequestResultEmail(input: { artistName: string; approved: b
   const name = input.artistName;
   if (!input.approved) return buildRequestRejectedEmail(input.manageToken);
   const subject = `You're now following ${name}`;
-  const body = [`Your artist request has been approved. You're now following ${name} on Electronic CPH.`, "", `We'll email you when new events featuring ${name} are added.`];
-  const text = [...body, "", `Manage your artist alerts: ${url}`, "", unsubscribeText(input.manageToken)].join("\n");
+  const body = [`Your artist request has been approved. You're now following ${name} on ElectronicCPH.`, "", `We'll email you when new events featuring ${name} are added.`];
+  const text = [...body, "", `Manage your Artist Alerts: ${url}`, "", unsubscribeText(input.manageToken)].join("\n");
   const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
 ${body.filter(Boolean).map((l) => `<p>${escapeHtml(l)}</p>`).join("\n")}
-<p><a href="${escapeHtml(url)}">Manage your artist alerts</a></p>
+<p><a href="${escapeHtml(url)}">Manage your Artist Alerts</a></p>
 ${EMAIL_SIGNATURE_HTML}
 ${unsubscribeHtml(input.manageToken)}
 </body></html>`;
@@ -200,10 +200,10 @@ function buildRequestRejectedEmail(manageToken: string): EmailContent {
     "You won\u2019t receive event alerts for this artist, but you can still follow other artists on ElectronicCPH.",
   ];
   const contact = `If you think we\u2019ve missed something or have a question, feel free to contact us at ${CONTACT_EMAIL}.`;
-  const text = [...intro, `Manage your artist alerts: ${url}`, contact, "Best regards,\nElectronicCPH", unsubscribeText(manageToken)].join("\n\n");
+  const text = [...intro, `Manage your Artist Alerts: ${url}`, contact, "Best regards,\nElectronicCPH", unsubscribeText(manageToken)].join("\n\n");
   const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
 ${intro.map((l) => `<p>${escapeHtml(l)}</p>`).join("\n")}
-<p><a href="${escapeHtml(url)}">Manage your artist alerts</a></p>
+<p><a href="${escapeHtml(url)}">Manage your Artist Alerts</a></p>
 <p>${escapeHtml(contact)}</p>
 <p>Best regards,<br>ElectronicCPH</p>
 ${EMAIL_SIGNATURE_HTML}
