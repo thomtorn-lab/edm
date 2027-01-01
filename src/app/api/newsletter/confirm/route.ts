@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { confirmSubscriberByToken } from "@/db/newsletter";
 import { triggerRetentionSweep } from "@/lib/newsletter/retentionSweep";
+import { withSafeErrors } from "@/lib/safeErrors";
 
 /**
  * Double-opt-in confirmation (GDPR consent-evidence integrity fix,
@@ -26,7 +27,7 @@ export async function POST(request: NextRequest) {
   const form = await request.formData();
   const token = form.get("token");
 
-  const result = typeof token === "string" && token ? await confirmSubscriberByToken(token) : null;
+  const result = typeof token === "string" && token ? await withSafeErrors(() => confirmSubscriberByToken(token)) : null;
 
   if (!result) {
     return NextResponse.redirect(new URL("/newsletter/confirm?invalid=1", request.url), 303);

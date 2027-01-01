@@ -12,7 +12,7 @@ const emails = {
     manageToken: token,
     events: [{ artistName: "Artist", title: "Night", slug: "night", startDatetime: new Date("2026-12-05T22:00:00Z"), venueName: "Culture Box" }],
   }),
-  "artist alerts confirmation": buildConfirmEmail({ confirmToken: token, artistNames: ["Artist"] }),
+  "artist alerts confirmation": buildConfirmEmail({ confirmToken: token, artistNames: ["Artist"], hasRequests: false }),
   "manage link": buildManageLinkEmail({ manageToken: token }),
   "request approved": buildRequestResultEmail({ artistName: "Artist", approved: true, manageToken: token }),
   "request rejected": buildRequestResultEmail({ artistName: "Artist", approved: false, manageToken: token }),

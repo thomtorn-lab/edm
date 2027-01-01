@@ -36,14 +36,16 @@ describe("artist request and manage emails (2026-11-06)", () => {
   it("rejected request: the agreed wording, manage link and contact address", async () => {
     const { buildRequestResultEmail } = await import("./emailContent");
     const e = buildRequestResultEmail({ artistName: "Teskey Brothers", approved: false, manageToken: token });
-    expect(e.subject).toBe("We couldn't add Teskey Brothers");
-    expect(e.text.startsWith("Hi,\n\nThanks for suggesting Teskey Brothers!")).toBe(true);
-    expect(e.text).toContain("You won\u2019t receive event alerts for Teskey Brothers, but you can still follow other artists on ElectronicCPH.");
+    expect(e.subject).toBe("We couldn't add the artist you suggested");
+    expect(e.text.startsWith("Hi,\n\nThanks for suggesting an artist!")).toBe(true);
+    expect(e.text).toContain("You won\u2019t receive event alerts for this artist, but you can still follow other artists on ElectronicCPH.");
     expect(e.text).toContain(`Manage your artist alerts: ${manageUrl(token)}`);
     expect(e.text).toContain("contact us at hello@electroniccph.com.");
     expect(e.text).toContain("Best regards,\nElectronicCPH\n\nUnsubscribe and delete my data: ");
     expect(e.html).toContain("contact us at hello@electroniccph.com.");
-    expect(e.html).toContain("Thanks for suggesting Teskey Brothers!");
+    expect(e.html).toContain("Thanks for suggesting an artist!");
+    // The requested name is unchecked text from a visitor: nowhere in the email.
+    expect(JSON.stringify(e)).not.toContain("Teskey");
   });
 
   it("manage link holds only the token; picks in links emailed earlier can still be read", async () => {
@@ -60,7 +62,7 @@ describe("artist request and manage emails (2026-11-06)", () => {
   it("the confirmation email names every pending artist", async () => {
     const { buildConfirmEmail } = await import("./emailContent");
     const names = Array.from({ length: 14 }, (_, i) => `Artist ${i + 1}`);
-    const e = buildConfirmEmail({ confirmToken: "c".repeat(43), artistNames: names });
+    const e = buildConfirmEmail({ confirmToken: "c".repeat(43), artistNames: names, hasRequests: false });
     const paragraphs = [
       "Once confirmed, you'll receive an email whenever a new event featuring an artist you follow is listed on ElectronicCPH.",
       "No newsletters. You can manage the artists you follow or unsubscribe at any time.",
@@ -74,9 +76,20 @@ describe("artist request and manage emails (2026-11-06)", () => {
     expect(e.html).toContain(">Confirm your Artist Alerts</a>");
   });
 
+  it("the confirmation email mentions suggested artists without naming them", async () => {
+    const { buildConfirmEmail } = await import("./emailContent");
+    const line = "Your artist suggestions are shown on the confirmation page.";
+    const both = buildConfirmEmail({ confirmToken: "c".repeat(43), artistNames: ["Ayla"], hasRequests: true });
+    expect(both.text).toContain(`Your selected artists: Ayla\n\n${line}\n\n`);
+    expect(both.html).toContain(`<p>Your selected artists: Ayla</p>\n<p>${line}</p>\n`);
+    const only = buildConfirmEmail({ confirmToken: "c".repeat(43), artistNames: [], hasRequests: true });
+    expect(only.text).toContain(line);
+    expect(only.text + only.html).not.toContain("Your selected artists");
+  });
+
   it("the confirmation email has no manage link", async () => {
     const { buildConfirmEmail } = await import("./emailContent");
-    expect(buildConfirmEmail({ confirmToken: "c".repeat(43), artistNames: ["Ayla"] }).text).not.toContain("/artists/manage");
+    expect(buildConfirmEmail({ confirmToken: "c".repeat(43), artistNames: ["Ayla"], hasRequests: false }).text).not.toContain("/artists/manage");
   });
 });
 
@@ -113,7 +126,7 @@ describe("HTML link text (2026-11-11)", () => {
     const event = { artistName: "Kölsch", title: "Night", slug: "night", startDatetime: new Date("2027-02-05T22:00:00Z"), venueName: "Culture Box" };
     const alert = buildAlertEmail({ events: [event], manageToken: token });
     for (const part of [alert.text, alert.html]) expect(part).toContain("New on ElectronicCPH for an artist you follow:");
-    const emails = [alert, buildConfirmEmail({ confirmToken: token, artistNames: ["Kölsch"] }), buildManageLinkEmail({ manageToken: token }), buildManageLinkEmail({ manageToken: token, hasSuggestions: true })];
+    const emails = [alert, buildConfirmEmail({ confirmToken: token, artistNames: ["Kölsch"], hasRequests: false }), buildManageLinkEmail({ manageToken: token }), buildManageLinkEmail({ manageToken: token, hasSuggestions: true })];
     // The shared signature image's alt text is not part of this.
     for (const e of emails) expect(e.subject + e.text + e.html.replace(/<img [^>]*>/g, "")).not.toMatch(/Electronic CPH|artist alerts/);
   });
@@ -140,7 +153,7 @@ describe("HTML link text (2026-11-11)", () => {
       expect(e.html + e.text).not.toContain("/api/artist-alerts/unsubscribe");
     }
     const others = [
-      buildConfirmEmail({ confirmToken: token, artistNames: ["Kölsch"] }),
+      buildConfirmEmail({ confirmToken: token, artistNames: ["Kölsch"], hasRequests: false }),
       buildUnsubscribedEmail(),
       buildAdminRequestEmail({ requests: [{ displayName: "Kölsch", profileUrl: null }] }),
       buildAdminReviewEmail({ items: [{ eventTitle: "Night", displayName: "Kölsch", reason: null }], approvalHours: 72 }),

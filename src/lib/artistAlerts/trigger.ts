@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { artistAlertsMode } from "./config";
 import { notifyAdminOfFollowedReview } from "./notify";
+import { describeError } from "@/lib/safeErrors";
 
 /**
  * Starts the Artist Alerts clock as soon as an event's public state or
@@ -26,7 +27,7 @@ export function reconcileArtistsSoon(): void {
       // Admin notices only once subscriber data is in use (test/live), as in the scheduled run.
       await reconcileArtistAppearances(new Date(), mode === "test" || mode === "live" ? { onFollowedReview: notifyAdminOfFollowedReview } : {});
     } catch (err) {
-      console.error("artist alerts reconcile after write failed:", err instanceof Error ? err.message : err);
+      console.error("artist alerts reconcile after write failed:", describeError(err));
     }
   };
   try {

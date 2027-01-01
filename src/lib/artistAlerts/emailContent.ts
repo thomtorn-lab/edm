@@ -117,7 +117,10 @@ export function buildAlertEmail(input: { events: AlertEmailEvent[]; manageToken:
 const CONFIRM_LEAD = "Once confirmed, you'll receive an email whenever a new event featuring an artist you follow is listed on ElectronicCPH.";
 const CONFIRM_COVERS_LATER = "You can add more artists now and confirm all your selections using the same link.";
 
-export function buildConfirmEmail(input: { confirmToken: string; artistNames: string[] }): EmailContent {
+const CONFIRM_REQUESTS = "Your artist suggestions are shown on the confirmation page.";
+
+/** `artistNames` holds listed artists only. A suggested name is whatever a visitor typed, so it never goes into an email to an address that may not be theirs. */
+export function buildConfirmEmail(input: { confirmToken: string; artistNames: string[]; hasRequests: boolean }): EmailContent {
   const url = confirmUrl(input.confirmToken);
   const names = input.artistNames.join(", ");
   const text = [
@@ -125,8 +128,8 @@ export function buildConfirmEmail(input: { confirmToken: string; artistNames: st
     "",
     ARTIST_ALERTS_CONSENT_TERMS,
     "",
-    names ? `Your selected artists: ${names}` : "",
-    "",
+    ...(names ? [`Your selected artists: ${names}`, ""] : []),
+    ...(input.hasRequests ? [CONFIRM_REQUESTS, ""] : []),
     CONFIRM_COVERS_LATER,
     "",
     "Confirm your Artist Alerts:",
@@ -137,8 +140,7 @@ export function buildConfirmEmail(input: { confirmToken: string; artistNames: st
   const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
 <p>${escapeHtml(CONFIRM_LEAD)}</p>
 <p>${escapeHtml(ARTIST_ALERTS_CONSENT_TERMS)}</p>
-${names ? `<p>Your selected artists: ${escapeHtml(names)}</p>` : ""}
-<p>${escapeHtml(CONFIRM_COVERS_LATER)}</p>
+${names ? `<p>Your selected artists: ${escapeHtml(names)}</p>\n` : ""}${input.hasRequests ? `<p>${CONFIRM_REQUESTS}</p>\n` : ""}<p>${escapeHtml(CONFIRM_COVERS_LATER)}</p>
 <p><a href="${escapeHtml(url)}">Confirm your Artist Alerts</a></p>
 <p style="color:#666;font-size:12px;">If you didn't request this, ignore this email — nothing happens unless you confirm.</p>
 ${EMAIL_SIGNATURE_HTML}
@@ -171,11 +173,11 @@ ${unsubscribeHtml(input.manageToken)}
   return { subject: "Your ElectronicCPH Artist Alerts", html, text };
 }
 
-/** One result email per requester when an admin approves or rejects a requested artist. */
+/** One result email per requester when an admin approves or rejects a requested artist. Only an approved name is in it: a rejected one is unchecked text from a visitor. */
 export function buildRequestResultEmail(input: { artistName: string; approved: boolean; manageToken: string }): EmailContent {
   const url = manageUrl(input.manageToken);
   const name = input.artistName;
-  if (!input.approved) return buildRequestRejectedEmail(name, input.manageToken);
+  if (!input.approved) return buildRequestRejectedEmail(input.manageToken);
   const subject = `You're now following ${name}`;
   const body = [`Your artist request has been approved. You're now following ${name} on Electronic CPH.`, "", `We'll email you when new events featuring ${name} are added.`];
   const text = [...body, "", `Manage your artist alerts: ${url}`, "", unsubscribeText(input.manageToken)].join("\n");
@@ -188,14 +190,14 @@ ${unsubscribeHtml(input.manageToken)}
   return { subject, html, text };
 }
 
-/** Rejected artist request: the agreed wording (2026-11-11), manage link mid-body. */
-function buildRequestRejectedEmail(name: string, manageToken: string): EmailContent {
+/** Rejected artist request: the agreed wording (2026-11-11) without the requested name, manage link mid-body. */
+function buildRequestRejectedEmail(manageToken: string): EmailContent {
   const url = manageUrl(manageToken);
   const intro = [
     "Hi,",
-    `Thanks for suggesting ${name}!`,
+    "Thanks for suggesting an artist!",
     "Unfortunately, we couldn\u2019t add this artist to ElectronicCPH at this time. This may be because we couldn\u2019t verify the artist\u2019s identity or confirm that the profile matches our focus on Copenhagen\u2019s electronic music scene.",
-    `You won\u2019t receive event alerts for ${name}, but you can still follow other artists on ElectronicCPH.`,
+    "You won\u2019t receive event alerts for this artist, but you can still follow other artists on ElectronicCPH.",
   ];
   const contact = `If you think we\u2019ve missed something or have a question, feel free to contact us at ${CONTACT_EMAIL}.`;
   const text = [...intro, `Manage your artist alerts: ${url}`, contact, "Best regards,\nElectronicCPH", unsubscribeText(manageToken)].join("\n\n");
@@ -207,7 +209,7 @@ ${intro.map((l) => `<p>${escapeHtml(l)}</p>`).join("\n")}
 ${EMAIL_SIGNATURE_HTML}
 ${unsubscribeHtml(manageToken)}
 </body></html>`;
-  return { subject: `We couldn't add ${name}`, html, text };
+  return { subject: "We couldn't add the artist you suggested", html, text };
 }
 
 /** To the site's own inbox when a request first gets a confirmed requester. */

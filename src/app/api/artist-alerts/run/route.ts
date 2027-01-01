@@ -3,6 +3,7 @@ import { runArtistAlerts } from "@/db/artistAlerts";
 import { artistAlertsMode } from "@/lib/artistAlerts/config";
 import { sendListEmail } from "@/lib/email";
 import { rejectUnauthorizedScheduledRequest } from "@/lib/scheduledRequestAuth";
+import { withSafeErrors } from "@/lib/safeErrors";
 
 /**
  * Scheduled Artist Alerts run: reconcile lineups, plan deliveries, send,
@@ -26,6 +27,6 @@ export async function POST(request: NextRequest) {
 async function handle(request: NextRequest) {
   const rejected = rejectUnauthorizedScheduledRequest(request);
   if (rejected) return rejected;
-  const summary = await runArtistAlerts(artistAlertsMode(), sendListEmail);
+  const summary = await withSafeErrors(() => runArtistAlerts(artistAlertsMode(), sendListEmail));
   return NextResponse.json(summary);
 }

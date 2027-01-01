@@ -16,6 +16,7 @@ import { parseIdList, parseRequests } from "@/lib/artistAlerts/requestParsing";
 import { sendEmail } from "@/lib/email";
 import { getClientIp, isRateLimited } from "@/lib/rateLimit";
 import { isValidEmail } from "@/lib/validation";
+import { describeError } from "@/lib/safeErrors";
 
 
 /**
@@ -59,7 +60,7 @@ export async function POST(request: NextRequest) {
   try {
     result = resend ? await requestEmailAgain(email) : await requestArtistAlerts({ email, artistIds, requests });
   } catch (err) {
-    console.error("artist alerts subscribe failed:", err instanceof Error ? err.message : err);
+    console.error("artist alerts subscribe failed:", describeError(err));
     return NextResponse.json({ error: resend ? RESEND_FAILED_MESSAGE : "Something went wrong, and your artists may not be saved. Please try again later." }, { status: 502 });
   }
   if (result.outcome === "covered") return NextResponse.json({ ok: true, emailSent: false });
@@ -75,11 +76,11 @@ export async function POST(request: NextRequest) {
   const content =
     result.outcome === "manage"
       ? buildManageLinkEmail({ manageToken: result.manageToken, hasSuggestions: result.hasSuggestions })
-      : buildConfirmEmail({ confirmToken: result.confirmToken, artistNames: result.artistNames });
+      : buildConfirmEmail({ confirmToken: result.confirmToken, artistNames: result.artistNames, hasRequests: result.hasRequests });
   try {
     await sendEmail({ to: email, subject: content.subject, text: content.text, html: content.html, replyTo: ARTIST_ALERTS_REPLY_TO });
   } catch (err) {
-    console.error("artist alerts subscribe: sending failed:", err instanceof Error ? err.message : err);
+    console.error("artist alerts subscribe: sending failed:", describeError(err));
     await undoEmailCount(result.emailCount).catch(() => {});
     return NextResponse.json({ error: resend ? RESEND_FAILED_MESSAGE : SEND_FAILED_MESSAGE }, { status: 502 });
   }

@@ -26,17 +26,16 @@ export interface ArtistRequestInput {
   profileUrl?: string | null;
 }
 
-/** The email counters as they were before a send, so a failed send can be taken back. */
+/** One counted email, so a failed send can be taken back. `countedAt` is unique per address. */
 export interface EmailCount {
   subscriberId: string;
   countedAt: Date;
-  previousSent: number;
   previousAt: Date | null;
 }
 
 type EmailToSend =
-  /** New or still unconfirmed address: the double opt-in confirmation. `artistNames` is every artist it will activate, also from earlier signups. */
-  | { outcome: "confirm"; confirmToken: string; artistNames: string[]; emailCount: EmailCount }
+  /** New or still unconfirmed address: the double opt-in confirmation. `artistNames` is every listed artist it will activate, also from earlier signups; requested ones are only mentioned (`hasRequests`), since their names are whatever a visitor typed. */
+  | { outcome: "confirm"; confirmToken: string; artistNames: string[]; hasRequests: boolean; emailCount: EmailCount }
   /** Already confirmed: the manage link, where the stored suggestions can be added. */
   | { outcome: "manage"; manageToken: string; hasSuggestions: boolean; emailCount: EmailCount };
 
@@ -208,43 +207,99 @@ export async function requestArtistAlerts(
     await db.insert(alertSubscribers).values({ id, email, status: "pending", manageTokenHash: hashToken(manageTokenFor(id)), createdAt: now }).onConflictDoNothing();
     [sub] = await db.select().from(alertSubscribers).where(eq(alertSubscribers.email, email)).limit(1);
   }
-  const covered = coveredByRecentEmail(sub, now) || signupEmailsToday(sub, now) >= LIMITS.maxConfirmEmailsPerAddressPerDay;
-  if (!covered && (await hourlyCapReached(now))) return { outcome: "busy" };
-  await addFollows(sub.id, input.artistIds, input.requests, null, now);
-  return covered ? { outcome: "covered" } : prepareEmail(sub, now);
+  const claim = await claimSignupEmail(sub.id, now, (s) => (coveredByRecentEmail(s, now) || signupEmailsToday(s, now) >= LIMITS.maxConfirmEmailsPerAddressPerDay ? "covered" : null));
+  if (claim === "busy") return { outcome: "busy" };
+  if (claim === "covered") {
+    await addFollows(sub.id, input.artistIds, input.requests, null, now);
+    return { outcome: "covered" };
+  }
+  return prepareEmail(claim, () => addFollows(sub.id, input.artistIds, input.requests, null, now));
 }
 
 /** "Send the email again" on the public form: only while an email from the form is less than 24 hours old, which says nothing about whether the address is signed up. */
 export async function requestEmailAgain(emailInput: string, now: Date = new Date()): Promise<ResendResult> {
   const [sub] = await db.select().from(alertSubscribers).where(eq(alertSubscribers.email, normalizeEmail(emailInput))).limit(1);
-  if (!sub || !coveredByRecentEmail(sub, now)) return { outcome: "nothing" };
-  if (signupEmailsToday(sub, now) >= LIMITS.maxConfirmEmailsPerAddressPerDay) return { outcome: "limited" };
-  if (await hourlyCapReached(now)) return { outcome: "busy" };
-  return prepareEmail(sub, now);
+  if (!sub) return { outcome: "nothing" };
+  const claim = await claimSignupEmail(sub.id, now, (s) => (!coveredByRecentEmail(s, now) ? "nothing" : signupEmailsToday(s, now) >= LIMITS.maxConfirmEmailsPerAddressPerDay ? "limited" : null));
+  return typeof claim === "string" ? { outcome: claim } : prepareEmail(claim);
 }
 
 type SubscriberRow = typeof alertSubscribers.$inferSelect;
 
-/** Counts and describes the email for this address: the confirmation, or the manage link once confirmed. */
-async function prepareEmail(sub: SubscriberRow, now: Date): Promise<EmailToSend> {
-  const waiting = await inactiveArtists(sub.id);
-  const confirmToken = sub.status === "confirmed" ? null : confirmTokenFor(sub.id);
-  await db
-    .update(alertSubscribers)
-    .set({ confirmEmailsSent: signupEmailsToday(sub, now) + 1, lastConfirmEmailAt: now, ...(confirmToken && { confirmTokenHash: hashToken(confirmToken) }) })
-    .where(eq(alertSubscribers.id, sub.id));
-  const emailCount = { subscriberId: sub.id, countedAt: now, previousSent: sub.confirmEmailsSent, previousAt: sub.lastConfirmEmailAt };
-  return confirmToken
-    ? { outcome: "confirm", confirmToken, artistNames: waiting.map((a) => a.displayName), emailCount }
-    : { outcome: "manage", manageToken: manageTokenFor(sub.id), hasSuggestions: waiting.length > 0, emailCount };
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+// Arbitrary constant, unique among this app's advisory locks (see MIGRATION_LOCK_KEY in deployMigrations.ts).
+const EMAIL_LIMIT_LOCK_KEY = 727_011_022;
+
+/**
+ * Every check of an email limit, and the counting that follows from it, runs
+ * here one request at a time, so simultaneous requests can't all pass on the
+ * same count. One lock for all addresses, because the hourly cap is shared.
+ * Held for a few short queries, never while an email is sent.
+ */
+function withEmailLimitLock<T>(check: (tx: Tx) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${EMAIL_LIMIT_LOCK_KEY})`);
+    return check(tx);
+  });
 }
 
-/** The email could not be sent: don't count it, so the next try sends one instead of pointing to an email that never came. */
+interface SignupEmailClaim {
+  sub: SubscriberRow;
+  emailCount: EmailCount;
+}
+
+/** Counts one email for the address, unless `refuse` (the form's own rules, on the current counters) or the hourly cap says no. */
+async function claimSignupEmail<R extends string>(subscriberId: string, now: Date, refuse: (sub: SubscriberRow) => R | null): Promise<SignupEmailClaim | R | "busy"> {
+  return withEmailLimitLock(async (tx) => {
+    const [sub] = await tx.select().from(alertSubscribers).where(eq(alertSubscribers.id, subscriberId)).limit(1).for("update");
+    if (!sub) throw new Error("The signup was deleted while an email was being prepared");
+    const refused = refuse(sub);
+    if (refused) return refused;
+    if (await hourlyCapReached(now, tx)) return "busy" as const;
+    const previousAt = sub.lastConfirmEmailAt;
+    const countedAt = previousAt && previousAt >= now ? new Date(previousAt.getTime() + 1) : now;
+    await tx
+      .update(alertSubscribers)
+      .set({ confirmEmailsSent: signupEmailsToday(sub, now) + 1, lastConfirmEmailAt: countedAt, ...(sub.status !== "confirmed" && { confirmTokenHash: hashToken(confirmTokenFor(sub.id)) }) })
+      .where(eq(alertSubscribers.id, sub.id));
+    return { sub, emailCount: { subscriberId: sub.id, countedAt, previousAt } };
+  });
+}
+
+/** Describes the counted email: the confirmation, or the manage link once confirmed. If storing the picks fails, nothing is sent, so it isn't counted either. */
+async function prepareEmail({ sub, emailCount }: SignupEmailClaim, storePicks?: () => Promise<unknown>): Promise<EmailToSend> {
+  try {
+    await storePicks?.();
+    const waiting = await inactiveArtists(sub.id);
+    if (sub.status === "confirmed") return { outcome: "manage", manageToken: manageTokenFor(sub.id), hasSuggestions: waiting.length > 0, emailCount };
+    return {
+      outcome: "confirm",
+      confirmToken: confirmTokenFor(sub.id),
+      artistNames: waiting.filter((a) => !a.requested).map((a) => a.displayName),
+      hasRequests: waiting.some((a) => a.requested),
+      emailCount,
+    };
+  } catch (err) {
+    await undoEmailCount(emailCount).catch(() => {});
+    throw err;
+  }
+}
+
+/**
+ * The email could not be sent: don't count it, so the next try sends one
+ * instead of pointing to an email that never came. Takes back only this
+ * email: others counted in the meantime stay counted.
+ */
 export async function undoEmailCount(c: EmailCount): Promise<void> {
+  const { confirmEmailsSent: sent, lastConfirmEmailAt: last } = alertSubscribers;
   await db
     .update(alertSubscribers)
-    .set({ confirmEmailsSent: c.previousSent, lastConfirmEmailAt: c.previousAt })
-    .where(and(eq(alertSubscribers.id, c.subscriberId), eq(alertSubscribers.lastConfirmEmailAt, c.countedAt)));
+    .set({
+      confirmEmailsSent: sql`GREATEST(${sent} - 1, 0)`,
+      lastConfirmEmailAt: sql`CASE WHEN ${sent} <= 1 THEN NULL WHEN ${last} = ${c.countedAt}::timestamptz THEN ${c.previousAt}::timestamptz ELSE ${last} END`,
+    })
+    .where(eq(alertSubscribers.id, c.subscriberId));
 }
 
 const DAY_MS = 86_400_000;
@@ -274,8 +329,8 @@ function signupEmailsToday(sub: SubscriberRow, now: Date): number {
  */
 const MANAGE_LINK_EMAIL = "manage_link";
 
-async function manageLinkEmailsSince(since: Date, subscriberId?: string): Promise<number> {
-  const [{ value }] = await db
+async function manageLinkEmailsSince(tx: Tx, since: Date, subscriberId?: string): Promise<number> {
+  const [{ value }] = await tx
     .select({ value: count() })
     .from(alertEmails)
     .where(and(eq(alertEmails.status, MANAGE_LINK_EMAIL), gt(alertEmails.createdAt, since), subscriberId ? eq(alertEmails.subscriberId, subscriberId) : undefined));
@@ -283,10 +338,10 @@ async function manageLinkEmailsSince(since: Date, subscriberId?: string): Promis
 }
 
 /** Global hourly cap for emails requested through the public forms. */
-async function hourlyCapReached(now: Date): Promise<boolean> {
+async function hourlyCapReached(now: Date, tx: Tx): Promise<boolean> {
   const since = new Date(now.getTime() - 3_600_000);
-  const [{ value }] = await db.select({ value: count() }).from(alertSubscribers).where(gt(alertSubscribers.lastConfirmEmailAt, since));
-  return value + (await manageLinkEmailsSince(since)) >= LIMITS.maxConfirmEmailsPerHourGlobal;
+  const [{ value }] = await tx.select({ value: count() }).from(alertSubscribers).where(gt(alertSubscribers.lastConfirmEmailAt, since));
+  return value + (await manageLinkEmailsSince(tx, since)) >= LIMITS.maxConfirmEmailsPerHourGlobal;
 }
 
 /**
@@ -298,11 +353,14 @@ async function hourlyCapReached(now: Date): Promise<boolean> {
 export async function requestManageLink(emailInput: string, now: Date = new Date()): Promise<{ manageToken: string; logId: string } | null> {
   const [sub] = await db.select().from(alertSubscribers).where(eq(alertSubscribers.email, normalizeEmail(emailInput))).limit(1);
   if (!sub || sub.status !== "confirmed") return null;
-  const today = await manageLinkEmailsSince(new Date(now.getTime() - DAY_MS), sub.id);
-  if (today >= LIMITS.maxConfirmEmailsPerAddressPerDay || (await hourlyCapReached(now))) return null;
   const id = `aem_${randomUUID()}`;
-  await db.insert(alertEmails).values({ id, subscriberId: sub.id, status: MANAGE_LINK_EMAIL, recipientEmail: "", subject: "", html: "", textBody: "", idempotencyKey: id, createdAt: now });
-  return { manageToken: manageTokenFor(sub.id), logId: id };
+  const counted = await withEmailLimitLock(async (tx) => {
+    const today = await manageLinkEmailsSince(tx, new Date(now.getTime() - DAY_MS), sub.id);
+    if (today >= LIMITS.maxConfirmEmailsPerAddressPerDay || (await hourlyCapReached(now, tx))) return false;
+    await tx.insert(alertEmails).values({ id, subscriberId: sub.id, status: MANAGE_LINK_EMAIL, recipientEmail: "", subject: "", html: "", textBody: "", idempotencyKey: id, createdAt: now });
+    return true;
+  });
+  return counted ? { manageToken: manageTokenFor(sub.id), logId: id } : null;
 }
 
 /** The management email was certainly not sent: take it out of the log, so it doesn't count. */

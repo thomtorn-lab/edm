@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getPendingConfirmation } from "@/db/artistAlerts";
 import { ARTIST_ALERTS_CONSENT_PURPOSE, ARTIST_ALERTS_CONSENT_TERMS } from "@/lib/artistAlerts/config";
 import { isWellFormedToken } from "@/lib/artistAlerts/tokens";
+import { withSafeErrors } from "@/lib/safeErrors";
 
 export const metadata: Metadata = { title: "Confirm artist alerts", robots: { index: false } };
 export const revalidate = 0;
@@ -21,7 +22,7 @@ export default async function ConfirmArtistAlertsPage({ searchParams }: { search
       </div>
     );
   }
-  const waiting = isWellFormedToken(token) ? await getPendingConfirmation(token) : null;
+  const waiting = isWellFormedToken(token) ? await withSafeErrors(() => getPendingConfirmation(token)) : null;
   return (
     <div className="mx-auto max-w-md px-4 py-12 text-center sm:px-6">
       <h1 className="font-display text-2xl font-extrabold uppercase tracking-tight text-text-primary">Confirm your Artist Alerts</h1>

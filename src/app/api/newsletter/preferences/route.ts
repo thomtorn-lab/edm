@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sanitizeGenreSelection, updateSubscriberGenres } from "@/db/newsletter";
+import { withSafeErrors } from "@/lib/safeErrors";
 
 export async function POST(request: NextRequest) {
   let body: unknown;
@@ -18,7 +19,7 @@ export async function POST(request: NextRequest) {
   }
 
   const sanitized = sanitizeGenreSelection(genres);
-  const updated = await updateSubscriberGenres(token, sanitized);
+  const updated = await withSafeErrors(() => updateSubscriberGenres(token, sanitized));
   if (!updated) {
     return NextResponse.json({ error: "This link is no longer valid." }, { status: 404 });
   }

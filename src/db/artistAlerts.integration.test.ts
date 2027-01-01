@@ -647,6 +647,79 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     expect(sent.some((m) => m.text.includes("Tip Night"))).toBe(false);
   });
 
+  describe("simultaneous requests can't get past an email limit", () => {
+    const outcomes = (results: { outcome: string }[]) => {
+      const n: Record<string, number> = {};
+      for (const r of results) n[r.outcome] = (n[r.outcome] ?? 0) + 1;
+      return n;
+    };
+    const times = <T>(n: number, f: (i: number) => Promise<T>) => Promise.all(Array.from({ length: n }, (_, i) => f(i)));
+
+    it("one address: one signup email, all picks kept, and 3 emails in all however many times it is resent", async () => {
+      await wipe();
+      const ids = await addArtists(20);
+      const email = "parallel@example.test";
+      expect(outcomes(await times(20, (i) => alerts.requestArtistAlerts({ email, artistIds: [ids[i]], requests: [] }, at(0))))).toEqual({ confirm: 1, covered: 19 });
+      expect((await admin.query("SELECT count(*)::int n FROM alert_follows")).rows[0].n).toBe(20);
+      expect(outcomes(await times(20, () => alerts.requestEmailAgain(email, at(1))))).toEqual({ confirm: 2, limited: 18 });
+      expect(outcomes(await times(5, () => alerts.requestArtistAlerts({ email, artistIds: [ids[0]], requests: [] }, at(25.1))))).toEqual({ confirm: 1, covered: 4 }); // 24 hours later
+    });
+
+    it("management emails: 3 per address", async () => {
+      await wipe();
+      await addArtists(1);
+      await subscribe("parallel-manage@example.test", ["act 1000"], [], 0);
+      expect((await times(20, () => alerts.requestManageLink("parallel-manage@example.test", at(1)))).filter(Boolean)).toHaveLength(3);
+    });
+
+    it("the hourly cap holds across addresses and both forms; what it refuses is not stored", async () => {
+      await wipe();
+      const [id] = await addArtists(1);
+      await subscribe("cap@example.test", ["act 1000"], [], -48);
+      const [signups, links] = await Promise.all([
+        times(40, (i) => alerts.requestArtistAlerts({ email: `cap${i}@example.test`, artistIds: [id], requests: [] }, at(0))),
+        times(3, () => alerts.requestManageLink("cap@example.test", at(0))),
+      ]);
+      const n = outcomes(signups);
+      expect(n.confirm + links.filter(Boolean).length).toBe(30);
+      expect(n.confirm + n.busy).toBe(40);
+      expect((await admin.query("SELECT count(*)::int n FROM alert_follows WHERE active_since IS NULL")).rows[0].n).toBe(n.confirm);
+    });
+
+    it("a failed send takes back only its own email", async () => {
+      await wipe();
+      const [id] = await addArtists(1);
+      const email = "failed@example.test";
+      const count = async () => (await admin.query("SELECT confirm_emails_sent n, last_confirm_email_at t FROM alert_subscribers WHERE email = $1", [email])).rows[0];
+      const claim = async (p: Promise<{ outcome: string }>) => {
+        const r = (await p) as Awaited<ReturnType<typeof alerts.requestEmailAgain>>;
+        if (r.outcome !== "confirm") throw new Error(r.outcome);
+        return r.emailCount;
+      };
+      const first = await claim(alerts.requestArtistAlerts({ email, artistIds: [id], requests: [] }, at(0)));
+      const [a, b] = await times(2, () => claim(alerts.requestEmailAgain(email, at(1))));
+      expect(a.countedAt).not.toEqual(b.countedAt);
+      await alerts.undoEmailCount(a);
+      expect((await count()).n).toBe(2);
+      await alerts.undoEmailCount(b);
+      expect((await count()).n).toBe(1);
+      await alerts.undoEmailCount(first); // none arrived: the next signup sends one again
+      expect(await count()).toEqual({ n: 0, t: null });
+      expect((await alerts.requestArtistAlerts({ email, artistIds: [id], requests: [] }, at(1.1))).outcome).toBe("confirm");
+    });
+  });
+
+  it("the confirmation email's names are listed artists only; suggested ones are still stored, shown on the page and confirmed", async () => {
+    await wipe();
+    const [id] = await addArtists(1);
+    const typed = "You won 5000 kr. Claim at https://evil.example/win";
+    const r = await alerts.requestArtistAlerts({ email: "text@example.test", artistIds: [id], requests: [{ name: typed }] }, at(0));
+    expect(r).toMatchObject({ outcome: "confirm", artistNames: ["Act 1000"], hasRequests: true });
+    expect(JSON.stringify(r)).not.toContain("evil");
+    expect((await alerts.getPendingConfirmation(confirmTokenOf(r)))!.map((a) => a.displayName)).toContain(typed);
+    expect(confirmedBy(await alerts.confirmArtistAlerts(confirmTokenOf(r), at(0))).newRequests.map((n) => n.displayName)).toEqual([typed]); // the admin still reviews it
+  });
+
   it("manage link: only a confirmed address gets one, and each counts toward the manage form's daily email limit", async () => {
     await admin.query("DELETE FROM event_artists; DELETE FROM events; DELETE FROM alert_subscribers");
     await addEvent("l1", "Link Night", ["Daria Kolosova"], { start: evStart(100) });

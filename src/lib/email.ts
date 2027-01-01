@@ -1,5 +1,6 @@
 import { Resend } from "resend";
 import { CONTACT_EMAIL } from "./emailSignature";
+import { describeError } from "./safeErrors";
 
 /**
  * Server-only. Never import this from a Client Component — RESEND_API_KEY
@@ -128,12 +129,12 @@ export async function sendNewsletterEmail(input: SendNewsletterEmailInput): Prom
       { idempotencyKey: input.idempotencyKey },
     );
     if (error || !data) {
-      console.error("newsletter send: Resend reported an error", error?.message);
+      console.error("newsletter send: Resend reported an error", describeError(error?.message));
       return { status: "ambiguous" };
     }
     return { status: "sent", resendEmailId: data.id };
   } catch (err) {
-    console.error("newsletter send: request failed (treated as ambiguous, safe to retry)", err instanceof Error ? err.message : err);
+    console.error("newsletter send: request failed (treated as ambiguous, safe to retry)", describeError(err));
     return { status: "ambiguous" };
   }
 }
@@ -179,12 +180,12 @@ export async function sendListEmail(input: SendListEmailInput): Promise<SendNews
       { idempotencyKey: input.idempotencyKey },
     );
     if (error || !data) {
-      console.error("artist alert send: Resend reported an error", error?.message);
+      console.error("artist alert send: Resend reported an error", describeError(error?.message));
       return { status: "ambiguous" };
     }
     return { status: "sent", resendEmailId: data.id };
   } catch (err) {
-    console.error("artist alert send: request failed (kept pending, safe to retry)", err instanceof Error ? err.message : err);
+    console.error("artist alert send: request failed (kept pending, safe to retry)", describeError(err));
     return { status: "ambiguous" };
   }
 }
