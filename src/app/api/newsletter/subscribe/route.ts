@@ -8,6 +8,7 @@ import { isNewsletterEnabled } from "@/lib/newsletter/featureFlag";
 import { buildNewsletterConfirmEmail } from "@/lib/newsletter/emailContent";
 import { triggerRetentionSweep } from "@/lib/newsletter/retentionSweep";
 import { getActiveTestAllowlist, isEmailAllowlistedForTest } from "@/lib/newsletter/testAllowlist";
+import { describeError } from "@/lib/safeErrors";
 
 /**
  * Always returns the same generic success response regardless of whether
@@ -74,7 +75,7 @@ export async function POST(request: NextRequest) {
       await sendEmail({ to: trimmedEmail, subject: content.subject, text: content.text, html: content.html, replyTo: CONTACT_EMAIL });
     }
   } catch (err) {
-    console.error("newsletter subscribe: failed", err instanceof Error ? err.message : err);
+    console.error("newsletter subscribe: failed", describeError(err));
     return NextResponse.json({ error: "Something went wrong. Please try again later." }, { status: 502 });
   }
 

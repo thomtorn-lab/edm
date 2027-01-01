@@ -6,6 +6,7 @@ import { buildUnsubscribeUrl } from "@/lib/newsletter/emailContent";
 import { isNewsletterEnabled } from "@/lib/newsletter/featureFlag";
 import { getActiveTestAllowlist } from "@/lib/newsletter/testAllowlist";
 import { sendNewsletterEmail } from "@/lib/email";
+import { withSafeErrors } from "@/lib/safeErrors";
 import {
   claimPendingSends,
   getConfirmedSubscribers,
@@ -76,6 +77,10 @@ const MAX_BATCHES = 400;
  * makes `testAllowlist` null here, ignoring the env var entirely.
  */
 export async function POST(request: NextRequest) {
+  return withSafeErrors(() => send(request));
+}
+
+async function send(request: NextRequest) {
   const token = process.env.SYNC_TRIGGER_TOKEN;
   if (!token) {
     return NextResponse.json({ error: "SYNC_TRIGGER_TOKEN is not configured." }, { status: 500 });

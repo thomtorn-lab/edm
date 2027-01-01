@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { unsubscribeByManageToken } from "@/db/newsletter";
 import { triggerRetentionSweep } from "@/lib/newsletter/retentionSweep";
+import { withSafeErrors } from "@/lib/safeErrors";
 
 /**
  * Two distinct callers hit this exact route, both satisfied by the same
@@ -24,7 +25,7 @@ export async function POST(request: NextRequest) {
 
   const token = request.nextUrl.searchParams.get("token");
   if (token) {
-    await unsubscribeByManageToken(token);
+    await withSafeErrors(() => unsubscribeByManageToken(token));
   }
   return NextResponse.json({ ok: true });
 }

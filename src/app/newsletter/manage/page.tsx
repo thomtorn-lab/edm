@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getSubscriberByManageToken } from "@/db/newsletter";
 import NewsletterPreferencesForm from "@/components/NewsletterPreferencesForm";
+import { withSafeErrors } from "@/lib/safeErrors";
 
 export const metadata: Metadata = {
   title: "Newsletter preferences",
@@ -16,7 +17,7 @@ export default async function NewsletterManagePage({
   searchParams: Promise<{ token?: string; justConfirmed?: string }>;
 }) {
   const { token, justConfirmed } = await searchParams;
-  const subscriber = token ? await getSubscriberByManageToken(token) : null;
+  const subscriber = token ? await withSafeErrors(() => getSubscriberByManageToken(token)) : null;
 
   if (!subscriber) {
     return (

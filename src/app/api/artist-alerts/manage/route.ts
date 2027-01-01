@@ -4,6 +4,7 @@ import { artistAlertsMode, subscriptionsEnabled } from "@/lib/artistAlerts/confi
 import { parseIdList, parseRequests } from "@/lib/artistAlerts/requestParsing";
 import { notifyAdminOfRequests } from "@/lib/artistAlerts/notify";
 import { isWellFormedToken } from "@/lib/artistAlerts/tokens";
+import { withSafeErrors } from "@/lib/safeErrors";
 
 /** Add or remove followed artists from the manage page (the token in every email). */
 export async function POST(request: NextRequest) {
@@ -15,11 +16,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
   if (!isWellFormedToken(body?.token)) return NextResponse.json({ error: "Invalid link." }, { status: 400 });
-  const result = await updateFollowsByManageToken(body.token as string, {
-    add: parseIdList(body.add),
-    remove: parseIdList(body.remove),
-    requests: parseRequests(body.requests),
-  });
+  const result = await withSafeErrors(() =>
+    updateFollowsByManageToken(body.token as string, {
+      add: parseIdList(body.add),
+      remove: parseIdList(body.remove),
+      requests: parseRequests(body.requests),
+    }),
+  );
   if (!result) return NextResponse.json({ error: "Invalid link." }, { status: 400 });
   await notifyAdminOfRequests(result.newRequests);
   return NextResponse.json({ ok: true });

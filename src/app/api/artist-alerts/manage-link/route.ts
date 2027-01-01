@@ -6,6 +6,7 @@ import { CLOSED_TEST_MESSAGE, MANAGE_LINK_SENT_MESSAGE } from "@/lib/artistAlert
 import { EmailNotSentError, sendEmail } from "@/lib/email";
 import { getClientIp, isRateLimited } from "@/lib/rateLimit";
 import { isValidEmail } from "@/lib/validation";
+import { describeError } from "@/lib/safeErrors";
 
 
 /**
@@ -46,7 +47,7 @@ export async function POST(request: NextRequest) {
     }
   } catch (err) {
     // Same answer as always: only a confirmed subscriber's email can fail, so an error here would reveal one.
-    console.error("artist alerts manage-link failed:", err instanceof Error ? err.message : err);
+    console.error("artist alerts manage-link failed:", describeError(err));
   }
   return NextResponse.json({ ok: true, message: MANAGE_LINK_SENT_MESSAGE });
 }

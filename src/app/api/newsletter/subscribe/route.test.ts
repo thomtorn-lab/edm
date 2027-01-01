@@ -145,6 +145,15 @@ describe("POST /api/newsletter/subscribe", () => {
     expect(res.status).toBe(429);
   });
 
+  it("logs a database error without the address", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { DrizzleQueryError } = await import("drizzle-orm/errors");
+    requestSubscriptionMock.mockRejectedValue(new DrizzleQueryError("select 1", ["secret.person@example.com"], new Error("timeout")));
+    expect((await POST(makeRequest({ email: "secret.person@example.com" }, "10.0.1.77"))).status).toBe(502);
+    expect(error.mock.calls).toEqual([["newsletter subscribe: failed", "Failed query: select 1 | cause: timeout"]]);
+    error.mockRestore();
+  });
+
   it("returns 502 if sending the confirmation email fails", async () => {
     requestSubscriptionMock.mockResolvedValue({ confirmToken: "tok" });
     sendEmailMock.mockRejectedValue(new Error("Resend down"));

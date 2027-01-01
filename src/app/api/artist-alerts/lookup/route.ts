@@ -4,6 +4,7 @@ import { artistAlertsMode, subscriptionsEnabled } from "@/lib/artistAlerts/confi
 import type { ArtistLookupMatch } from "@/lib/artistAlerts/lookup";
 import { artistIdentityKey } from "@/lib/artistIdentity/lineupIdentity";
 import { getClientIp, isRateLimited } from "@/lib/rateLimit";
+import { describeError } from "@/lib/safeErrors";
 
 /** Searches that end empty, per visitor per 10 minutes; only empty homepage searches call this. */
 const LOOKUP_LIMIT = 60;
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest) {
       rows.length === 1 ? { id: rows[0].id, displayName: rows[0].displayName, upcomingEvents: rows[0].upcomingEvents } : null;
     return NextResponse.json({ match }, { headers: NO_STORE });
   } catch (err) {
-    console.error("artist alerts lookup failed:", err instanceof Error ? err.message : err);
+    console.error("artist alerts lookup failed:", describeError(err));
     return NextResponse.json({ error: "Lookup failed." }, { status: 502, headers: NO_STORE });
   }
 }

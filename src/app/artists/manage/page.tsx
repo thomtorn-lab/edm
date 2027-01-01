@@ -8,6 +8,7 @@ import { decodeRequestPicks } from "@/lib/artistAlerts/emailContent";
 import { artistIdentityKey } from "@/lib/artistIdentity/lineupIdentity";
 import { parseRequests } from "@/lib/artistAlerts/requestParsing";
 import { isWellFormedToken } from "@/lib/artistAlerts/tokens";
+import { withSafeErrors } from "@/lib/safeErrors";
 
 export const metadata: Metadata = { title: "Manage your artist alerts", robots: { index: false } };
 export const revalidate = 0;
@@ -24,7 +25,7 @@ const H1 = "font-display text-3xl font-extrabold uppercase leading-none tracking
  */
 export default async function ManageArtistAlertsPage({ searchParams }: { searchParams: Promise<{ token?: string; confirmed?: string; add?: string; req?: string }> }) {
   const { token, confirmed, add, req } = await searchParams;
-  const view = isWellFormedToken(token) ? await getManageView(token) : null;
+  const view = isWellFormedToken(token) ? await withSafeErrors(() => getManageView(token)) : null;
   if (!token || !view) {
     if (!subscriptionsEnabled(artistAlertsMode())) {
       return (

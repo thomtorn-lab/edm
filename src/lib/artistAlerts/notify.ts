@@ -4,6 +4,7 @@ import { sendEmail } from "@/lib/email";
 import { ARTIST_ALERTS_REPLY_TO, alertTiming, emailAllowed, type ArtistAlertsMode } from "./config";
 import { buildAdminRequestEmail, buildAdminReviewEmail, buildRequestResultEmail } from "./emailContent";
 import { manageTokenFor } from "./tokens";
+import { describeError } from "@/lib/safeErrors";
 
 /**
  * Emails around artist requests (2026-11-06). Failures are logged and never
@@ -17,7 +18,7 @@ export async function notifyAdminOfRequests(notices: NewRequestNotice[]): Promis
   try {
     await sendEmail({ subject: content.subject, text: content.text });
   } catch (err) {
-    console.error("artist request admin notice failed:", err instanceof Error ? err.message : err);
+    console.error("artist request admin notice failed:", describeError(err));
   }
 }
 
@@ -31,7 +32,7 @@ export async function sendRequestResultEmails(result: ResolvedRequest, mode: Art
       await sendEmail({ to: r.email, subject: content.subject, text: content.text, html: content.html, replyTo: ARTIST_ALERTS_REPLY_TO });
       sent++;
     } catch (err) {
-      console.error("artist request result email failed:", err instanceof Error ? err.message : err);
+      console.error("artist request result email failed:", describeError(err));
     }
   }
   return sent;
@@ -44,6 +45,6 @@ export async function notifyAdminOfFollowedReview(items: FollowedReviewAppearanc
   try {
     await sendEmail({ subject: content.subject, text: content.text });
   } catch (err) {
-    console.error("artist review admin notice failed:", err instanceof Error ? err.message : err);
+    console.error("artist review admin notice failed:", describeError(err));
   }
 }

@@ -14,14 +14,14 @@ const sendEmail = vi.fn();
 vi.mock("@/db/artistAlerts", () => ({ requestArtistAlerts, requestEmailAgain, undoEmailCount, requestManageLink, forgetManageLinkEmail, runArtistAlerts, unsubscribeArtistAlerts, confirmArtistAlerts, updateFollowsByManageToken }));
 vi.mock("@/lib/email", () => ({ sendEmail, sendListEmail: vi.fn(), EmailNotSentError: class extends Error {} }));
 
-const EMAIL_COUNT = { subscriberId: "sub_1", countedAt: new Date(0), previousSent: 0, previousAt: null };
+const EMAIL_COUNT = { subscriberId: "sub_1", countedAt: new Date(0), previousAt: null };
 const ARTIST = "art_0123456789abcdef";
 const post = (url: string, body?: unknown, headers: Record<string, string> = {}) =>
   new NextRequest(url, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body), headers: { "content-type": "application/json", ...headers } });
 
 beforeEach(() => {
   vi.resetAllMocks();
-  requestArtistAlerts.mockResolvedValue({ outcome: "confirm", confirmToken: "t".repeat(43), artistNames: ["Kasper Bjørke"], emailCount: EMAIL_COUNT });
+  requestArtistAlerts.mockResolvedValue({ outcome: "confirm", confirmToken: "t".repeat(43), artistNames: ["Kasper Bjørke"], hasRequests: false, emailCount: EMAIL_COUNT });
   undoEmailCount.mockResolvedValue(undefined);
   sendEmail.mockResolvedValue(undefined);
 });
@@ -89,7 +89,7 @@ describe("POST /api/artist-alerts/subscribe", () => {
     const { POST } = await route();
     const { NOTHING_TO_RESEND_MESSAGE, RESEND_LIMIT_MESSAGE, RESEND_BUSY_MESSAGE } = await import("@/lib/artistAlerts/messages");
     const resend = () => POST(post("https://x.test/s", { email: "a@example.test", resend: true }, { "x-forwarded-for": "192.0.2.60" }));
-    requestEmailAgain.mockResolvedValue({ outcome: "confirm", confirmToken: "t".repeat(43), artistNames: ["Ayla"], emailCount: EMAIL_COUNT });
+    requestEmailAgain.mockResolvedValue({ outcome: "confirm", confirmToken: "t".repeat(43), artistNames: ["Ayla"], hasRequests: false, emailCount: EMAIL_COUNT });
     expect(await (await resend()).json()).toEqual({ ok: true, emailSent: true });
     expect(sendEmail).toHaveBeenCalledTimes(1);
     for (const [outcome, status, error] of [["limited", 429, RESEND_LIMIT_MESSAGE], ["busy", 503, RESEND_BUSY_MESSAGE], ["nothing", 409, NOTHING_TO_RESEND_MESSAGE]] as const) {
@@ -135,6 +135,24 @@ describe("POST /api/artist-alerts/subscribe", () => {
     expect(res.status).toBe(502);
     expect((await res.json()).error).toBe("Artists saved, but the email couldn't be sent. Please try again in a moment.");
     expect(undoEmailCount).toHaveBeenCalledWith(EMAIL_COUNT); // the next try sends one
+  });
+
+  it("a database or send error is logged without the address, and with what is needed to find the fault", async () => {
+    process.env.ARTIST_ALERTS_MODE = "live";
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { DrizzleQueryError } = await import("drizzle-orm/errors");
+    const { POST } = await route();
+    const ask = () => POST(post("https://x.test/s", { email: "secret.person@example.test", artistIds: [ARTIST] }, { "x-forwarded-for": "192.0.2.51" }));
+    const cause = Object.assign(new Error('relation "alert_subscribers" does not exist'), { code: "42P01" });
+    requestArtistAlerts.mockRejectedValueOnce(new DrizzleQueryError('select "id" from "alert_subscribers" where "email" = $1', ["secret.person@example.test"], cause));
+    expect((await ask()).status).toBe(502);
+    sendEmail.mockRejectedValueOnce(new Error("Resend rejected the message: secret.person@example.test is blocked"));
+    expect((await ask()).status).toBe(502);
+    expect(error.mock.calls).toEqual([
+      ["artist alerts subscribe failed:", 'Failed query: select "id" from "alert_subscribers" where "email" = $1 | cause: relation "alert_subscribers" does not exist code=42P01'],
+      ["artist alerts subscribe: sending failed:", "Resend rejected the message: [address] is blocked"],
+    ]);
+    error.mockRestore();
   });
 
   it("honeypot and invalid input", async () => {
