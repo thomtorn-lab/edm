@@ -6,8 +6,9 @@
 const DANISH_LETTERS = /[æøåÆØÅ]/;
 
 // Frequent Danish function words that are not English words.
+// "her" (Danish "here") is left out: it is an everyday English pronoun.
 const DANISH_WORDS = new Set(
-  "og er det til af på med som har vi du der ikke kan vil fra også eller når hvor mere hele dig jer jeres sig sin sit være bliver blev skal her så men nu deres vores kl".split(" "),
+  "og er det til af på med som har vi du der ikke kan vil fra også eller når hvor mere hele dig jer jeres sig sin sit være bliver blev skal så men nu deres vores kl".split(" "),
 );
 // Frequent English function words that are not Danish words.
 const ENGLISH_WORDS = new Set(

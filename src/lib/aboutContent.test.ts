@@ -30,6 +30,10 @@ describe("classifyAboutText (real fixture texts)", () => {
   });
 });
 
+// Real stored description (e-0cf33ca2): English, with "her" four times and a Danish letter in the artist's name.
+const ESCAPISM_OTTA =
+  "TECHNO WITHOUT BOUNDARIES.\n\n14th editions deep, Escapism returns to Den Anden Side for what could be our final chapter beneath the iconic Palads.\n\nOn Friday 5 February, we give one of contemporary rave culture’s most unpredictable selectors 3 hours to take us wherever she wants.\n\nFrom her Boiler Room in Manchester and multiple Teletech shows to headlining Distortion Ø 2026, to launching her own global party series HOTTIES, Portuguese DJ and producer ØTTA has carved out a sound entirely her own.\n\nFast-paced techno, Brazilian funk, hypnotic percussion and old-school psytrance. Her debut 2026 album, Pele De Mar, captures it all.\n\nHigh BPM. Higher serotonin.\n\nTwo floors. Nine hours. No phones. No time.\n\nFull lineup TBA.";
+
 describe("isDanishAboutText (QA 2026-11-15)", () => {
   it("Danish About text is hidden, including Danish grammar with no æ/ø/å (Hvaderpaa, Whipped #7)", () => {
     expect(isDanishAboutText(WITCHZ)).toBe(true);
@@ -43,6 +47,13 @@ describe("isDanishAboutText (QA 2026-11-15)", () => {
     expect(isDanishAboutText("The legendary Berlin DJ returns to Refshaleøen for a long night of techno with all of their friends.")).toBe(false);
     expect(isDanishAboutText("Shrek Rave returns to Poolen. Where underground rave meets live stage show, the swamp transforms into a full-scale party.")).toBe(false);
     expect(isDanishAboutText("Get ready for the Grand Opening of Cava Søndag x La Boucherie, a night dedicated to the music.")).toBe(false);
+  });
+  it("regression: the English pronoun \"her\" is not counted as Danish (e-0cf33ca2, ØTTA)", () => {
+    expect(isDanishAboutText(ESCAPISM_OTTA)).toBe(false);
+  });
+  it("Danish text that uses \"her\" (here) is still hidden, with and without æ/ø/å", () => {
+    expect(isDanishAboutText("Her på stedet spiller vi techno hele natten, og baren er åben.")).toBe(true);
+    expect(isDanishAboutText("Kom og dans med os her hele natten til elektronisk musik.")).toBe(true);
   });
   it("no text, nothing to hide", () => {
     expect(isDanishAboutText(null)).toBe(false);
