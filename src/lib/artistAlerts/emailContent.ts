@@ -135,14 +135,14 @@ export function buildConfirmEmail(input: { confirmToken: string; artistNames: st
     "Confirm your Artist Alerts:",
     url,
     "",
-    "If you didn't request this, ignore this email — nothing happens unless you confirm.",
+    "If you didn't request this, simply ignore this email. Your unconfirmed registration will be automatically deleted after 7 days.",
   ].join("\n");
   const html = `<!doctype html><html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;">
 <p>${escapeHtml(CONFIRM_LEAD)}</p>
 <p>${escapeHtml(ARTIST_ALERTS_CONSENT_TERMS)}</p>
 ${names ? `<p>Your selected artists: ${escapeHtml(names)}</p>\n` : ""}${input.hasRequests ? `<p>${CONFIRM_REQUESTS}</p>\n` : ""}<p>${escapeHtml(CONFIRM_COVERS_LATER)}</p>
 <p><a href="${escapeHtml(url)}">Confirm your Artist Alerts</a></p>
-<p style="color:#666;font-size:12px;">If you didn't request this, ignore this email — nothing happens unless you confirm.</p>
+<p style="color:#666;font-size:12px;">If you didn't request this, simply ignore this email. Your unconfirmed registration will be automatically deleted after 7 days.</p>
 ${EMAIL_SIGNATURE_HTML}
 </body></html>`;
   return { subject: "Confirm your ElectronicCPH Artist Alerts", html, text };
