@@ -26,8 +26,11 @@ const description =
  * whenever Artist Alerts takes signups (ARTIST_ALERTS_MODE test or live);
  * its retention periods are LIMITS in src/lib/artistAlerts/config.ts.
  *
+ * The assessments behind the Artist Alerts signup's legal basis and the
+ * Art. 14 exemption for artists are in docs/gdpr-assessments.md (2027-01-02).
+ *
  * Deliberately not stated, because it can't be verified from here:
- * retention of Vercel's and Resend's own logs, and whether Vercel's
+ * how long Vercel's and Resend's own logs are kept, and whether Vercel's
  * platform sets a cookie of its own — hence "Electronic CPH itself doesn't
  * set cookies", not "no cookies".
  */
@@ -68,7 +71,9 @@ export default function PrivacyPage() {
         <p>
           To deliver pages and protect the site against abuse, our hosting provider, Vercel, processes your IP
           address, information about your browser and the address of the page you request. The legal basis is
-          our legitimate interest in running a working and secure website (GDPR Art. 6(1)(f)).
+          our legitimate interest in running a working and secure website (GDPR Art. 6(1)(f)). We don&rsquo;t save
+          this information in our own database. Vercel keeps technical logs for a limited time, set by its
+          retention periods for our plan.
         </p>
       </div>
 
@@ -82,7 +87,8 @@ export default function PrivacyPage() {
           sent. According to Vercel, it sets no cookies and counts visitors using a hash of request data that
           is reset every day, so visitors can&rsquo;t be followed from one day to the next or across other
           websites. Before anything is sent, we remove any query string from the page address. We only see
-          aggregated numbers. The legal basis is your consent (GDPR Art. 6(1)(a)). We don&rsquo;t use
+          aggregated numbers. According to Vercel, the hash is discarded after 24 hours, and the numbers stay
+          available to us for at least 12 months. The legal basis is your consent (GDPR Art. 6(1)(a)). We don&rsquo;t use
           advertising, tracking pixels or any other analytics.
         </p>
         <p>You can change your choice at any time here. Declining after allowing stops sending immediately.</p>
@@ -139,8 +145,20 @@ export default function PrivacyPage() {
           The calendar is built from publicly available listings from venues, promoters and ticketing services,
           which include the names of performing artists and DJs. We may add a public YouTube video found via
           Google&rsquo;s YouTube Data API or chosen by us, genre information from Discogs, and SoundCloud
-          profile links that a venue has published in its own lineup. The legal basis is our legitimate
-          interest in providing an accurate and useful event guide (GDPR Art. 6(1)(f)). If you&rsquo;re an
+          profile links found via Discogs, published by a venue in its own lineup or added by us. The legal basis is our legitimate
+          interest in providing an accurate and useful event guide (GDPR Art. 6(1)(f)).
+          {artistAlerts &&
+            " If a visitor asks us to add an artist, we also store the name and any Spotify or SoundCloud link they give us."}
+        </p>
+        <p>
+          We keep event and artist information for as long as it is used in the event guide, which includes
+          events that have taken place. It isn&rsquo;t deleted automatically after a fixed period. Video titles
+          and channel names from YouTube are refreshed or deleted within 30 days.
+        </p>
+        <p>
+          We don&rsquo;t contact each artist about this. We don&rsquo;t collect contact details for artists,
+          and finding them for everyone listed would take a disproportionate effort (GDPR Art. 14(5)(b)), so we
+          give the information here instead. If you&rsquo;re an
           artist and want a video or link removed or corrected, or want to object, use{" "}
           <Link href="/contact" className={linkClass}>Contact</Link> and we&rsquo;ll act on it.
         </p>
@@ -189,8 +207,14 @@ export default function PrivacyPage() {
               this only to email you when a new event with one of your artists is listed.
             </p>
             <p>
-              The legal basis is your consent, given by confirming via the link we email you. You can change your
-              artists or unsubscribe at any time from the link in every Artist Alerts email.
+              Before you confirm your signup, we temporarily store your email address and artist selections to
+              verify your email address and complete your registration. The legal basis is our legitimate interest
+              in operating a secure signup process (GDPR Art. 6(1)(f)). Once you confirm, the legal basis for
+              sending Artist Alerts is your consent (GDPR Art. 6(1)(a)).
+            </p>
+            <p>
+              Once your registration is confirmed, you can manage your artists or unsubscribe using the links in
+              your Artist Alerts emails.
             </p>
             <p>
               Unsubscribing deletes your email address and your followed artists immediately, and we send you one
