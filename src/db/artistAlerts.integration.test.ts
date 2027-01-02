@@ -517,6 +517,31 @@ describe.runIf(CAN_RUN)("artist alerts against a real PostgreSQL", () => {
     expect(await alerts.confirmArtistAlerts(confirmTokenOf(again), at(6 + 7 * 24 + 2))).toBeNull();
   });
 
+  it("the scheduled run deletes an unconfirmed signup and its picks after 7 days, as the confirmation email says, and never a confirmed one", async () => {
+    const start = new Date("2027-01-04T12:00:00Z");
+    const after = (hours: number) => new Date(start.getTime() + hours * 3_600_000);
+    await admin.query("INSERT INTO artists (id, display_name, name_key, status) VALUES ('sweep-act','Sweep Act','sweep act','verified')");
+    const ids: Record<string, string> = {};
+    for (const name of ["pending", "confirmed"]) {
+      const r = await alerts.requestArtistAlerts({ email: `sweep-${name}@example.test`, artistIds: ["sweep-act"], requests: [] }, start);
+      if (r.outcome !== "confirm") throw new Error(`expected an email, got ${r.outcome}`);
+      if (name === "confirmed") await alerts.confirmArtistAlerts(r.confirmToken, after(1));
+      ids[name] = (await admin.query("SELECT id FROM alert_subscribers WHERE email=$1", [`sweep-${name}@example.test`])).rows[0].id;
+    }
+    const left = async () => [
+      (await admin.query("SELECT id FROM alert_subscribers WHERE id = ANY($1) ORDER BY id", [Object.values(ids)])).rows.map((r) => r.id),
+      (await admin.query("SELECT subscriber_id id FROM alert_follows WHERE subscriber_id = ANY($1) ORDER BY 1", [Object.values(ids)])).rows.map((r) => r.id),
+    ];
+    const both = Object.values(ids).sort();
+    const send = async () => ({ ok: true }) as never;
+    await alerts.runArtistAlerts("live", send, after(7 * 24 - 1));
+    expect(await left()).toEqual([both, both]);
+    await alerts.runArtistAlerts("live", send, after(7 * 24 + 1));
+    expect(await left()).toEqual([[ids.confirmed], [ids.confirmed]]);
+    await admin.query("DELETE FROM alert_subscribers WHERE id = $1", [ids.confirmed]);
+    await admin.query("DELETE FROM artists WHERE id = 'sweep-act'");
+  });
+
   const wipe = () => admin.query("DELETE FROM event_artists; DELETE FROM events; DELETE FROM alert_subscribers; DELETE FROM artists");
   const addArtists = async (n: number, prefix = "Act") => {
     const ids: string[] = [];

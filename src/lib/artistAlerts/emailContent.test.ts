@@ -74,6 +74,9 @@ describe("artist request and manage emails (2026-11-06)", () => {
     expect(e.subject).toBe("Confirm your ElectronicCPH Artist Alerts");
     expect(e.text).toContain("Confirm your Artist Alerts:\nhttp");
     expect(e.html).toContain(">Confirm your Artist Alerts</a>");
+    const ignore = "If you didn't request this, simply ignore this email. Your unconfirmed registration will be automatically deleted after 7 days.";
+    expect(e.text.endsWith(`\n\n${ignore}`)).toBe(true);
+    expect(e.html).toContain(`<p style="color:#666;font-size:12px;">${ignore}</p>`);
   });
 
   it("the confirmation email mentions suggested artists without naming them", async () => {
