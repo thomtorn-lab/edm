@@ -121,7 +121,8 @@ export async function visitsBy(config: VercelAnalyticsConfig, by: GroupDimension
   return { rows, others };
 }
 
-const SLUG_START = "abcdefghijklmnopqrstuvwxyz0123456789".split("");
+// A title with no usable letters first gives a slug like "-e-f8d6e73e".
+const SLUG_START = "abcdefghijklmnopqrstuvwxyz0123456789-".split("");
 
 /**
  * Views per event page, complete rather than only the most viewed ones: when
@@ -145,7 +146,7 @@ export async function eventPageVisits(config: VercelAnalyticsConfig, range: Date
       rows.push(...part.rows);
     }
   };
-  const middle = SLUG_START.length / 2;
+  const middle = Math.ceil(SLUG_START.length / 2);
   await split(SLUG_START.slice(0, middle));
   await split(SLUG_START.slice(middle));
 

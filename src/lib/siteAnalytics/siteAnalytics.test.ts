@@ -80,7 +80,7 @@ describe("Vercel client", () => {
   });
 
   it("reads every event page when one answer is cut off, so small events are not lost", async () => {
-    const pages = Array.from({ length: 260 }, (_, i) => ({ requestPath: `/events/${"abcdefghijklmnopqrstuvwxyz"[i % 26]}-event-${i}`, pageviews: 260 - i, visitors: 1 }));
+    const pages = Array.from({ length: 260 }, (_, i) => ({ requestPath: `/events/${"abcdefghijklmnopqrstuvwxyz-"[i % 27]}-event-${i}`, pageviews: 260 - i, visitors: 1 }));
     fetchMock.mockImplementation(async (url) => {
       const starts = [...new URL(url).searchParams.get("filter")!.matchAll(/startswith\(requestPath,'([^']+)'\)/g)].map((m) => m[1]);
       const hits = pages.filter((p) => starts.some((s) => p.requestPath.startsWith(s)));
