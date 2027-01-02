@@ -85,6 +85,7 @@ export default async function AdminPage() {
         <a href="#data-quality" className="hover:text-text-primary">Data quality</a>
         <a href="#source-health" className="hover:text-text-primary">Source health</a>
         <Link href="/admin/videos" className="hover:text-text-primary">Video review</Link>
+        <Link href="/admin/analytics" className="hover:text-text-primary">Analytics</Link>
         <Link href="/admin/security" className="hover:text-text-primary">Backup codes</Link>
         <AdminSignOut />
       </nav>
