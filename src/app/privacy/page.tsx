@@ -87,8 +87,10 @@ export default function PrivacyPage() {
           sent. According to Vercel, it sets no cookies and counts visitors using a hash of request data that
           is reset every day, so visitors can&rsquo;t be followed from one day to the next or across other
           websites. Before anything is sent, we remove any query string from the page address. We only see
-          aggregated numbers. According to Vercel, the hash is discarded after 24 hours, and the numbers stay
-          available to us for at least 12 months. The legal basis is your consent (GDPR Art. 6(1)(a)). We don&rsquo;t use
+          aggregated numbers. According to Vercel, the hash is discarded after 24 hours. We can see the
+          statistics reports for at least 12 months on our plan. That is how long the reports are available, not a
+          deletion deadline: we haven&rsquo;t been able to confirm when Vercel finally deletes the underlying
+          statistics. The legal basis is your consent (GDPR Art. 6(1)(a)). We don&rsquo;t use
           advertising, tracking pixels or any other analytics.
         </p>
         <p>You can change your choice at any time here. Declining after allowing stops sending immediately.</p>
@@ -135,7 +137,8 @@ export default function PrivacyPage() {
           suggestion. Your IP address is used briefly in server memory to
           block repeated automated submissions and isn&rsquo;t stored. The legal basis is our legitimate
           interest in answering enquiries and keeping the calendar accurate (GDPR Art. 6(1)(f)). We delete
-          messages from our inbox 6 months after our last exchange with you.
+          messages from our inbox 6 months after our last exchange with you. Resend keeps its own copy of the
+          emails it sends: according to Resend, for 30 days on its Free, Pro and Scale plans.
         </p>
       </div>
 
@@ -156,9 +159,10 @@ export default function PrivacyPage() {
           and channel names from YouTube are refreshed or deleted within 30 days.
         </p>
         <p>
-          We don&rsquo;t contact each artist about this. We don&rsquo;t collect contact details for artists,
-          and finding them for everyone listed would take a disproportionate effort (GDPR Art. 14(5)(b)), so we
-          give the information here instead. If you&rsquo;re an
+          If we are already in contact with an artist, we refer them to this page. We don&rsquo;t
+          systematically collect contact details for artists. Where we have none, finding them only to inform
+          each artist would in our assessment take a disproportionate effort (GDPR Art. 14(5)(b)), so we give the
+          information here instead. If you&rsquo;re an
           artist and want a video or link removed or corrected, or want to object, use{" "}
           <Link href="/contact" className={linkClass}>Contact</Link> and we&rsquo;ll act on it.
         </p>
@@ -224,7 +228,17 @@ export default function PrivacyPage() {
               delete it automatically.
             </p>
             <p>
-              Sending is handled by Resend as our email processor. We do not use open or click tracking in Artist
+              If artists are picked on the signup form with an address that is already confirmed, we store them
+              until the subscriber adds them using the link we email. Until then they aren&rsquo;t followed and
+              trigger no alerts, and if they aren&rsquo;t added, they are deleted after 7 days. The legal basis is
+              our legitimate interest in letting only the owner of the address change its alerts (GDPR Art.
+              6(1)(f)).
+            </p>
+            <p>
+              These deletions apply to our own database. Sending is handled by Resend as our email processor, and
+              Resend separately keeps the emails it has sent, including your email address and the content.
+              According to Resend, it keeps them for 30 days on its Free, Pro and Scale plans. Unsubscribing, or
+              not confirming, doesn&rsquo;t delete them sooner. We do not use open or click tracking in Artist
               Alerts emails.
             </p>
           </div>
@@ -237,8 +251,10 @@ export default function PrivacyPage() {
         <ul className="list-disc space-y-1 pl-5">
           <li>Vercel Inc. (USA) — hosting and visitor statistics, on Vercel&rsquo;s Pro plan</li>
           <li>
-            Supabase — the database for event information, hosted in the EU (Paris), under Supabase&rsquo;s data
-            processing addendum
+            Supabase — the database for event information
+            {artistAlerts &&
+              " and for Artist Alerts (email addresses, chosen artists, confirmations and records of emails sent)"}
+            , hosted in the EU (Paris), under Supabase&rsquo;s data processing addendum
           </li>
           <li>
             Resend Inc. (USA) — sending Contact and Suggest-an-event messages to our inbox

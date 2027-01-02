@@ -58,6 +58,10 @@ describe("Privacy page (GDPR review, 2026-10-30)", () => {
     );
     expect(text).toContain("Once your registration is confirmed, you can manage your artists or unsubscribe using the links in your Artist Alerts emails.");
     expect(text).not.toContain("every Artist Alerts email");
+    expect(text).toContain("Supabase \u2014 the database for event information and for Artist Alerts (email addresses, chosen artists, confirmations and records of emails sent), hosted in the EU (Paris)");
+    expect(text).toContain("These deletions apply to our own database.");
+    expect(text).toContain("Unsubscribing, or not confirming, doesn\u2019t delete them sooner.");
+    expect(text).toContain("with an address that is already confirmed");
     delete process.env.ARTIST_ALERTS_MODE;
   });
 
@@ -65,7 +69,7 @@ describe("Privacy page (GDPR review, 2026-10-30)", () => {
     render(<PrivacyPage />);
     const text = document.body.textContent!;
     expect(text).toContain("Vercel keeps technical logs for a limited time");
-    expect(text).toContain("available to us for at least 12 months");
+    expect(text).toContain("not a deletion deadline");
     expect(text).toContain("isn\u2019t deleted automatically after a fixed period");
     expect(text).toContain("GDPR Art. 14(5)(b)");
   });
