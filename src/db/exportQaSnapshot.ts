@@ -30,6 +30,7 @@ import { categoryFingerprints, type QaCategory } from "@/lib/qaStatus";
 import { SITE_URL } from "@/lib/siteUrl";
 import { assertReadOnlyTransaction } from "./readOnlyTransaction";
 import { assertReadOnlyRole, readReportConnectionString, type QueryClient, type ReportTable } from "./reportReadOnlyGuard";
+import { databaseConfig } from "./databaseConnection";
 
 export const QA_SNAPSHOT_SCHEMA_VERSION = 3;
 
@@ -364,7 +365,7 @@ function readOut(): string {
 
 async function main() {
   const out = readOut();
-  const client = new Client({ connectionString: readReportConnectionString(process.env), connectionTimeoutMillis: 20_000 });
+  const client = new Client({ ...databaseConfig(readReportConnectionString(process.env)), connectionTimeoutMillis: 20_000 });
   await client.connect();
   try {
     const { snapshot, role, warnings } = await runQaExport(client, new Date());

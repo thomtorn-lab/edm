@@ -1,5 +1,6 @@
 import { Client } from "pg";
 import { beginReadOnlyTransaction } from "./readOnlyTransaction";
+import { databaseConfig } from "./databaseConnection";
 
 /**
  * One-time, narrow Production correction (2026-12-20): eight artist records
@@ -151,7 +152,7 @@ async function main() {
   if (mode !== "plan" && mode !== "apply") throw new Error('--mode must be "plan" or "apply"');
   if (mode === "apply" && args.confirm !== CONFIRM) throw new Error(`--mode=apply requires --confirm=${CONFIRM}`);
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not set");
-  const client = new Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 20_000 });
+  const client = new Client({ ...databaseConfig(process.env.DATABASE_URL), connectionTimeoutMillis: 20_000 });
   await client.connect();
   try {
     await run(client, mode);

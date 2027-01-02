@@ -51,8 +51,9 @@ jobs:
         run: |
           cat > ./.audit-baseline.mjs <<'EOF'
           import pg from "pg";
+          import { databaseConfig } from "./src/db/databaseConnection.ts";
 
-          const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+          const client = new pg.Client(databaseConfig(process.env.DATABASE_URL));
 
           try {
             await client.connect();
@@ -126,5 +127,5 @@ jobs:
             console.log("Connection closed.");
           }
           EOF
-          node ./.audit-baseline.mjs
+          node --import tsx ./.audit-baseline.mjs
           rm -f ./.audit-baseline.mjs
