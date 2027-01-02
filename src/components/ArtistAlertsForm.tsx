@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
+import PrivacyPolicyLink from "./PrivacyPolicyLink";
 import ResendArtistAlertsEmail from "./ResendArtistAlertsEmail";
 import { isValidEmail } from "@/lib/validation";
 import { LIMITS } from "@/lib/artistAlerts/config";
@@ -461,7 +462,7 @@ export default function ArtistAlertsForm(
             )}
           </div>
           {editingEmail ? (
-            <p className="text-xs text-text-tertiary">Only Artist Alerts, no newsletter. Unsubscribe anytime.</p>
+            <p className="text-xs text-text-tertiary">Only Artist Alerts, no newsletter. Unsubscribe anytime. <PrivacyPolicyLink /></p>
           ) : (
             <p className="break-words text-xs text-text-tertiary">
               Email: {saved?.email} ·{" "}

@@ -86,6 +86,7 @@ jobs:
         run: |
           cat > ./.correct-relevance.mjs <<'EOF'
           import pg from "pg";
+          import { databaseConfig } from "./src/db/databaseConnection.ts";
 
           // Exact, case-sensitive canonical titles — the ONLY predicate the
           // write path is allowed to use. A short, explicit, human-reviewed
@@ -98,7 +99,7 @@ jobs:
           const SOURCE_ID = "src-pumpehuset";
 
           const execute = process.env.EXECUTE === "true";
-          const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+          const client = new pg.Client(databaseConfig(process.env.DATABASE_URL));
 
           try {
             await client.connect();
@@ -214,5 +215,5 @@ jobs:
             console.log("Connection closed.");
           }
           EOF
-          node ./.correct-relevance.mjs
+          node --import tsx ./.correct-relevance.mjs
           rm -f ./.correct-relevance.mjs

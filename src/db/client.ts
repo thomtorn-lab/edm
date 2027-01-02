@@ -1,6 +1,7 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "./schema";
+import { databaseConfig } from "./databaseConnection";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
@@ -20,7 +21,7 @@ const globalForDb = globalThis as unknown as { pgPool?: Pool };
 const pool =
   globalForDb.pgPool ??
   new Pool({
-    connectionString,
+    ...databaseConfig(connectionString),
     max: 10,
   });
 

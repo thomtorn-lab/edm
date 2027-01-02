@@ -17,6 +17,7 @@ import { Client } from "pg";
 import { readReportConnectionString } from "./reportReadOnlyGuard";
 import { checkReportConnection, runYoutubePreviewRiskReport, type EventEntry, type JournalEntry, type NameEntry, type RiskReport } from "./youtubePreviewRiskReport";
 import type { AcceptedReplay } from "@/lib/enrichment/youtubePreviewRuleReplay";
+import { databaseConfig } from "./databaseConnection";
 
 function readOptionalArg(name: string): string | null {
   const prefix = `--${name}=`;
@@ -177,7 +178,7 @@ export function printReport(report: RiskReport): void {
 
 async function main() {
   const connectionString = readReportConnectionString(process.env);
-  const client = new Client({ connectionString });
+  const client = new Client(databaseConfig(connectionString));
   await client.connect();
   try {
     if (process.argv.includes("--check-only")) {

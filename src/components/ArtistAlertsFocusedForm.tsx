@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useId, useState, type FormEvent } from "react";
 import { BUTTON, INPUT } from "./ArtistAlertsForm";
+import PrivacyPolicyLink from "./PrivacyPolicyLink";
 import ResendArtistAlertsEmail from "./ResendArtistAlertsEmail";
 import { isValidEmail } from "@/lib/validation";
 import { SAVED_EMAIL_SENT_MESSAGE, SAVED_NO_EMAIL_MESSAGE } from "@/lib/artistAlerts/messages";
@@ -149,7 +150,7 @@ export default function ArtistAlertsFocusedForm(props: Props) {
       </form>
       {props.kind === "follow" && (
         <div className="space-y-2">
-          <p className={FOOTNOTE}>Only Artist Alerts, no newsletter. Unsubscribe anytime.</p>
+          <p className={FOOTNOTE}>Only Artist Alerts, no newsletter. Unsubscribe anytime. <PrivacyPolicyLink /></p>
           <p className={FOOTNOTE}>
             Already getting Artist Alerts?{" "}
             <Link href="/artists/manage" className="underline hover:text-text-secondary">
@@ -157,6 +158,11 @@ export default function ArtistAlertsFocusedForm(props: Props) {
             </Link>
           </p>
         </div>
+      )}
+      {props.kind === "request" && (
+        <p className={FOOTNOTE}>
+          <PrivacyPolicyLink />
+        </p>
       )}
     </div>
   );

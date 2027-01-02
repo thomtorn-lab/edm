@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import PrivacyPolicyLink from "@/components/PrivacyPolicyLink";
 import { isValidEmail } from "@/lib/validation";
 
 type Status = "idle" | "submitting" | "success" | "error";
@@ -171,7 +172,8 @@ export default function ContactForm() {
       )}
 
       <p className="text-xs text-text-tertiary">
-        Used only to reply to you — not stored, not shared.
+        Used only to reply to you. Sent by email via Resend to our inbox at Simply.com, and
+        deleted from the inbox 6 months after our last exchange with you. <PrivacyPolicyLink />
       </p>
 
       <button
