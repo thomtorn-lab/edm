@@ -310,6 +310,16 @@ you already have (e.g. a personal address) — see `.env.example` for the three 
 server-side-only env vars (`RESEND_API_KEY`, `CONTACT_RECIPIENT_EMAIL`, `CONTACT_FROM_EMAIL`).
 None of them are ever sent to the browser.
 
+## Admin analytics
+
+`/admin/analytics` (behind the admin login, read-only) shows traffic from Vercel's Web Analytics API and
+Artist Alerts totals from our own database. It adds no tracking: the numbers cover only visitors who
+allowed statistics, and periods reaching back before 31 October 2026 (when everyone was counted) are not
+compared. Vercel resets its visitor identifier daily, so visitors are shown as daily visitors added up, not
+as unique people; returning visitors and session duration can't be measured. It is connected with
+`VERCEL_ANALYTICS_TOKEN`, `VERCEL_ANALYTICS_PROJECT_ID` and `VERCEL_ANALYTICS_TEAM_ID` (see `.env.example`);
+without them the traffic part says it is not connected. Answers are cached for an hour.
+
 ## Scheduling
 
 Vercel Cron (`vercel.json`, requires the Vercel Pro plan) is the only scheduler. It calls
