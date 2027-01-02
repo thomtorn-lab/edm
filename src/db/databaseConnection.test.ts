@@ -51,7 +51,7 @@ describe("Supabase's root certificate", () => {
     const cert = new X509Certificate(SUPABASE_ROOT_CA);
     expect(cert.ca).toBe(true);
     expect(cert.verify(cert.publicKey)).toBe(true);
-    expect(cert.subject).toContain("Supabase");
+    expect(cert.fingerprint256.replaceAll(":", "")).toBe("807025AD50D4ED219D2C9C7D299C004F824EB00CF7F65AFEF607D07B72E6CAFA");
     expect(new Date(cert.validTo).getTime()).toBeGreaterThan(Date.now() + 90 * 86_400_000);
   });
 });

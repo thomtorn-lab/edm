@@ -23,8 +23,11 @@ async function main() {
   // Bounded connect: an unreachable database must fail the build promptly, not stall it until Vercel's build timeout.
   const client = new Client({ ...databaseConfig(process.env.DATABASE_URL), connectionTimeoutMillis: 20_000 });
   await client.connect();
-  console.log(`[migrate-on-deploy] ${describeEncryption(client)}`);
   try {
+    const encryption = describeEncryption(client);
+    console.log(`[migrate-on-deploy] ${encryption}`);
+    // The site connects with the same settings, so a deployment without a verified connection is never promoted.
+    if (!encryption.endsWith("server certificate verified")) throw new Error(`refusing to deploy: ${encryption}`);
     if (decision.action === "verify") {
       console.log(`[migrate-on-deploy] ${decision.reason}`);
       const pending = await listPendingMigrations(client, migrations);
