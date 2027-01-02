@@ -49,6 +49,7 @@ jobs:
         run: |
           cat > ./.audit-completeness.mjs <<'EOF'
           import pg from "pg";
+          import { databaseConfig } from "./src/db/databaseConnection.ts";
 
           const SOURCE_IDS = [
             "src-alice",
@@ -60,7 +61,7 @@ jobs:
             "src-pumpehuset",
           ];
 
-          const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+          const client = new pg.Client(databaseConfig(process.env.DATABASE_URL));
 
           try {
             await client.connect();
@@ -133,5 +134,5 @@ jobs:
             console.log("Connection closed.");
           }
           EOF
-          node ./.audit-completeness.mjs
+          node --import tsx ./.audit-completeness.mjs
           rm -f ./.audit-completeness.mjs

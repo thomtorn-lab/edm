@@ -40,6 +40,7 @@ import {
   type ReviewPriorityInput,
 } from "@/lib/reviewPriority";
 import { hasNonElectronicGenreSignal, hasPopOrRnbSignal } from "@/lib/relevance";
+import { databaseConfig, describeEncryption } from "./databaseConnection";
 
 /**
  * Permanent, parameterized, READ-ONLY source diagnostic tool (source
@@ -115,8 +116,9 @@ async function withReadOnlyTx<T>(fn: (client: Client) => Promise<T>): Promise<T>
       "DATABASE_URL is not set. Copy .env.example to .env.local, or set the DATABASE_URL repository secret for the inspect-source.yml workflow.",
     );
   }
-  const client = new Client({ connectionString });
+  const client = new Client(databaseConfig(connectionString));
   await client.connect();
+  console.error(describeEncryption(client)); // stderr: some modes' output is read by other steps
   try {
     await beginReadOnlyTransaction(client);
     await client.query("SET LOCAL statement_timeout = '20s'");

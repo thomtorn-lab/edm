@@ -3,6 +3,7 @@ import { Client } from "pg";
 import { AUDIT_TABLES, buildArtistIdentityAudit, loadArtistIdentityAuditData, type ArtistIdentityAudit } from "./artistIdentityAudit";
 import { beginReadOnlyTransaction } from "./readOnlyTransaction";
 import { assertReadOnlyRole, readReportConnectionString } from "./reportReadOnlyGuard";
+import { databaseConfig } from "./databaseConnection";
 
 /**
  * One-off, read-only Artist Alerts identity audit (Phase A, step 1).
@@ -47,7 +48,7 @@ export function summarize(report: ArtistIdentityAudit): string[] {
 
 /** Proves the connection (read-only transaction + role) and rolls back without reading any data row. */
 export async function checkArtistIdentityAuditConnection(connectionString: string): Promise<{ role: string | null; warnings: string[] }> {
-  const client = new Client({ connectionString, application_name: "artist-identity-audit-check" });
+  const client = new Client({ ...databaseConfig(connectionString), application_name: "artist-identity-audit-check" });
   await client.connect();
   try {
     await beginReadOnlyTransaction(client);
@@ -61,7 +62,7 @@ export async function checkArtistIdentityAuditConnection(connectionString: strin
 }
 
 export async function runArtistIdentityAudit(connectionString: string, now = new Date()): Promise<ArtistIdentityAudit> {
-  const client = new Client({ connectionString, application_name: "artist-identity-audit" });
+  const client = new Client({ ...databaseConfig(connectionString), application_name: "artist-identity-audit" });
   await client.connect();
   try {
     await beginReadOnlyTransaction(client);

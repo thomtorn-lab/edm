@@ -10,6 +10,7 @@
 import { Client } from "pg";
 import { buildAuditWindow, findGenreFieldMismatches, runEventsWindowAudit, type EventsWindowReport } from "./auditEventsWindow";
 import { RELEVANCE_RECHECK_LIMITATIONS } from "./auditRelevance";
+import { databaseConfig } from "./databaseConnection";
 
 function readArg(name: string): string {
   const prefix = `--${name}=`;
@@ -78,7 +79,7 @@ async function main() {
   const window = buildAuditWindow(readArg("from"), readArg("to"));
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is not set.");
-  const client = new Client({ connectionString });
+  const client = new Client(databaseConfig(connectionString));
   await client.connect();
   try {
     const report = await runEventsWindowAudit(client, window);

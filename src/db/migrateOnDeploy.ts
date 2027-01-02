@@ -1,6 +1,7 @@
 import path from "node:path";
 import { Client } from "pg";
 import { applyPendingMigrations, decideMigration, listPendingMigrations, readTaggedMigrations } from "./deployMigrations";
+import { databaseConfig, describeEncryption } from "./databaseConnection";
 
 /**
  * First step of `npm run build` (see package.json). On a Vercel Production
@@ -20,8 +21,9 @@ async function main() {
 
   const migrations = readTaggedMigrations(path.join(process.cwd(), "src/db/migrations"));
   // Bounded connect: an unreachable database must fail the build promptly, not stall it until Vercel's build timeout.
-  const client = new Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 20_000 });
+  const client = new Client({ ...databaseConfig(process.env.DATABASE_URL), connectionTimeoutMillis: 20_000 });
   await client.connect();
+  console.log(`[migrate-on-deploy] ${describeEncryption(client)}`);
   try {
     if (decision.action === "verify") {
       console.log(`[migrate-on-deploy] ${decision.reason}`);
